@@ -53,7 +53,7 @@ if (Test-Path $manifestPath) {
 # ---------- 3. flutter create ----------
 Write-Host ''
 Write-Host '[3/5] 生成平台目录（flutter create）...' -ForegroundColor Yellow
-flutter create --project-name kaidan_printer --org cn.tuke --platforms=android,windows .
+flutter create --project-name kaidan_printer --org cn.tuke --platforms=android,windows,web .
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # ---------- 4. 恢复 & 修补 ----------
@@ -96,7 +96,7 @@ Write-Host '============================================' -ForegroundColor Green
 Write-Host ''
 Write-Host '下一步：' -ForegroundColor Cyan
 Write-Host '  · 电脑预览：  flutter run -d windows'
-Write-Host '  · 手机调试：  flutter run -d <设备ID>'
+Write-Host '  · 手机调试：  flutter run -d [设备ID]'
 Write-Host '  · 打 APK ：   pwsh tool/build_apk.ps1'
 Write-Host '  · 升版本：    pwsh tool/bump_version.ps1 -Level patch'
 Write-Host ''

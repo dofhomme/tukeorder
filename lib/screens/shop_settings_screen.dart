@@ -1,9 +1,9 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../services/shop_settings_service.dart';
+import '../widgets/logo_preview_stub.dart'
+    if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
 
 class ShopSettingsScreen extends StatefulWidget {
   const ShopSettingsScreen({super.key});
@@ -130,8 +130,7 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
                           size: 48, color: Colors.grey)
                       : ClipRRect(
                           borderRadius: BorderRadius.circular(8),
-                          child: Image.file(File(_logoPath!),
-                              fit: BoxFit.contain),
+                          child: logo_preview.buildLogoPreview(_logoPath!),
                         ),
                 ),
                 if (_logoPath != null)

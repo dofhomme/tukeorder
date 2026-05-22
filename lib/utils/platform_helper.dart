@@ -1,19 +1,20 @@
-import 'dart:io' show Platform;
-
 import 'package:flutter/foundation.dart' show kIsWeb;
+
+import 'platform_detect_stub.dart'
+    if (dart.library.io) 'platform_detect_io.dart' as detect;
 
 /// 平台判定（统一入口）
 class PlatformHelper {
   /// 是否运行在移动设备（Android / iOS） —— 蓝牙打印的目标平台
   static bool get isMobile {
     if (kIsWeb) return false;
-    return Platform.isAndroid || Platform.isIOS;
+    return detect.isAndroid || detect.isIOS;
   }
 
   /// 是否运行在桌面（Windows / macOS / Linux） —— 仅做预览
   static bool get isDesktop {
     if (kIsWeb) return false;
-    return Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+    return detect.isWindows || detect.isMacOS || detect.isLinux;
   }
 
   /// 是否运行在 Web

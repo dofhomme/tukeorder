@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 import '../config/app_config.dart';
 import '../models/order.dart';
@@ -23,11 +25,17 @@ class DatabaseService {
   Database? _db;
   static bool _ffiInited = false;
 
-  /// 桌面平台需要先初始化 FFI 后端（Windows/macOS/Linux）。
+  /// 在 main() 中尽早调用以切换数据库后端：
+  /// - 移动端（Android / iOS）：默认 sqflite，无需切换
+  /// - 桌面端（Windows/macOS/Linux）：sqflite_common_ffi
+  /// - Web：sqflite_common_ffi_web（IndexedDB 后端）
+  ///
   /// 该方法可以被多次调用，幂等。
   static void ensureInitialized() {
     if (_ffiInited) return;
-    if (PlatformHelper.isDesktop) {
+    if (kIsWeb) {
+      databaseFactory = databaseFactoryFfiWeb;
+    } else if (PlatformHelper.isDesktop) {
       sqfliteFfiInit();
       databaseFactory = databaseFactoryFfi;
     }
