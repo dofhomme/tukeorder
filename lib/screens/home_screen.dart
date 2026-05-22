@@ -4,7 +4,6 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../config/app_colors.dart';
-import '../models/product.dart';
 import '../providers/printer_provider.dart';
 import '../providers/sales_sheet_provider.dart';
 import '../services/database_service.dart';

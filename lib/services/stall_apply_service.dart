@@ -101,7 +101,6 @@ class StallApplyService {
 
     final clientId = await ClientIdService.instance.getOrCreate();
     final stallId = extractStallId(url);
-    final now = DateTime.now();
     final base = await ensurePlatformBaseUrl();
 
     try {
