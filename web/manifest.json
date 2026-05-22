@@ -1,11 +1,11 @@
 {
-    "name": "kaidan_printer",
-    "short_name": "kaidan_printer",
+    "name": "图可开单打印",
+    "short_name": "图可开单",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#000000",
+    "theme_color": "#1E88E5",
+    "description": "图可开单打印 —— 蓝牙热敏打印 + 本地商品库",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
