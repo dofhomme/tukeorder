@@ -5,6 +5,7 @@ import 'config/app_config.dart';
 import 'config/theme.dart';
 import 'providers/cart_provider.dart';
 import 'providers/printer_provider.dart';
+import 'providers/sales_sheet_provider.dart';
 import 'screens/home_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'services/database_service.dart';
@@ -31,6 +32,7 @@ class TukeApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => CartProvider()),
+        ChangeNotifierProvider(create: (_) => SalesSheetProvider()),
         ChangeNotifierProvider(create: (_) => PrinterProvider()),
       ],
       child: MaterialApp(

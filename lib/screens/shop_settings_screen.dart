@@ -97,7 +97,7 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
     }
     return Scaffold(
       appBar: AppBar(
-        title: const Text('店铺设置'),
+        title: const Text('店铺 / 个人资料'),
         actions: [
           TextButton(
             onPressed: _save,

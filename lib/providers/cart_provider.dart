@@ -69,7 +69,7 @@ class CartProvider extends ChangeNotifier {
   /// 生成订单（仅生成对象，落库由调用方负责）
   Order buildOrder() {
     return Order(
-      orderNo: _generateOrderNo(),
+      orderNo: generateOrderNo(),
       customerName: customerName,
       customerPhone: customerPhone,
       remark: remark,
@@ -79,8 +79,7 @@ class CartProvider extends ChangeNotifier {
     );
   }
 
-  static String _generateOrderNo() {
-    // 单号格式：YYMMDDhhmmss-XXXX
+  static String generateOrderNo() {
     final now = DateTime.now();
     String two(int v) => v.toString().padLeft(2, '0');
     final prefix =
