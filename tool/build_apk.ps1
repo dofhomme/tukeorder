@@ -71,7 +71,9 @@ foreach ($src in $srcs) {
     elseif ($src.Name -match 'app-release\.apk$')   { $abi = '' }
     elseif ($src.Name -match 'app-(.+?)\.apk$')     { $abi = "_$($matches[1])" }
 
-    $dst = Join-Path $outDir "图可开单打印_v$version$abi`_$ts`_$Mode.apk"
+    # 默认单包输出固定文件名 tukorder.apk；按 ABI 拆分时带后缀
+    $baseName = if ($SplitAbi) { "tukorder$abi.apk" } else { 'tukorder.apk' }
+    $dst = Join-Path $outDir $baseName
     Copy-Item $src.FullName $dst -Force
     $copied += $dst
     Write-Host "  ✔ $dst"

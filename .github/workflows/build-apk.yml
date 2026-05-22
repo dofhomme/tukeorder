@@ -50,6 +50,13 @@ jobs:
       - name: 拉取依赖
         run: flutter pub get
 
+      - name: 锁定 Android Gradle 版本（防止 flutter build 升到 AGP 9）
+        run: |
+          sed -i 's/id("com.android.application") version "[^"]*"/id("com.android.application") version "8.7.3"/' android/settings.gradle.kts
+          sed -i 's/id("org.jetbrains.kotlin.android") version "[^"]*"/id("org.jetbrains.kotlin.android") version "2.1.0"/' android/settings.gradle.kts
+          sed -i 's|gradle-[^/]*-all.zip|gradle-8.9-all.zip|' android/gradle/wrapper/gradle-wrapper.properties
+          grep -E 'com.android.application|kotlin.android|distributionUrl' android/settings.gradle.kts android/gradle/wrapper/gradle-wrapper.properties
+
       - name: 修补 bluetooth_print_v2（jcenter / 旧 AGP 兼容）
         run: bash tool/patch_android_plugins.sh
 
@@ -74,13 +81,12 @@ jobs:
         if: ${{ github.event.inputs.build_mode == 'debug' }}
         run: flutter build apk --debug
 
-      - name: 重命名 APK
+      - name: 重命名为 tukorder.apk
         id: rename
         run: |
           mkdir -p release
           MODE="${{ github.event.inputs.build_mode || 'release' }}"
-          TS=$(date +'%Y%m%d-%H%M')
-          OUT="release/tuke-kaidan_v${{ steps.version.outputs.version_name }}_${TS}_${MODE}.apk"
+          OUT="release/tukorder.apk"
           cp build/app/outputs/flutter-apk/app-${MODE}.apk "$OUT"
           echo "apk_path=$OUT" >> $GITHUB_OUTPUT
           ls -lh release/
@@ -88,8 +94,8 @@ jobs:
       - name: 上传 APK 到 Workflow 产物
         uses: actions/upload-artifact@v4
         with:
-          name: 图可开单打印-v${{ steps.version.outputs.version_name }}
-          path: release/*.apk
+          name: tukorder
+          path: release/tukorder.apk
           retention-days: 30
 
       - name: 推 tag 时自动创建 Release
