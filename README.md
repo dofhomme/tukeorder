@@ -2,9 +2,17 @@
 
 > **图可开单打印** —— 一个面向小档口、批发店的 Android 移动开单 + 蓝牙热敏打印应用。
 >
-> 在电脑上即可**预览效果**（演示模式），无需打印机也能体验全流程。
+> **APK 只在 GitHub 云端打包。** 本地改代码后执行 `pwsh tool/push_and_build.ps1` 推送到 GitHub，云端自动构建，下载 **`tukorder.apk`**。详见 **[WORKFLOW.md](WORKFLOW.md)**。
+>
+> 在电脑上可用 Chrome **预览**（`http://localhost:7357`），无需打印机也能体验全流程。
 >
 > 技术栈：`Flutter 3.22+` · `bluetooth_print_v2` · `sqflite` · `dio` · `provider`
+
+| 操作 | 命令 / 地址 |
+| --- | --- |
+| 推代码并触发云端打包 | `pwsh tool/push_and_build.ps1 -Message "说明"` |
+| 下载 APK | https://github.com/dofhomme/tukeorder/actions → Artifacts **`tukorder`** |
+| 本地预览（不打包） | `pwsh tool/preview_chrome.ps1` → http://localhost:7357 |
 
 ---
 
@@ -217,30 +225,25 @@ flutter pub get
 flutter run -d <你的手机设备ID>     # 或者：flutter run（默认选第一个设备）
 ```
 
-### 4.5 一键打 APK（推荐）
+### 4.5 打 APK（只在 GitHub 云端，推荐）
 
 ```powershell
-pwsh tool/build_apk.ps1            # release，单包
-pwsh tool/build_apk.ps1 -SplitAbi  # release，按 ABI 拆分（包体更小）
-pwsh tool/build_apk.ps1 -Mode debug  # 调试包
+# 1. 本地改完代码后，推送到 GitHub（云端与本地保持一致）
+pwsh tool/push_and_build.ps1 -Message "fix: 描述本次修改"
+
+# 2. 约 5-8 分钟后下载
+# https://github.com/dofhomme/tukeorder/actions
+# → 最新绿色任务 → Artifacts → tukorder → 解压 tukorder.apk
 ```
 
-脚本自动完成：
-1. 从 `pubspec.yaml` 读取版本号
-2. 执行 `flutter build apk --release`
-3. 把产物复制到 `release/` 目录，命名为 `图可开单打印_v1.0.0_20260522-1640_release.apk`
-4. 自动打开输出目录
-
-把 APK 文件传到 Android 手机（微信、QQ、U 盘、网盘均可），点击安装即可。
+把 `tukorder.apk` 传到 Android 手机安装即可。
 
 > 首次安装可能弹出"未知来源"提示，需要在系统设置里允许安装。
+> **不要在本机 `flutter build apk`**，正式包一律用 GitHub Actions 产物。详见 [WORKFLOW.md](WORKFLOW.md)。
 
-### 4.6 手动打 APK
+### 4.6 本地打 APK（不推荐，仅备用）
 
-```powershell
-flutter build apk --release
-# 输出：build/app/outputs/flutter-apk/app-release.apk
-```
+仅当 GitHub Actions 不可用时才在本机执行 `pwsh tool/build_apk.ps1`（需本机安装 JDK + 稳定网络下载 Gradle）。
 
 ---
 
@@ -265,14 +268,11 @@ flutter build apk --release
 
 ```powershell
 # 1. 改完代码
-flutter analyze                                # 静态检查
 # 2. 升版本号
 pwsh tool/bump_version.ps1 -Level patch -Notes "修复打印机重连失败的问题"
-# 3. 提交 git（可选）
-git commit -am "chore: release V1.0.1"
-# 4. 打包
-pwsh tool/build_apk.ps1
-# 产物：release/图可开单打印_v1.0.1_xxxxxxxx-xxxx_release.apk
+# 3. 推送到 GitHub（触发云端打包，与本地代码一致）
+pwsh tool/push_and_build.ps1 -Message "chore: release V1.0.1"
+# 4. Actions 下载 tukorder.apk
 ```
 
 App 内会在两处显示版本号：

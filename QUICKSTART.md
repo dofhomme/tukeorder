@@ -1,8 +1,10 @@
 # 零安装快速上手指南
 
-> 这份文档专门给"**电脑上不装 Flutter / Android Studio / VS 2022**，只用 Cursor 编辑 + GitHub 云端编译"的工作流。
+> **APK 只在 GitHub 云端打包。本地改代码后必须 `git push`，云端才会一致并生成新 APK。**
 >
-> 你电脑上只需要：**Cursor + Git**（你已经都有了）。
+> 完整说明见 **[WORKFLOW.md](WORKFLOW.md)**。
+>
+> 你电脑上只需要：**Cursor + Git**（预览可选装 Flutter）。
 
 ---
 
@@ -72,7 +74,7 @@ git push -u origin main
 
 ### 5. 下载编译好的 APK
 
-点进刚才的工作流详情页 → 滚到底部 → **Artifacts** 区域 → 点击 `图可开单打印-v1.0.0` 下载一个 zip。
+点进刚才的工作流详情页 → 滚到底部 → **Artifacts** 区域 → 点击 **`tukorder`** 下载 zip。
 
 解压 zip → 里面就是 APK 文件。
 
@@ -82,17 +84,20 @@ git push -u origin main
 
 ---
 
-## 日常开发循环（修代码 → 看效果）
+## 日常开发循环（改代码 → 推 GitHub → 下 APK）
 
-### 改完代码后
+### 改完代码后（必须推送，云端才一致）
 
 ```powershell
-git add .
-git commit -m "fix: 修复 XXX 问题"
-git push
+# 一键推送 + 自动打开 Actions 页面
+pwsh tool/push_and_build.ps1 -Message "fix: 修复 XXX 问题"
 ```
 
-GitHub Actions 自动构建 → 5 分钟后下载新 APK 装手机。
+或手动：`git add .` → `git commit -m "..."` → `git push origin main`
+
+GitHub Actions 自动构建 → 约 5–8 分钟 → Actions 底部 **Artifacts → `tukorder`** → 解压 **`tukorder.apk`** 装手机。
+
+> **不要在本机打正式 APK。** 本地只用 Chrome 预览看界面（`pwsh tool/preview_chrome.ps1`）。
 
 ### 升级版本号（建议每次发布前做）
 

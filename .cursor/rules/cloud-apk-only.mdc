@@ -1,0 +1,26 @@
+---
+description: APK 只在 GitHub 云端打包；本地改代码后必须 git push 保持云端一致
+alwaysApply: true
+---
+
+# 图可开单打印 · 云端打包工作流
+
+## 硬性约定
+
+1. **APK 只在 GitHub Actions 云端构建**，不要在本机运行 `flutter build apk` 作为正式发布手段。
+2. **本地修改代码、配置、资源、Android 清单/图标后，必须 `git push` 到 `main`**，云端仓库与 APK 才会与本地一致。
+3. 推送后产物：Actions → Artifacts **`tukorder`** → **`tukorder.apk`**。
+4. 仓库：https://github.com/dofhomme/tukeorder
+
+## 推荐命令
+
+- 推送并触发云端打包：`pwsh tool/push_and_build.ps1 -Message "描述改动"`
+- 仅 Chrome 预览（不打包）：`pwsh tool/preview_chrome.ps1` → http://localhost:7357
+- 升版本：`pwsh tool/bump_version.ps1 -Level patch` 后再 push
+
+## 不同步到 GitHub 的数据
+
+- Chrome 预览里的演示商品/订单（浏览器 IndexedDB）
+- 手机 App 运行时的业务数据库
+
+详细说明见项目根目录 `WORKFLOW.md`。

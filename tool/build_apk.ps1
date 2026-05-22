@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    一键打包 Android APK，并按版本号重命名输出到 release/ 目录。
+    【备用】本机打包 Android APK。正式发布请用 GitHub 云端：pwsh tool/push_and_build.ps1
 
 .PARAMETER Mode
     构建模式：release（默认） / profile / debug
