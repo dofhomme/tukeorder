@@ -1,0 +1,223 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../services/shop_settings_service.dart';
+
+class ShopSettingsScreen extends StatefulWidget {
+  const ShopSettingsScreen({super.key});
+
+  @override
+  State<ShopSettingsScreen> createState() => _ShopSettingsScreenState();
+}
+
+class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
+  final _nameCtrl = TextEditingController();
+  final _addressCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _footerCtrl = TextEditingController();
+
+  String? _logoPath;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final s = await ShopSettingsService.instance.load();
+    if (!mounted) return;
+    setState(() {
+      _nameCtrl.text = s.name;
+      _addressCtrl.text = s.address ?? '';
+      _phoneCtrl.text = s.phone ?? '';
+      _footerCtrl.text = s.footer;
+      _logoPath = s.logoPath;
+      _loading = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _addressCtrl.dispose();
+    _phoneCtrl.dispose();
+    _footerCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickLogo() async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 800,
+        maxHeight: 800,
+        imageQuality: 90,
+      );
+      if (picked == null) return;
+      setState(() => _logoPath = picked.path);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('选图失败: $e')),
+      );
+    }
+  }
+
+  Future<void> _save() async {
+    if (_nameCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('店铺名不能为空')),
+      );
+      return;
+    }
+    await ShopSettingsService.instance.save(ShopSettings(
+      name: _nameCtrl.text.trim(),
+      address: _addressCtrl.text.trim(),
+      phone: _phoneCtrl.text.trim(),
+      footer: _footerCtrl.text.trim(),
+      logoPath: _logoPath,
+    ));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已保存')),
+    );
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(
+          body: Center(child: CircularProgressIndicator()));
+    }
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('店铺设置'),
+        actions: [
+          TextButton(
+            onPressed: _save,
+            child: const Text('保存',
+                style: TextStyle(color: Colors.white, fontSize: 16)),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // ---------- Logo ----------
+          const Text('店铺 Logo（可选，打印在小票顶部）',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Center(
+            child: Stack(
+              children: [
+                Container(
+                  width: 140,
+                  height: 140,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    border: Border.all(color: Colors.grey.shade300),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  alignment: Alignment.center,
+                  child: _logoPath == null
+                      ? const Icon(Icons.add_photo_alternate_outlined,
+                          size: 48, color: Colors.grey)
+                      : ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.file(File(_logoPath!),
+                              fit: BoxFit.contain),
+                        ),
+                ),
+                if (_logoPath != null)
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: IconButton(
+                      icon: const Icon(Icons.close,
+                          color: Colors.red, size: 20),
+                      onPressed: () => setState(() => _logoPath = null),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: TextButton.icon(
+              icon: const Icon(Icons.image_outlined),
+              label: Text(_logoPath == null ? '选择图片' : '更换图片'),
+              onPressed: _pickLogo,
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text(
+              '建议黑白纯色 LOGO，分辨率 384×384 以内，正方形最佳。',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+              textAlign: TextAlign.center,
+            ),
+          ),
+          const Divider(height: 32),
+
+          // ---------- 文字信息 ----------
+          const Text('店铺名（必填，打印在 Logo 下方）',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _nameCtrl,
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.store_outlined),
+              hintText: '例如：图可便利店',
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('地址（可选）',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _addressCtrl,
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.location_on_outlined),
+              hintText: '例如：广州市天河区某某路 88 号',
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('联系电话（可选）',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _phoneCtrl,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.phone_outlined),
+              hintText: '例如：020-12345678',
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('小票底部口号',
+              style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _footerCtrl,
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.notes_outlined),
+              hintText: '例如：谢谢惠顾  欢迎再次光临',
+            ),
+          ),
+          const SizedBox(height: 24),
+          ElevatedButton.icon(
+            icon: const Icon(Icons.save),
+            label: const Text('保存设置'),
+            onPressed: _save,
+          ),
+        ],
+      ),
+    );
+  }
+}

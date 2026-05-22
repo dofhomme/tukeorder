@@ -1,0 +1,33 @@
+/// 应用级常量
+///
+/// ⚠️ 版本号需要和 `pubspec.yaml` 中的 `version:` 保持一致；
+/// 推荐使用 `tool/bump_version.ps1` 脚本同时更新两处。
+class AppConfig {
+  /// 应用名称（显示给用户）
+  static const String appName = '图可开单打印';
+
+  /// 当前版本号（语义化版本：主.次.补丁）
+  static const String appVersion = '1.0.0';
+
+  /// Android 构建号（version code，每次发布必须递增）
+  static const int buildNumber = 1;
+
+  /// 完整版本展示（"V1.0.0"）
+  static String get versionDisplay => 'V$appVersion';
+
+  /// 详细版本展示（"V1.0.0 (build 1)"）
+  static String get versionFullDisplay =>
+      'V$appVersion (build $buildNumber)';
+
+  /// 默认在小票顶部打印的店铺名（后续可做成"店铺设置"持久化）
+  static const String defaultShopName = '图可';
+
+  /// 小票底部口号
+  static const String defaultFooter = '谢谢惠顾  欢迎再次光临';
+
+  /// 数据库文件名
+  static const String dbName = 'tuke_kaidan.db';
+
+  /// 作者 / 维护者
+  static const String author = '蓝海东 · 图可';
+}

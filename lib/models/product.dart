@@ -1,0 +1,100 @@
+/// 商品（货号即唯一编码）
+class Product {
+  final int? id;
+  final String code; // 货号
+  final String name; // 品名
+  final String? spec; // 规格/型号
+  final String? unit; // 单位（件/盒/kg）
+  final double price; // 售价
+  final String? category; // 分类
+  final int? stock; // 库存（可选，远程下发时携带）
+  final String? barcode; // 条码（可选）
+  final String? remark; // 备注
+  final DateTime updatedAt;
+
+  Product({
+    this.id,
+    required this.code,
+    required this.name,
+    this.spec,
+    this.unit,
+    required this.price,
+    this.category,
+    this.stock,
+    this.barcode,
+    this.remark,
+    DateTime? updatedAt,
+  }) : updatedAt = updatedAt ?? DateTime.now();
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'code': code,
+        'name': name,
+        'spec': spec,
+        'unit': unit,
+        'price': price,
+        'category': category,
+        'stock': stock,
+        'barcode': barcode,
+        'remark': remark,
+        'updated_at': updatedAt.millisecondsSinceEpoch,
+      };
+
+  factory Product.fromMap(Map<String, dynamic> map) => Product(
+        id: map['id'] as int?,
+        code: map['code'] as String,
+        name: map['name'] as String,
+        spec: map['spec'] as String?,
+        unit: map['unit'] as String?,
+        price: (map['price'] as num).toDouble(),
+        category: map['category'] as String?,
+        stock: map['stock'] as int?,
+        barcode: map['barcode'] as String?,
+        remark: map['remark'] as String?,
+        updatedAt: DateTime.fromMillisecondsSinceEpoch(
+          map['updated_at'] as int? ?? DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+
+  /// 从远程接口下发的 JSON 解析（字段名可按接口实际命名调整）
+  factory Product.fromJson(Map<String, dynamic> json) => Product(
+        code: (json['code'] ?? json['货号'] ?? '').toString(),
+        name: (json['name'] ?? json['品名'] ?? '').toString(),
+        spec: (json['spec'] ?? json['规格'])?.toString(),
+        unit: (json['unit'] ?? json['单位'])?.toString(),
+        price: double.tryParse(
+                (json['price'] ?? json['价格'] ?? 0).toString()) ??
+            0,
+        category: (json['category'] ?? json['分类'])?.toString(),
+        stock: json['stock'] is int
+            ? json['stock'] as int
+            : int.tryParse((json['stock'] ?? json['库存'] ?? '').toString()),
+        barcode: (json['barcode'] ?? json['条码'])?.toString(),
+        remark: (json['remark'] ?? json['备注'])?.toString(),
+      );
+
+  Product copyWith({
+    int? id,
+    String? code,
+    String? name,
+    String? spec,
+    String? unit,
+    double? price,
+    String? category,
+    int? stock,
+    String? barcode,
+    String? remark,
+  }) =>
+      Product(
+        id: id ?? this.id,
+        code: code ?? this.code,
+        name: name ?? this.name,
+        spec: spec ?? this.spec,
+        unit: unit ?? this.unit,
+        price: price ?? this.price,
+        category: category ?? this.category,
+        stock: stock ?? this.stock,
+        barcode: barcode ?? this.barcode,
+        remark: remark ?? this.remark,
+      );
+}
