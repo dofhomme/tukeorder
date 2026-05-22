@@ -30,7 +30,6 @@ class MockPrinterService implements PrinterService {
   final _connectionController = StreamController<bool>.broadcast();
   final _printController = StreamController<PrintPreview>.broadcast();
 
-  bool _scanning = false;
   bool _connected = false;
   PrinterDevice? _currentDevice;
   PrintPreview? _lastPreview;
@@ -61,20 +60,17 @@ class MockPrinterService implements PrinterService {
 
   @override
   Future<bool> startScan({Duration timeout = const Duration(seconds: 6)}) async {
-    _scanning = true;
     _scanningController.add(true);
     // 模拟"扫描中" 1 秒后返回设备
     await Future<void>.delayed(const Duration(milliseconds: 500));
     _scanController.add(_demoDevices);
     await Future<void>.delayed(const Duration(milliseconds: 500));
-    _scanning = false;
     _scanningController.add(false);
     return true;
   }
 
   @override
   Future<void> stopScan() async {
-    _scanning = false;
     _scanningController.add(false);
   }
 

@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:bluetooth_print/bluetooth_print.dart';
-import 'package:bluetooth_print/bluetooth_print_model.dart' as bp;
+import 'package:bluetooth_print_v2/bluetooth_print_v2.dart';
+import 'package:bluetooth_print_v2/bluetooth_print_model.dart' as bp;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/order.dart';

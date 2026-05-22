@@ -61,8 +61,7 @@ jobs:
         run: bash tool/patch_android_plugins.sh
 
       - name: 静态检查
-        run: flutter analyze --no-fatal-infos
-        continue-on-error: true
+        run: flutter analyze lib test --no-fatal-infos
 
       - name: 读取版本号
         id: version
