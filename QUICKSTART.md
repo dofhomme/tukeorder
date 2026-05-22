@@ -156,17 +156,19 @@ GitHub Actions 默认用 **debug 签名** 打包，可以正常安装使用。�
 
 ## 实在还是想本地预览？
 
-如果哪天还是想在电脑上跑一下看效果，你随时可以装 Flutter（不需要装 VS 2022）：
+已安装 Flutter 时，用固定端口启动 Chrome 预览：
+
+**永久地址：`http://localhost:7357`**（端口 `7357` 写死在脚本里，不要改）
 
 ```powershell
-# 装 JDK
-winget install Microsoft.OpenJDK.17
-
-# 下载 Flutter SDK（约 1GB）
-# 步骤见 README.md 第 3.1 节
+pwsh tool/preview_chrome.ps1
 ```
 
-但**完全没必要**。你的目标是 Android 手机用，云端编译比本地编译省事多了：
+改完代码在终端按 `r` 即可热重载，浏览器刷新同一地址即可。
+
+如果还没装 Flutter，可参考 README.md 第 3.1 节安装 SDK（约 1GB，不需要 VS 2022）。
+
+但**只测手机功能的话完全没必要**。你的目标是 Android 手机用，云端编译比本地编译省事多了：
 - 不用占电脑空间（Flutter SDK 4GB+，Android Studio 5GB+）
 - 不用每次自己跑命令
 - 团队多人协作时所有人都用同一个云端环境，不会"我电脑上能跑你电脑上不行"

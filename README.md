@@ -132,30 +132,42 @@ pwsh tool/setup.ps1
 > 不喜欢 PowerShell 脚本可以手动执行：`flutter create --org cn.tuke --platforms=android,windows .`，
 > 然后手动恢复 `android/app/src/main/AndroidManifest.xml`。
 
-### 3.4 运行预览
+### 3.4 运行预览（推荐 Chrome，固定端口）
+
+**本地预览永久地址：`http://localhost:7357`**（端口固定为 `7357`，不要改）
 
 ```powershell
-flutter run -d windows
+pwsh tool/preview_chrome.ps1
 ```
 
-第一次会比较慢（要编译 C++ 工程 + 拉 Dart 依赖）。运行成功后会弹出一个 Windows 窗口，长这样：
+等价命令（端口同样为 7357）：
+
+```powershell
+flutter run -d chrome --web-port=7357
+```
+
+第一次会比较慢（要编译 Web 工程 + 拉 Dart 依赖）。运行成功后 Chrome 会自动打开，或手动访问上面的地址。
+
+预览效果：
 
 - 右上角橙色横幅写着 **预览模式**
 - 首页第一张卡片是黄色提示卡：当前为电脑预览模式
 - 打印机已自动连上"演示热敏打印机 (58mm)"
 - 点 **开单** → 添加商品 → **保存并打印** → 自动弹出"小票预览"窗口
 
+快捷键：`r` 热重载 · `R` 热重启 · `q` 退出
+
 ### 3.5 其他平台
 
 ```powershell
+# Windows 桌面（需完整安装 VS2022 C++ 工作负载）
+flutter run -d windows
+
 # macOS
 flutter run -d macos
 
 # Linux
 flutter run -d linux
-
-# Chrome 网页（注意：sqflite 在 Web 上需要额外配置，本工程暂未支持）
-# flutter run -d chrome
 ```
 
 ---

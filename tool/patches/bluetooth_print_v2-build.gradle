@@ -1,0 +1,28 @@
+// Patched for Gradle 8+ / AGP 8+ (jcenter removed, no legacy buildscript AGP)
+group 'com.example.bluetooth_print'
+version '1.0'
+
+apply plugin: 'com.android.library'
+
+android {
+    namespace 'com.m2020.bluetooth_print_v2'
+    compileSdkVersion 34
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        minSdkVersion 21
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    }
+    lintOptions {
+        disable 'InvalidPackage'
+    }
+}
+
+dependencies {
+    implementation files('libs/gprintersdkv2.jar')
+    implementation "androidx.core:core:1.6.0"
+}

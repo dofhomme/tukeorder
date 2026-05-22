@@ -56,6 +56,31 @@ Write-Host '[3/5] 生成平台目录（flutter create）...' -ForegroundColor Ye
 flutter create --project-name kaidan_printer --org cn.tuke --platforms=android,windows,web .
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# flutter create 会把 AGP 升到 9.x，改回 8.7.3 以兼容 bluetooth_print_v2
+$settingsKts = 'android/settings.gradle.kts'
+if (Test-Path $settingsKts) {
+    $s = Get-Content $settingsKts -Raw
+    $s = $s -replace 'id\("com\.android\.application"\) version "[^"]+"', 'id("com.android.application") version "8.7.3"'
+    $s = $s -replace 'id\("org\.jetbrains\.kotlin\.android"\) version "[^"]+"', 'id("org.jetbrains.kotlin.android") version "2.1.0"'
+    Set-Content -Path $settingsKts -Value $s -NoNewline
+    Write-Host '  ✔ 已锁定 AGP 8.7.3 / Kotlin 2.1.0'
+}
+$wrapperProps = 'android/gradle/wrapper/gradle-wrapper.properties'
+if (Test-Path $wrapperProps) {
+    $w = Get-Content $wrapperProps -Raw
+    $w = $w -replace 'gradle-[\d.]+-all\.zip', 'gradle-8.9-all.zip'
+    Set-Content -Path $wrapperProps -Value $w -NoNewline
+    Write-Host '  ✔ 已锁定 Gradle 8.9'
+}
+$gradleProps = 'android/gradle.properties'
+if (Test-Path $gradleProps) {
+    $g = Get-Content $gradleProps -Raw
+    if ($g -notmatch 'android\.newDsl') {
+        Add-Content -Path $gradleProps -Value "`nandroid.newDsl=false`nandroid.builtInKotlin=false`n"
+        Write-Host '  ✔ 已写入 android.newDsl=false'
+    }
+}
+
 # ---------- 4. 恢复 & 修补 ----------
 Write-Host ''
 Write-Host '[4/5] 恢复自定义文件并修补 Gradle 配置...' -ForegroundColor Yellow
@@ -90,12 +115,16 @@ flutter pub get
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host ''
+Write-Host '[5b/5] 修补 bluetooth_print_v2 Gradle...' -ForegroundColor Yellow
+& (Join-Path $PSScriptRoot 'patch_android_plugins.ps1')
+
+Write-Host ''
 Write-Host '============================================' -ForegroundColor Green
 Write-Host '✔ 初始化完成！' -ForegroundColor Green
 Write-Host '============================================' -ForegroundColor Green
 Write-Host ''
 Write-Host '下一步：' -ForegroundColor Cyan
-Write-Host '  · 电脑预览：  flutter run -d windows'
+Write-Host '  · Chrome 预览： pwsh tool/preview_chrome.ps1  （固定 http://localhost:7357）'
 Write-Host '  · 手机调试：  flutter run -d [设备ID]'
 Write-Host '  · 打 APK ：   pwsh tool/build_apk.ps1'
 Write-Host '  · 升版本：    pwsh tool/bump_version.ps1 -Level patch'

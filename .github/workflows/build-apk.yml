@@ -47,24 +47,11 @@ jobs:
       - name: 显示 Flutter 版本
         run: flutter --version
 
-      - name: 生成 Android 平台脚手架
-        run: |
-          # 保留我们写好的 lib/ 和自定义 AndroidManifest.xml
-          cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml.bak
-          flutter create --project-name kaidan_printer --org cn.tuke --platforms=android .
-          cp /tmp/AndroidManifest.xml.bak android/app/src/main/AndroidManifest.xml
-
-      - name: 修补 minSdk 到 21
-        run: |
-          if [ -f android/app/build.gradle.kts ]; then
-            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/g' android/app/build.gradle.kts
-          fi
-          if [ -f android/app/build.gradle ]; then
-            sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/g' android/app/build.gradle
-          fi
-
       - name: 拉取依赖
         run: flutter pub get
+
+      - name: 修补 bluetooth_print_v2（jcenter / 旧 AGP 兼容）
+        run: bash tool/patch_android_plugins.sh
 
       - name: 静态检查
         run: flutter analyze --no-fatal-infos

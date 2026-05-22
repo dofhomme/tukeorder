@@ -37,6 +37,9 @@ if ($pubspec -notmatch '(?m)^version:\s*(\S+)') {
 $version = $matches[1]
 Write-Host "版本号：$version"
 
+# ---------- 修补过时插件 Gradle ----------
+& (Join-Path $PSScriptRoot 'patch_android_plugins.ps1')
+
 # ---------- 构建 ----------
 $args = @('build', 'apk', "--$Mode")
 if ($SplitAbi) { $args += '--split-per-abi' }
