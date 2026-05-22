@@ -31,7 +31,7 @@ class SettingsScreen extends StatelessWidget {
             context,
             icon: Icons.cloud_download_outlined,
             title: '获取数据',
-            subtitle: '配置接口地址，一键拉取商品到本地',
+            subtitle: '提交档口，管理员审核后下载商品',
             page: const SyncSettingsScreen(),
           ),
           _tile(

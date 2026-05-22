@@ -1,0 +1,16 @@
+[Unit]
+Description=Tukorder API (图可开单打印)
+After=network.target mysqld.service
+
+[Service]
+Type=simple
+User=www
+Group=www
+WorkingDirectory=/www/wwwroot/tukorder
+Environment=PATH=/www/wwwroot/tukorder/venv/bin
+ExecStart=/www/wwwroot/tukorder/venv/bin/gunicorn -w 2 -b 127.0.0.1:1314 --access-logfile /www/wwwroot/tukorder/logs/access.log --error-logfile /www/wwwroot/tukorder/logs/error.log wsgi:app
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

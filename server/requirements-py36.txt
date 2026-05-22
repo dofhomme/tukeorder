@@ -1,0 +1,7 @@
+# CentOS 7 默认 python3.6.8（宝塔环境）
+Flask==2.0.3
+Flask-Cors==3.0.10
+PyMySQL==1.0.2
+Werkzeug==2.0.3
+python-dotenv==0.19.2
+gunicorn==20.1.0

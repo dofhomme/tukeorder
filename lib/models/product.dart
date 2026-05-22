@@ -59,11 +59,20 @@ class Product {
   /// 从远程接口下发的 JSON 解析（字段名可按接口实际命名调整）
   factory Product.fromJson(Map<String, dynamic> json) => Product(
         code: (json['code'] ?? json['货号'] ?? '').toString(),
-        name: (json['name'] ?? json['品名'] ?? '').toString(),
+        name: (json['name'] ??
+                json['品名'] ??
+                json['code'] ??
+                json['货号'] ??
+                '')
+            .toString(),
         spec: (json['spec'] ?? json['规格'])?.toString(),
         unit: (json['unit'] ?? json['单位'])?.toString(),
-        price: double.tryParse(
-                (json['price'] ?? json['价格'] ?? 0).toString()) ??
+        price: double.tryParse((json['price'] ??
+                    json['价格'] ??
+                    json['批价'] ??
+                    json['批发价'] ??
+                    0)
+                .toString()) ??
             0,
         category: (json['category'] ?? json['分类'])?.toString(),
         stock: json['stock'] is int

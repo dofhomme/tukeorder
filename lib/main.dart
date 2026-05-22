@@ -6,11 +6,10 @@ import 'config/theme.dart';
 import 'providers/cart_provider.dart';
 import 'providers/printer_provider.dart';
 import 'providers/sales_sheet_provider.dart';
-import 'screens/home_screen.dart';
+import 'screens/main_shell_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'services/database_service.dart';
 import 'services/printer/printer.dart';
-import 'utils/platform_helper.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -78,23 +77,6 @@ class _BootstrapState extends State<_Bootstrap> {
         onFinished: () => setState(() => _onboarded = true),
       );
     }
-    return const _RootWithDemoBanner();
-  }
-}
-
-/// 演示模式（桌面 / Web）顶部加一条提示条
-class _RootWithDemoBanner extends StatelessWidget {
-  const _RootWithDemoBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    final home = const HomeScreen();
-    if (!PlatformHelper.isDemoMode) return home;
-    return Banner(
-      message: '预览模式',
-      location: BannerLocation.topEnd,
-      color: Colors.orange,
-      child: home,
-    );
+    return const MainShellScreen();
   }
 }

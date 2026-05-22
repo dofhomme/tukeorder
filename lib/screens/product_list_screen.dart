@@ -8,7 +8,10 @@ class ProductListScreen extends StatefulWidget {
   /// 如果传入 onPick，则点击商品时回调（用于"开单选商品"）
   final void Function(Product)? onPick;
 
-  const ProductListScreen({super.key, this.onPick});
+  /// 嵌入底部导航时不显示独立 AppBar
+  final bool embedded;
+
+  const ProductListScreen({super.key, this.onPick, this.embedded = false});
 
   @override
   State<ProductListScreen> createState() => _ProductListScreenState();
@@ -37,13 +40,15 @@ class _ProductListScreenState extends State<ProductListScreen> {
   }
 
   @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isPicking = widget.onPick != null;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(isPicking ? '选择商品' : '商品库'),
-      ),
-      body: Column(
+    final list = Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
@@ -117,7 +122,14 @@ class _ProductListScreenState extends State<ProductListScreen> {
                   ),
           ),
         ],
+    );
+
+    if (widget.embedded) return list;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(isPicking ? '选择商品' : '商品库'),
       ),
+      body: list,
     );
   }
 }

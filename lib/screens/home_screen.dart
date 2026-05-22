@@ -1,100 +1,84 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import '../config/app_config.dart';
+import '../config/app_colors.dart';
+import '../models/product.dart';
 import '../providers/printer_provider.dart';
 import '../providers/sales_sheet_provider.dart';
 import '../services/database_service.dart';
 import '../services/printer/printer.dart';
+import '../services/printer/receipt_text_renderer.dart';
 import '../services/shop_settings_service.dart';
 import '../utils/formatters.dart';
 import '../widgets/customer_picker_dialog.dart';
-import 'print_preview_dialog.dart';
 import 'printer_settings_screen.dart';
-import 'settings_screen.dart';
+import 'product_list_screen.dart';
 
-/// 首页：销售开单本子（货号 / 单位 / 数量 / 单价 / 总额）
-class HomeScreen extends StatefulWidget {
+/// 首页：销售开单本子（参考截图布局）
+class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
-  @override
-  State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends State<HomeScreen> {
-  StreamSubscription<PrintPreview>? _printSub;
-
-  @override
-  void initState() {
-    super.initState();
-    if (Printer.instance.isDemoMode) {
-      _printSub = Printer.instance.printStream.listen((preview) {
-        if (!mounted) return;
-        PrintPreviewDialog.show(context, preview);
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _printSub?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _pickCustomer(SalesSheetProvider sheet) async {
+  Future<void> _pickCustomer(BuildContext context, SalesSheetProvider sheet) async {
     final c = await CustomerPickerDialog.show(
       context,
       selected: sheet.selectedCustomer,
     );
-    if (!mounted) return;
-    sheet.selectCustomer(c);
+    if (context.mounted) sheet.selectCustomer(c);
   }
 
-  Future<void> _clearSheet(SalesSheetProvider sheet) async {
-    final ok = await showDialog<bool>(
+  Future<void> _pickDate(BuildContext context, SalesSheetProvider sheet) async {
+    final picked = await showDatePicker(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('清空本单？'),
-        content: const Text('将清空所有行和客户选择'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('清空'),
-          ),
-        ],
+      initialDate: sheet.sheetDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
+    );
+    if (picked != null) sheet.setSheetDate(picked);
+  }
+
+  Future<void> _pickProductForRow(BuildContext context, int index) async {
+    final sheet = context.read<SalesSheetProvider>();
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ProductListScreen(
+          onPick: (p) => sheet.applyProductToRow(index, p),
+        ),
       ),
     );
-    if (ok == true) sheet.clearAll();
   }
 
-  Future<void> _printSheet(SalesSheetProvider sheet) async {
+  Future<bool> _saveOrder(
+    BuildContext context,
+    SalesSheetProvider sheet, {
+    bool alsoPrint = false,
+  }) async {
     final order = sheet.buildOrder();
     if (order == null) {
-      _toast('请先填写至少一行（货号 + 数量）');
-      return;
+      _toast(context, '请先填写商品名和数量');
+      return false;
+    }
+
+    await DatabaseService.instance.saveOrder(order);
+
+    if (!alsoPrint) {
+      _toast(context, '已保存');
+      return true;
     }
 
     final printer = context.read<PrinterProvider>();
     if (!printer.isConnected) {
-      if (!mounted) return;
       await Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const PrinterSettingsScreen()),
       );
-      if (!context.read<PrinterProvider>().isConnected) return;
+      if (!context.mounted || !context.read<PrinterProvider>().isConnected) {
+        return false;
+      }
     }
 
-    await DatabaseService.instance.saveOrder(order);
-    if (!mounted) return;
-
-    _toast('正在打印...');
     final shop = await ShopSettingsService.instance.load();
     final ok = await Printer.instance.printOrder(
       order,
@@ -104,12 +88,32 @@ class _HomeScreenState extends State<HomeScreen> {
       address: shop.address,
       phone: shop.phone,
     );
-    if (!mounted) return;
-    _toast(ok ? '打印完成' : '打印失败');
-    if (ok) sheet.clearAll();
+    if (context.mounted) {
+      _toast(context, ok ? '打印完成' : '打印失败');
+    }
+    return ok;
   }
 
-  void _toast(String msg) {
+  void _shareText(BuildContext context, SalesSheetProvider sheet) {
+    final order = sheet.buildOrder();
+    if (order == null) {
+      _toast(context, '当前无内容可分享');
+      return;
+    }
+    ShopSettingsService.instance.load().then((shop) {
+      final text = ReceiptTextRenderer.render(
+        order,
+        shopName: shop.name,
+        footer: shop.footer,
+        address: shop.address,
+        phone: shop.phone,
+      );
+      Clipboard.setData(ClipboardData(text: text));
+      _toast(context, '小票文本已复制');
+    });
+  }
+
+  void _toast(BuildContext context, String msg) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(msg)));
@@ -117,192 +121,223 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text(AppConfig.appName),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: '设置',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SettingsScreen()),
-            ),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          if (Printer.instance.isDemoMode) _demoBanner(),
-          _customerBar(),
-          _tableHeader(),
-          Expanded(child: _salesTable()),
-          _bottomBar(),
-        ],
-      ),
-    );
-  }
-
-  Widget _demoBanner() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      color: const Color(0xFFFFF8E1),
-      child: const Text(
-        '预览模式：打印将显示小票预览',
-        style: TextStyle(fontSize: 12, color: Color(0xFF8D6E63)),
-        textAlign: TextAlign.center,
-      ),
-    );
-  }
-
-  Widget _customerBar() {
     return Consumer<SalesSheetProvider>(
-      builder: (_, sheet, __) => Material(
-        color: Colors.white,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            children: [
-              OutlinedButton.icon(
-                onPressed: () => _pickCustomer(sheet),
-                icon: const Icon(Icons.person_outline, size: 18),
-                label: const Text('选择客户'),
+      builder: (context, sheet, _) {
+        final dateStr = DateFormat('yyyy-MM-dd').format(sheet.sheetDate);
+        final customerLabel = sheet.selectedCustomer?.name ?? '添加客户';
+
+        return Column(
+          children: [
+            _ToolbarPanel(
+              customerLabel: customerLabel,
+              dateStr: dateStr,
+              total: sheet.totalAmount,
+              onAddCustomer: () => _pickCustomer(context, sheet),
+              onEditDate: () => _pickDate(context, sheet),
+              onPrint: () async {
+                final ok = await _saveOrder(context, sheet, alsoPrint: true);
+                if (ok && context.mounted) sheet.clearAll(keepUndo: true);
+              },
+              onSaveAs: () => _toast(context, '另存为：已保存当前单子'),
+              onSave: () async {
+                final ok = await _saveOrder(context, sheet);
+                if (ok && context.mounted) sheet.clearAll(keepUndo: true);
+              },
+              onShare: () => _shareText(context, sheet),
+              onStockIn: () => _toast(context, '入库：请在「我的商品」中维护'),
+              onStockOut: () => _toast(context, '出库：请在「我的商品」中维护'),
+              onRestore: () {
+                if (sheet.canRestore) {
+                  sheet.restoreUndo();
+                  _toast(context, '已还原');
+                } else {
+                  _toast(context, '没有可还原的内容');
+                }
+              },
+              onClear: () {
+                if (sheet.isEmpty) return;
+                sheet.snapshotForUndo();
+                sheet.clearAll(keepUndo: true);
+                _toast(context, '已清空');
+              },
+            ),
+            _TableHeader(),
+            Expanded(
+              child: ListView.builder(
+                itemCount: sheet.rows.length,
+                itemBuilder: (context, i) => _SalesRowLine(
+                  index: i,
+                  row: sheet.rows[i],
+                  onChanged: () => sheet.updateRow(i),
+                  onNameDone: () => sheet.lookupProductAtRow(i),
+                  onPickProduct: () => _pickProductForRow(context, i),
+                ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  sheet.selectedCustomer == null
-                      ? '未选客户'
-                      : '客户：${sheet.selectedCustomer!.name}'
-                          '${sheet.selectedCustomer!.phone != null ? '  ${sheet.selectedCustomer!.phone}' : ''}',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: sheet.selectedCustomer == null
-                        ? Colors.grey
-                        : Colors.black87,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ToolbarPanel extends StatelessWidget {
+  const _ToolbarPanel({
+    required this.customerLabel,
+    required this.dateStr,
+    required this.total,
+    required this.onAddCustomer,
+    required this.onEditDate,
+    required this.onPrint,
+    required this.onSaveAs,
+    required this.onSave,
+    required this.onShare,
+    required this.onStockIn,
+    required this.onStockOut,
+    required this.onRestore,
+    required this.onClear,
+  });
+
+  final String customerLabel;
+  final String dateStr;
+  final double total;
+  final VoidCallback onAddCustomer;
+  final VoidCallback onEditDate;
+  final VoidCallback onPrint;
+  final VoidCallback onSaveAs;
+  final VoidCallback onSave;
+  final VoidCallback onShare;
+  final VoidCallback onStockIn;
+  final VoidCallback onStockOut;
+  final VoidCallback onRestore;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppColors.toolbarBlue,
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      InkWell(
+                        onTap: onAddCustomer,
+                        child: Text(
+                          customerLabel,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      InkWell(
+                        onTap: onEditDate,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '($dateStr)',
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 14,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.edit,
+                              color: Colors.white70,
+                              size: 16,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  overflow: TextOverflow.ellipsis,
                 ),
-              ),
-              if (sheet.selectedCustomer != null)
-                IconButton(
-                  icon: const Icon(Icons.close, size: 20),
-                  onPressed: () => sheet.selectCustomer(null),
-                  tooltip: '取消客户',
+                _ToolbarBtn(
+                  label: '打印',
+                  icon: Icons.print,
+                  large: true,
+                  onTap: onPrint,
                 ),
-            ],
-          ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _ToolbarBtn(label: '另存为', icon: Icons.save_as, onTap: onSaveAs),
+                _ToolbarBtn(label: '保存', icon: Icons.save, onTap: onSave),
+                _ToolbarBtn(label: '分享', icon: Icons.share, onTap: onShare),
+                _ToolbarBtn(label: '入库', icon: Icons.move_to_inbox, onTap: onStockIn),
+                _ToolbarBtn(label: '出库', icon: Icons.outbox, onTap: onStockOut),
+                _ToolbarBtn(label: '还原', icon: Icons.restore, onTap: onRestore),
+                _ToolbarBtn(label: '清空', icon: Icons.clear_all, onTap: onClear),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '合计 ¥${Formatters.money(total)}',
+              textAlign: TextAlign.right,
+              style: const TextStyle(color: Colors.white, fontSize: 15),
+            ),
+          ],
         ),
       ),
     );
   }
+}
 
-  Widget _tableHeader() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.5),
-        border: Border(bottom: BorderSide(color: Colors.grey.shade300)),
-      ),
-      child: const Row(
-        children: [
-          _HeaderCell('序号', flex: 1),
-          _HeaderCell('货号', flex: 3),
-          _HeaderCell('单位', flex: 2),
-          _HeaderCell('数量', flex: 2),
-          _HeaderCell('单价', flex: 2),
-          _HeaderCell('总额', flex: 2),
-        ],
-      ),
-    );
-  }
+class _ToolbarBtn extends StatelessWidget {
+  const _ToolbarBtn({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.large = false,
+  });
 
-  Widget _salesTable() {
-    return Consumer<SalesSheetProvider>(
-      builder: (_, sheet, __) => ListView.builder(
-        itemCount: sheet.rows.length + 1,
-        itemBuilder: (context, index) {
-          if (index == sheet.rows.length) {
-            return TextButton.icon(
-              onPressed: sheet.addRow,
-              icon: const Icon(Icons.add),
-              label: const Text('增加一行'),
-            );
-          }
-          return _SalesRowLine(
-            index: index,
-            row: sheet.rows[index],
-            onChanged: () => sheet.updateRow(index),
-            onCodeDone: () => sheet.lookupProductCode(index),
-          );
-        },
-      ),
-    );
-  }
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool large;
 
-  Widget _bottomBar() {
-    return Consumer2<SalesSheetProvider, PrinterProvider>(
-      builder: (_, sheet, printer, __) => SafeArea(
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.06),
-                blurRadius: 6,
-                offset: const Offset(0, -2),
-              ),
-            ],
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.toolbarButtonBlue,
+      borderRadius: BorderRadius.circular(6),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: large ? 20 : 12,
+            vertical: large ? 12 : 8,
           ),
-          child: Column(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                children: [
-                  Text(
-                    '已填 ${sheet.filledRowCount} 行',
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                  const Spacer(),
-                  const Text('合计 ', style: TextStyle(fontSize: 14)),
-                  Text(
-                    '¥${Formatters.money(sheet.totalAmount)}',
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.redAccent,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: sheet.isEmpty
-                          ? null
-                          : () => _clearSheet(sheet),
-                      icon: const Icon(Icons.delete_sweep_outlined),
-                      label: const Text('清空'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: ElevatedButton.icon(
-                      onPressed: sheet.isEmpty
-                          ? null
-                          : () => _printSheet(sheet),
-                      icon: const Icon(Icons.print),
-                      label: Text(
-                        printer.isConnected ? '打印' : '连接并打印',
-                      ),
-                    ),
-                  ),
-                ],
+              Icon(icon, color: Colors.white, size: large ? 22 : 18),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: large ? 16 : 14,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ],
           ),
@@ -312,8 +347,33 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _HeaderCell extends StatelessWidget {
-  const _HeaderCell(this.text, {required this.flex});
+class _TableHeader extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.tableHeaderBg,
+        border: Border(
+          bottom: BorderSide(color: AppColors.tableBorder),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+      child: const Row(
+        children: [
+          _HCell('', flex: 1),
+          _HCell('', flex: 1),
+          _HCell('商品名', flex: 4),
+          _HCell('单位', flex: 2),
+          _HCell('数量', flex: 2),
+          _HCell('单价', flex: 2),
+        ],
+      ),
+    );
+  }
+}
+
+class _HCell extends StatelessWidget {
+  const _HCell(this.text, {required this.flex});
   final String text;
   final int flex;
 
@@ -326,7 +386,8 @@ class _HeaderCell extends StatelessWidget {
         textAlign: TextAlign.center,
         style: const TextStyle(
           fontWeight: FontWeight.bold,
-          fontSize: 13,
+          fontSize: 14,
+          color: Color(0xFF333333),
         ),
       ),
     );
@@ -338,20 +399,22 @@ class _SalesRowLine extends StatefulWidget {
     required this.index,
     required this.row,
     required this.onChanged,
-    required this.onCodeDone,
+    required this.onNameDone,
+    required this.onPickProduct,
   });
 
   final int index;
   final SalesRowData row;
   final VoidCallback onChanged;
-  final VoidCallback onCodeDone;
+  final VoidCallback onNameDone;
+  final VoidCallback onPickProduct;
 
   @override
   State<_SalesRowLine> createState() => _SalesRowLineState();
 }
 
 class _SalesRowLineState extends State<_SalesRowLine> {
-  late final TextEditingController _codeCtrl;
+  late final TextEditingController _nameCtrl;
   late final TextEditingController _unitCtrl;
   late final TextEditingController _qtyCtrl;
   late final TextEditingController _priceCtrl;
@@ -360,7 +423,7 @@ class _SalesRowLineState extends State<_SalesRowLine> {
   void initState() {
     super.initState();
     final r = widget.row;
-    _codeCtrl = TextEditingController(text: r.productCode);
+    _nameCtrl = TextEditingController(text: r.productName);
     _unitCtrl = TextEditingController(text: r.unit);
     _qtyCtrl = TextEditingController(text: r.quantityText);
     _priceCtrl = TextEditingController(text: r.priceText);
@@ -370,9 +433,7 @@ class _SalesRowLineState extends State<_SalesRowLine> {
   void didUpdateWidget(covariant _SalesRowLine oldWidget) {
     super.didUpdateWidget(oldWidget);
     final r = widget.row;
-    if (r.productCode != _codeCtrl.text) {
-      _codeCtrl.text = r.productCode;
-    }
+    if (r.productName != _nameCtrl.text) _nameCtrl.text = r.productName;
     if (r.unit != _unitCtrl.text) _unitCtrl.text = r.unit;
     if (r.quantityText != _qtyCtrl.text) _qtyCtrl.text = r.quantityText;
     if (r.priceText != _priceCtrl.text) _priceCtrl.text = r.priceText;
@@ -380,7 +441,7 @@ class _SalesRowLineState extends State<_SalesRowLine> {
 
   @override
   void dispose() {
-    _codeCtrl.dispose();
+    _nameCtrl.dispose();
     _unitCtrl.dispose();
     _qtyCtrl.dispose();
     _priceCtrl.dispose();
@@ -389,46 +450,54 @@ class _SalesRowLineState extends State<_SalesRowLine> {
 
   @override
   Widget build(BuildContext context) {
-    final rowNo = widget.index + 1;
+    final no = widget.index + 1;
     final row = widget.row;
+
     return Container(
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
-        color: rowNo.isOdd ? Colors.white : const Color(0xFFFAFAFA),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: AppColors.tableBorder)),
       ),
-      padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+      padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
             flex: 1,
             child: Center(
               child: Text(
-                '$rowNo',
+                '$no',
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
-                  fontSize: 14,
+                  fontSize: 15,
                 ),
               ),
             ),
           ),
           Expanded(
-            flex: 3,
-            child: _cellField(
-              controller: _codeCtrl,
-              hint: '货号',
+            flex: 1,
+            child: IconButton(
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              icon: const Icon(Icons.list_alt, color: AppColors.toolbarBlue),
+              onPressed: widget.onPickProduct,
+              tooltip: '选商品',
+            ),
+          ),
+          Expanded(
+            flex: 4,
+            child: _cell(
+              _nameCtrl,
               onChanged: (v) {
-                row.productCode = v;
+                row.productName = v;
                 widget.onChanged();
               },
-              onSubmitted: (_) => widget.onCodeDone(),
+              onSubmitted: (_) => widget.onNameDone(),
             ),
           ),
           Expanded(
             flex: 2,
-            child: _cellField(
-              controller: _unitCtrl,
-              hint: '单位',
+            child: _cell(
+              _unitCtrl,
               onChanged: (v) {
                 row.unit = v;
                 widget.onChanged();
@@ -437,10 +506,9 @@ class _SalesRowLineState extends State<_SalesRowLine> {
           ),
           Expanded(
             flex: 2,
-            child: _cellField(
-              controller: _qtyCtrl,
-              hint: '数量',
-              keyboard: const TextInputType.numberWithOptions(decimal: true),
+            child: _cell(
+              _qtyCtrl,
+              numeric: true,
               onChanged: (v) {
                 row.quantityText = v;
                 widget.onChanged();
@@ -449,29 +517,13 @@ class _SalesRowLineState extends State<_SalesRowLine> {
           ),
           Expanded(
             flex: 2,
-            child: _cellField(
-              controller: _priceCtrl,
-              hint: '单价',
-              keyboard: const TextInputType.numberWithOptions(decimal: true),
+            child: _cell(
+              _priceCtrl,
+              numeric: true,
               onChanged: (v) {
                 row.priceText = v;
                 widget.onChanged();
               },
-            ),
-          ),
-          Expanded(
-            flex: 2,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text(
-                row.subtotal > 0 ? Formatters.money(row.subtotal) : '',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.redAccent,
-                ),
-              ),
             ),
           ),
         ],
@@ -479,27 +531,34 @@ class _SalesRowLineState extends State<_SalesRowLine> {
     );
   }
 
-  Widget _cellField({
-    required TextEditingController controller,
-    required String hint,
+  Widget _cell(
+    TextEditingController controller, {
     required ValueChanged<String> onChanged,
-    TextInputType? keyboard,
+    bool numeric = false,
     ValueChanged<String>? onSubmitted,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
       child: TextField(
         controller: controller,
-        decoration: InputDecoration(
-          hintText: hint,
+        decoration: const InputDecoration(
           isDense: true,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-          border: const OutlineInputBorder(),
+          filled: true,
+          fillColor: Colors.white,
+          contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+          border: OutlineInputBorder(
+            borderSide: BorderSide(color: AppColors.tableBorder),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: AppColors.tableBorder),
+          ),
         ),
-        style: const TextStyle(fontSize: 13),
+        style: const TextStyle(fontSize: 14),
         textAlign: TextAlign.center,
-        keyboardType: keyboard,
-        inputFormatters: keyboard != null
+        keyboardType: numeric
+            ? const TextInputType.numberWithOptions(decimal: true)
+            : TextInputType.text,
+        inputFormatters: numeric
             ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))]
             : null,
         onChanged: onChanged,

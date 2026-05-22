@@ -1,8 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+import '../models/customer.dart';
 import '../models/order.dart';
 import '../models/order_item.dart';
-import '../models/customer.dart';
+import '../models/product.dart';
 import '../services/database_service.dart';
 import 'cart_provider.dart';
 
@@ -11,10 +12,10 @@ class SalesRowData {
   SalesRowData();
 
   String productCode = '';
+  String productName = '';
   String unit = '';
   String quantityText = '';
   String priceText = '';
-  String productName = '';
 
   double? get quantity => double.tryParse(quantityText.trim());
   double? get price => double.tryParse(priceText.trim());
@@ -26,26 +27,31 @@ class SalesRowData {
   }
 
   bool get hasContent =>
-      productCode.trim().isNotEmpty && (quantity ?? 0) > 0;
+      productName.trim().isNotEmpty && (quantity ?? 0) > 0;
 
   void clear() {
     productCode = '';
+    productName = '';
     unit = '';
     quantityText = '';
     priceText = '';
-    productName = '';
   }
 
-  void applyProduct({
-    required String code,
-    required String name,
-    String? unitValue,
-    required double priceValue,
-  }) {
-    productCode = code;
-    productName = name;
-    unit = unitValue ?? '';
-    priceText = _formatNum(priceValue);
+  SalesRowData clone() {
+    final c = SalesRowData();
+    c.productCode = productCode;
+    c.productName = productName;
+    c.unit = unit;
+    c.quantityText = quantityText;
+    c.priceText = priceText;
+    return c;
+  }
+
+  void applyProduct(Product p) {
+    productCode = p.code;
+    productName = p.name;
+    unit = p.unit ?? '';
+    priceText = _formatNum(p.price);
     if (quantityText.isEmpty) quantityText = '1';
   }
 
@@ -64,6 +70,11 @@ class SalesSheetProvider extends ChangeNotifier {
 
   Customer? selectedCustomer;
   String? remark;
+  DateTime sheetDate = DateTime.now();
+
+  List<SalesRowData>? _undoRows;
+  Customer? _undoCustomer;
+  DateTime? _undoDate;
 
   double get totalAmount =>
       rows.fold(0.0, (sum, r) => sum + (r.hasContent ? r.subtotal : 0));
@@ -72,8 +83,15 @@ class SalesSheetProvider extends ChangeNotifier {
 
   bool get isEmpty => filledRowCount == 0;
 
+  bool get canRestore => _undoRows != null;
+
   void selectCustomer(Customer? customer) {
     selectedCustomer = customer;
+    notifyListeners();
+  }
+
+  void setSheetDate(DateTime date) {
+    sheetDate = DateTime(date.year, date.month, date.day);
     notifyListeners();
   }
 
@@ -81,23 +99,59 @@ class SalesSheetProvider extends ChangeNotifier {
     if (index >= 0 && index < rows.length) notifyListeners();
   }
 
-  Future<void> lookupProductCode(int index) async {
+  Future<void> lookupProductAtRow(int index) async {
     if (index < 0 || index >= rows.length) return;
-    final code = rows[index].productCode.trim();
-    if (code.isEmpty) return;
-    final p = await DatabaseService.instance.findProductByCode(code);
+    final row = rows[index];
+    final name = row.productName.trim();
+    if (name.isEmpty) return;
+
+    Product? p = await DatabaseService.instance.findProductByCode(name);
+    if (p == null) {
+      final list =
+          await DatabaseService.instance.searchProducts(name, limit: 8);
+      for (final item in list) {
+        if (item.name == name || item.code == name) {
+          p = item;
+          break;
+        }
+      }
+      p ??= list.isNotEmpty ? list.first : null;
+    }
     if (p != null) {
-      rows[index].applyProduct(
-        code: p.code,
-        name: p.name,
-        unitValue: p.unit,
-        priceValue: p.price,
-      );
+      row.applyProduct(p);
       notifyListeners();
     }
   }
 
-  void clearAll() {
+  void applyProductToRow(int index, Product p) {
+    if (index < 0 || index >= rows.length) return;
+    rows[index].applyProduct(p);
+    notifyListeners();
+  }
+
+  void snapshotForUndo() {
+    _undoRows = rows.map((r) => r.clone()).toList();
+    _undoCustomer = selectedCustomer;
+    _undoDate = sheetDate;
+  }
+
+  void restoreUndo() {
+    if (_undoRows == null) return;
+    for (var i = 0; i < rows.length && i < _undoRows!.length; i++) {
+      final src = _undoRows![i];
+      rows[i].productCode = src.productCode;
+      rows[i].productName = src.productName;
+      rows[i].unit = src.unit;
+      rows[i].quantityText = src.quantityText;
+      rows[i].priceText = src.priceText;
+    }
+    selectedCustomer = _undoCustomer;
+    if (_undoDate != null) sheetDate = _undoDate!;
+    notifyListeners();
+  }
+
+  void clearAll({bool keepUndo = false}) {
+    if (!keepUndo) snapshotForUndo();
     for (final r in rows) {
       r.clear();
     }
@@ -118,11 +172,12 @@ class SalesSheetProvider extends ChangeNotifier {
       final q = r.quantity ?? 0;
       final p = r.price ?? 0;
       if (q <= 0) continue;
+      final code = r.productCode.trim().isNotEmpty
+          ? r.productCode.trim()
+          : 'N-${r.productName.trim()}';
       items.add(OrderItem(
-        productCode: r.productCode.trim(),
-        productName: r.productName.isNotEmpty
-            ? r.productName
-            : r.productCode.trim(),
+        productCode: code,
+        productName: r.productName.trim(),
         unit: r.unit.trim().isEmpty ? null : r.unit.trim(),
         price: p,
         quantity: q,
