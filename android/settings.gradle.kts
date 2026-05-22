@@ -19,9 +19,9 @@ pluginManagement {
 
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
-    // AGP 8.7：兼容 bluetooth_print_v2 等旧插件；避免 AGP 9 newDsl 问题
-    id("com.android.application") version "8.7.3" apply false
-    id("org.jetbrains.kotlin.android") version "2.1.0" apply false
+    // AGP 8.11+：满足 androidx 依赖；bluetooth_print_v2 由 tool/patch_android_plugins 修补
+    id("com.android.application") version "8.11.1" apply false
+    id("org.jetbrains.kotlin.android") version "2.2.20" apply false
 }
 
 include(":app")

@@ -56,21 +56,24 @@ Write-Host '[3/5] 生成平台目录（flutter create）...' -ForegroundColor Ye
 flutter create --project-name kaidan_printer --org cn.tuke --platforms=android,windows,web .
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-# flutter create 会把 AGP 升到 9.x，改回 8.7.3 以兼容 bluetooth_print_v2
+# flutter create 可能升到 AGP 9.x，改回仓库约定版本（云端 CI 同款）
 $settingsKts = 'android/settings.gradle.kts'
 if (Test-Path $settingsKts) {
     $s = Get-Content $settingsKts -Raw
-    $s = $s -replace 'id\("com\.android\.application"\) version "[^"]+"', 'id("com.android.application") version "8.7.3"'
-    $s = $s -replace 'id\("org\.jetbrains\.kotlin\.android"\) version "[^"]+"', 'id("org.jetbrains.kotlin.android") version "2.1.0"'
+    $s = $s -replace 'id\("com\.android\.application"\) version "[^"]+"', 'id("com.android.application") version "8.11.1"'
+    $s = $s -replace 'id\("org\.jetbrains\.kotlin\.android"\) version "[^"]+"', 'id("org.jetbrains.kotlin.android") version "2.2.20"'
     Set-Content -Path $settingsKts -Value $s -NoNewline
-    Write-Host '  ✔ 已锁定 AGP 8.7.3 / Kotlin 2.1.0'
+    Write-Host '  ✔ 已锁定 AGP 8.11.1 / Kotlin 2.2.20'
 }
 $wrapperProps = 'android/gradle/wrapper/gradle-wrapper.properties'
 if (Test-Path $wrapperProps) {
     $w = Get-Content $wrapperProps -Raw
-    $w = $w -replace 'gradle-[\d.]+-all\.zip', 'gradle-8.9-all.zip'
+    $w = $w -replace 'gradle-[\d.]+-all\.zip', 'gradle-8.14-all.zip'
+    if ($w -notmatch 'services\.gradle\.org') {
+        $w = $w -replace 'distributionUrl=.*', 'distributionUrl=https\://services.gradle.org/distributions/gradle-8.14-all.zip'
+    }
     Set-Content -Path $wrapperProps -Value $w -NoNewline
-    Write-Host '  ✔ 已锁定 Gradle 8.9'
+    Write-Host '  ✔ 已锁定 Gradle 8.14'
 }
 $gradleProps = 'android/gradle.properties'
 if (Test-Path $gradleProps) {
