@@ -12,7 +12,8 @@ class PlatformApi {
         headers: {'Accept': 'application/json', 'Content-Type': 'application/json'},
       ));
 
-  static ({bool ok, String? message, Map<String, dynamic>? data}) parse(
+  /// 解析 `{ code, message, data }`；`data` 可为 Map、List 或 null。
+  static ({bool ok, String? message, dynamic data}) parse(
     Map<String, dynamic>? raw,
   ) {
     if (raw == null) {
@@ -20,11 +21,10 @@ class PlatformApi {
     }
     final code = raw['code'];
     if (code == 0) {
-      final data = raw['data'];
       return (
         ok: true,
         message: raw['message'] as String?,
-        data: data is Map ? Map<String, dynamic>.from(data) : null,
+        data: raw['data'],
       );
     }
     return (
@@ -36,8 +36,26 @@ class PlatformApi {
     );
   }
 
+  static Map<String, dynamic>? asMap(dynamic data) {
+    if (data is Map<String, dynamic>) return data;
+    if (data is Map) return Map<String, dynamic>.from(data);
+    return null;
+  }
+
+  static List<dynamic> asList(dynamic data) {
+    if (data is List) return data;
+    return const [];
+  }
+
   static String errorMessage(Object e) {
     if (e is DioException) {
+      final status = e.response?.statusCode;
+      if (status == 404) {
+        return '云端接口未部署（404），请更新服务器并执行 schema_team.sql';
+      }
+      if (status == 429) {
+        return '请求过于频繁，请稍后再试';
+      }
       final d = e.response?.data;
       if (d is Map && d['message'] != null) {
         return d['message'].toString();

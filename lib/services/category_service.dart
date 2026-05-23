@@ -120,9 +120,10 @@ class CategoryService {
         },
       );
       final parsed = PlatformApi.parse(resp.data);
-      final count = parsed.data?['count'] is int
-          ? parsed.data!['count'] as int
-          : int.tryParse('${parsed.data?['count']}') ?? categories.length;
+      final body = PlatformApi.asMap(parsed.data);
+      final count = body?['count'] is int
+          ? body!['count'] as int
+          : int.tryParse('${body?['count']}') ?? categories.length;
       if (parsed.ok) {
         await pullFromCloud();
       }
@@ -147,9 +148,9 @@ class CategoryService {
       if (!parsed.ok) {
         return (ok: false, error: parsed.message, count: 0);
       }
-      final list = (parsed.data as List<dynamic>? ?? [])
-          .whereType<Map<String, dynamic>>()
-          .map(ProductCategory.fromJson)
+      final list = PlatformApi.asList(parsed.data)
+          .whereType<Map>()
+          .map((e) => ProductCategory.fromJson(Map<String, dynamic>.from(e)))
           .where((c) => c.name.isNotEmpty)
           .toList();
       await DatabaseService.instance.replaceCategoriesFromCloud(list);

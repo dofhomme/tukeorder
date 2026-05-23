@@ -84,9 +84,14 @@ class HomeScreen extends StatelessWidget {
     final order = await _attachCreator(raw);
     if (!alsoPrint) {
       await DatabaseService.instance.saveOrder(order);
-      await TeamService.instance.uploadOrder(order);
+      final cloud = await TeamService.instance.uploadOrder(order);
       if (context.mounted) {
-        _toast(context, '已保存');
+        _toast(
+          context,
+          cloud.ok
+              ? '已保存'
+              : '已保存到本机；云端：${cloud.error ?? "上传失败"}',
+        );
       }
       return true;
     }
@@ -117,7 +122,10 @@ class HomeScreen extends StatelessWidget {
     );
     if (ok && opts.autoSaveOrderAfterPrint) {
       await DatabaseService.instance.saveOrder(order);
-      await TeamService.instance.uploadOrder(order);
+      final cloud = await TeamService.instance.uploadOrder(order);
+      if (context.mounted && !cloud.ok) {
+        _toast(context, '已保存到本机；云端：${cloud.error ?? "上传失败"}');
+      }
     }
     if (context.mounted) {
       _toast(context, ok ? '打印完成' : '打印失败');

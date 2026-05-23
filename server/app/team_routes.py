@@ -290,6 +290,8 @@ def register_team_routes(app, ok, fail):
         items = body.get('products') or body.get('list') or []
         if not isinstance(items, list):
             return fail('需要 products 数组')
+        if len(items) > 5000:
+            return fail('单次最多上传 5000 个商品')
         conn = get_conn()
         try:
             with conn.cursor() as cur:
@@ -362,6 +364,8 @@ def register_team_routes(app, ok, fail):
         items = body.get('categories') or body.get('list') or []
         if not isinstance(items, list):
             return fail('需要 categories 数组')
+        if len(items) > 500:
+            return fail('单次最多上传 500 个分类')
         conn = get_conn()
         try:
             with conn.cursor() as cur:

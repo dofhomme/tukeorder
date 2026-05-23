@@ -4,10 +4,10 @@ from functools import wraps
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request
-from flask_cors import CORS
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from .db import get_conn
+from .security import configure_cors, is_production, rate_limit
 from .team_routes import (
     register_team_routes,
     team_payload_for_login,
@@ -18,7 +18,7 @@ load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))
 
 app = Flask(__name__)
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'change-me')
-CORS(app)
+configure_cors(app)
 
 
 def ok(data=None, message=''):
@@ -192,7 +192,17 @@ def stall_payload(row, client_id):
 
 @app.route('/api/v1/health')
 def health():
-    return ok({'status': 'up', 'time': datetime.utcnow().isoformat()})
+    warnings = []
+    if is_production():
+        if app.config['SECRET_KEY'] in ('', 'change-me'):
+            warnings.append('SECRET_KEY 未配置')
+        if not (os.environ.get('ADMIN_TOKEN') or '').strip():
+            warnings.append('ADMIN_TOKEN 未配置')
+    return ok({
+        'status': 'up',
+        'time': datetime.utcnow().isoformat(),
+        'warnings': warnings,
+    })
 
 
 @app.route('/api/v1/health/db')
@@ -204,17 +214,56 @@ def health_db():
             cur.execute('SELECT DATABASE() AS db, COUNT(*) AS n FROM users')
             row = cur.fetchone()
         conn.close()
-        return ok({
-            'database': row['db'],
-            'users': row['n'],
-            'dbUser': os.environ.get('DB_USER'),
-            'dbName': os.environ.get('DB_NAME'),
-        })
+        payload = {'database': row['db'], 'users': row['n']}
+        if not is_production():
+            payload['dbUser'] = os.environ.get('DB_USER')
+            payload['dbName'] = os.environ.get('DB_NAME')
+        return ok(payload)
     except Exception as e:
         return fail(f'数据库连接失败: {e}', http_status=503)
 
 
+_TEAM_TABLES = (
+    'team_members',
+    'team_products',
+    'team_shop_settings',
+    'team_product_categories',
+    'team_orders',
+    'team_order_items',
+)
+
+
+@app.route('/api/v1/health/team')
+def health_team():
+    """检查团队表是否已迁移、团队 API 是否已部署。"""
+    team_routes = [
+        r.rule for r in app.url_map.iter_rules() if str(r.rule).startswith('/api/v1/team')
+    ]
+    missing_tables = []
+    try:
+        conn = get_conn()
+        with conn.cursor() as cur:
+            for table in _TEAM_TABLES:
+                cur.execute(
+                    '''SELECT COUNT(*) AS c FROM information_schema.tables
+                       WHERE table_schema = DATABASE() AND table_name=%s''',
+                    (table,),
+                )
+                if not cur.fetchone()['c']:
+                    missing_tables.append(table)
+        conn.close()
+    except Exception as e:
+        return fail(f'数据库检查失败: {e}', http_status=503)
+    return ok({
+        'teamApiDeployed': len(team_routes) > 0,
+        'teamRouteCount': len(team_routes),
+        'tablesOk': len(missing_tables) == 0,
+        'missingTables': missing_tables,
+    })
+
+
 @app.route('/api/v1/auth/register', methods=['POST'])
+@rate_limit(8, 600)
 def register():
     body = request.get_json(force=True, silent=True) or {}
     phone = (body.get('phone') or '').strip()
@@ -223,6 +272,8 @@ def register():
     role = body.get('role')
     if not phone or not password or not client_id:
         return fail('需要 phone、password、clientId')
+    if len(password) < 6:
+        return fail('密码至少 6 位')
     conn = get_conn()
     try:
         with conn.cursor() as cur:
@@ -248,6 +299,7 @@ def register():
 
 
 @app.route('/api/v1/auth/login', methods=['POST'])
+@rate_limit(20, 600)
 def login():
     body = request.get_json(force=True, silent=True) or {}
     phone = (body.get('phone') or '').strip()
@@ -255,6 +307,8 @@ def login():
     client_id = (body.get('clientId') or '').strip()
     if not phone or not password:
         return fail('需要 phone、password')
+    if len(password) < 6:
+        return fail('密码至少 6 位')
     conn = get_conn()
     try:
         with conn.cursor() as cur:

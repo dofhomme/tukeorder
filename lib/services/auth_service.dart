@@ -111,14 +111,14 @@ class AuthService {
       if (!parsed.ok) {
         return (ok: false, error: parsed.message);
       }
-      final isAdmin = parsed.data?['isAdmin'] == true ||
-          p == AppConfig.adminPhone;
-      final userId = parsed.data?['userId'] is int
-          ? parsed.data!['userId'] as int
-          : int.tryParse('${parsed.data?['userId']}');
+      final map = PlatformApi.asMap(parsed.data);
+      final isAdmin = map?['isAdmin'] == true || p == AppConfig.adminPhone;
+      final userId = map?['userId'] is int
+          ? map!['userId'] as int
+          : int.tryParse('${map?['userId']}');
       await _saveSession(phone: p, userId: userId, isAdmin: isAdmin);
-      _applyTeamFromAuth(parsed.data, isAdmin: isAdmin);
-      if (parsed.data?['team'] == null) {
+      _applyTeamFromAuth(map, isAdmin: isAdmin);
+      if (map?['team'] == null) {
         await TeamService.instance.refreshProfile();
       }
       return (ok: true, error: null);
@@ -144,6 +144,9 @@ class AuthService {
     if (p.isEmpty || password.isEmpty) {
       return (ok: false, error: '请输入手机号和密码');
     }
+    if (password.length < 6) {
+      return (ok: false, error: '密码至少 6 位');
+    }
 
     final base = await _baseUrl();
     if (base == null) {
@@ -160,19 +163,25 @@ class AuthService {
       if (!parsed.ok) {
         return (ok: false, error: parsed.message);
       }
-      final userId = parsed.data?['userId'] is int
-          ? parsed.data!['userId'] as int
-          : int.tryParse('${parsed.data?['userId']}');
-      final isAdmin = parsed.data?['isAdmin'] == true ||
-          p == AppConfig.adminPhone;
+      final map = PlatformApi.asMap(parsed.data);
+      final userId = map?['userId'] is int
+          ? map!['userId'] as int
+          : int.tryParse('${map?['userId']}');
+      final isAdmin = map?['isAdmin'] == true || p == AppConfig.adminPhone;
       await _saveSession(phone: p, userId: userId, isAdmin: isAdmin);
-      _applyTeamFromAuth(parsed.data, isAdmin: isAdmin);
-      if (parsed.data?['team'] == null) {
+      _applyTeamFromAuth(map, isAdmin: isAdmin);
+      if (map?['team'] == null) {
         await TeamService.instance.refreshProfile();
       }
       final profile = PermissionService.profile;
       if (profile.isMember) {
-        await TeamService.instance.syncFromBoss();
+        final sync = await TeamService.instance.syncFromBoss();
+        if (!sync.ok) {
+          return (
+            ok: true,
+            error: '已登录，但拉取老板数据失败：${sync.error ?? "未知错误"}',
+          );
+        }
       }
       return (ok: true, error: null);
     } catch (e) {

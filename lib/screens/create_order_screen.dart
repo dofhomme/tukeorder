@@ -8,6 +8,7 @@ import '../providers/printer_provider.dart';
 import '../services/database_service.dart';
 import '../services/printer/printer.dart';
 import '../services/shop_settings_service.dart';
+import '../services/team_service.dart';
 import '../utils/formatters.dart';
 import 'printer_settings_screen.dart';
 import 'product_list_screen.dart';
@@ -343,11 +344,16 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         _remarkCtrl.text.trim().isEmpty ? null : _remarkCtrl.text.trim();
 
     final order = cart.buildOrder();
-    final id = await DatabaseService.instance.saveOrder(order);
+    await DatabaseService.instance.saveOrder(order);
+    final cloud = await TeamService.instance.uploadOrder(order);
     if (!mounted) return;
 
     if (!alsoPrint) {
-      _toast('订单已保存（单号 ${order.orderNo}）');
+      _toast(
+        cloud.ok
+            ? '订单已保存（单号 ${order.orderNo}）'
+            : '已保存到本机（${order.orderNo}）；云端：${cloud.error ?? "上传失败"}',
+      );
       cart.clear();
       _customerCtrl.clear();
       _phoneCtrl.clear();
@@ -373,8 +379,6 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       _phoneCtrl.clear();
       _remarkCtrl.clear();
     }
-    // 保存了订单，可选择导航离开或留在当前页
-    print('Saved order id=$id');
   }
 
   void _toast(String msg) {

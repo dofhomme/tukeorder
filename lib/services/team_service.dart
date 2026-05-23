@@ -67,7 +67,7 @@ class TeamService {
       if (!parsed.ok) {
         return (ok: false, error: parsed.message);
       }
-      final profile = TeamProfile.fromJson(parsed.data);
+      final profile = TeamProfile.fromJson(PlatformApi.asMap(parsed.data));
       await _saveProfile(profile);
       return (ok: true, error: null);
     } catch (e) {
@@ -122,9 +122,9 @@ class TeamService {
       if (!parsed.ok) {
         return (ok: false, list: <TeamMemberInfo>[], error: parsed.message);
       }
-      final list = (parsed.data as List<dynamic>? ?? [])
-          .whereType<Map<String, dynamic>>()
-          .map(TeamMemberInfo.fromJson)
+      final list = PlatformApi.asList(parsed.data)
+          .whereType<Map>()
+          .map((e) => TeamMemberInfo.fromJson(Map<String, dynamic>.from(e)))
           .toList();
       return (ok: true, list: list, error: null);
     } catch (e) {
@@ -176,9 +176,10 @@ class TeamService {
         },
       );
       final parsed = PlatformApi.parse(resp.data);
-      final count = parsed.data?['count'] is int
-          ? parsed.data!['count'] as int
-          : int.tryParse('${parsed.data?['count']}') ?? 0;
+      final body = PlatformApi.asMap(parsed.data);
+      final count = body?['count'] is int
+          ? body!['count'] as int
+          : int.tryParse('${body?['count']}') ?? 0;
       return (ok: parsed.ok, error: parsed.ok ? null : parsed.message, count: count);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e), count: 0);
@@ -197,22 +198,13 @@ class TeamService {
       if (!parsed.ok) {
         return (ok: false, error: parsed.message, count: 0);
       }
-      final list = (parsed.data as List<dynamic>? ?? [])
-          .whereType<Map<String, dynamic>>()
-          .map((m) => Product.fromMap({
-                'code': m['code'],
-                'name': m['name'] ?? m['code'],
-                'spec': m['spec'],
-                'unit': m['unit'],
-                'price': m['price'] ?? 0,
-                'cost': m['cost'],
-                'category': m['category'],
-                'stock': m['stock'],
-                'barcode': m['barcode'],
-                'remark': m['remark'],
-                'updated_at': DateTime.now().millisecondsSinceEpoch,
-              }))
-          .toList();
+      final list = <Product>[];
+      for (final item in PlatformApi.asList(parsed.data)) {
+        if (item is! Map) continue;
+        try {
+          list.add(Product.fromJson(Map<String, dynamic>.from(item)));
+        } catch (_) {}
+      }
       await DatabaseService.instance.upsertProducts(list);
       return (ok: true, error: null, count: list.length);
     } catch (e) {
@@ -252,16 +244,14 @@ class TeamService {
       );
       final parsed = PlatformApi.parse(resp.data);
       if (!parsed.ok) return (ok: false, error: parsed.message);
-      final d = parsed.data ?? {};
-      if (PermissionService.isTeamMember) {
-        final cur = await ShopSettingsService.instance.load();
-        await ShopSettingsService.instance.save(cur.copyWith(
-          name: d['shopName'] as String? ?? cur.name,
-          address: d['address'] as String?,
-          phone: d['phone'] as String?,
-          footer: d['footer'] as String? ?? cur.footer,
-        ));
-      }
+      final d = PlatformApi.asMap(parsed.data) ?? {};
+      final cur = await ShopSettingsService.instance.load();
+      await ShopSettingsService.instance.save(cur.copyWith(
+        name: d['shopName'] as String? ?? cur.name,
+        address: d['address'] as String?,
+        phone: d['phone'] as String?,
+        footer: d['footer'] as String? ?? cur.footer,
+      ));
       return (ok: true, error: null);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e));

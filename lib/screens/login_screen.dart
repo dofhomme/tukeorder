@@ -33,6 +33,10 @@ class _LoginScreenState extends State<LoginScreen> {
       _toast('请输入手机号和密码');
       return;
     }
+    if (pwd.length < 6) {
+      _toast('密码至少 6 位');
+      return;
+    }
     setState(() => _busy = true);
     final auth = context.read<AuthProvider>();
     final r = _registerMode
@@ -42,6 +46,8 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _busy = false);
     if (!r.ok) {
       _toast(r.error ?? '失败');
+    } else if (r.error != null && r.error!.trim().isNotEmpty) {
+      _toast(r.error!);
     }
   }
 

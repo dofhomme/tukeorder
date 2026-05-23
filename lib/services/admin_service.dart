@@ -103,8 +103,9 @@ class AdminService {
       if (!parsed.ok) {
         return (ok: false, error: parsed.message, count: null);
       }
-      final count = parsed.data?['count'] as int? ??
-          int.tryParse('${parsed.data?['count']}');
+      final body = PlatformApi.asMap(parsed.data);
+      final count = body?['count'] as int? ??
+          int.tryParse('${body?['count']}');
       return (ok: true, error: parsed.message, count: count);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e), count: null);
