@@ -377,8 +377,8 @@ class _TeamScreenState extends State<TeamScreen> {
 
   Widget _buildHelpText() {
     return Text(
-      '邀请别人加入自己的团队：由老板注册成员账号（手机号与初始密码），'
-      '成员登录后可同步店铺商品与设置。支持多人管理同一店铺账号。',
+      '团队成员账号只能由老板在此创建（手机号+初始密码），成员不能自助注册。'
+      '一个店铺仅有一个老板，可有多个成员；成员登录后同步老板的商品与设置。',
       style: TextStyle(
         fontSize: 13,
         height: 1.55,
@@ -609,12 +609,12 @@ class _TeamScreenState extends State<TeamScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                '邀请成员加入',
+                '创建团队成员',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
               Text(
-                '为成员创建登录账号，对方使用手机号与密码登录后即可同步您的商品与店铺数据。',
+                '成员不能自助注册。由老板创建手机号与密码，成员使用该账号登录后即可同步您的数据。',
                 style: TextStyle(fontSize: 13, color: Colors.grey.shade600, height: 1.4),
               ),
               const SizedBox(height: 16),
@@ -663,7 +663,7 @@ class _TeamScreenState extends State<TeamScreen> {
                   backgroundColor: _primaryBlue,
                   minimumSize: const Size.fromHeight(48),
                 ),
-                child: const Text('确认邀请'),
+                child: const Text('创建成员账号'),
               ),
               const SizedBox(height: 8),
             ],

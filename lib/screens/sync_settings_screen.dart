@@ -254,7 +254,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
               decoration: const InputDecoration(
                 labelText: '密码',
                 prefixIcon: Icon(Icons.lock_outline),
-                helperText: '仅需手机号 + 密码（至少6位）即可注册',
+                helperText: '商铺注册：手机号+密码；成员请用老板分配的账号登录',
               ),
             ),
             const SizedBox(height: 8),
@@ -280,7 +280,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                             setState(() => _registerMode = true);
                             _authSubmit();
                           },
-                    child: const Text('注册'),
+                    child: const Text('商铺注册'),
                   ),
                 ),
               ],

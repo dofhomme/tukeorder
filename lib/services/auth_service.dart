@@ -78,7 +78,7 @@ class AuthService {
     return base;
   }
 
-  /// 注册并自动视为已登录
+  /// 商铺注册并自动视为已登录（成员账号只能由老板在团队页创建）
   Future<({bool ok, String? error})> register({
     required String phone,
     required String password,
@@ -100,7 +100,12 @@ class AuthService {
     try {
       final resp = await _dio.post<Map<String, dynamic>>(
         '$base/api/v1/auth/register',
-        data: {'phone': p, 'password': password, 'clientId': clientId},
+        data: {
+          'phone': p,
+          'password': password,
+          'clientId': clientId,
+          'role': 'owner',
+        },
       );
       final parsed = PlatformApi.parse(resp.data);
       if (!parsed.ok) {

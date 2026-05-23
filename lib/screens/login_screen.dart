@@ -72,7 +72,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    '请先登录账号\n登录后可开单、管理商品与打印',
+                    '商铺请先注册或登录；团队成员请使用老板分配的账号登录\n（成员不能自助注册）',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.grey, height: 1.5),
                   ),
@@ -116,7 +116,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             height: 22,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : Text(_registerMode ? '注册并登录' : '登录'),
+                        : Text(_registerMode ? '商铺注册' : '登录'),
                   ),
                   const SizedBox(height: 12),
                   TextButton(
@@ -124,7 +124,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ? null
                         : () => setState(() => _registerMode = !_registerMode),
                     child: Text(
-                      _registerMode ? '已有账号？去登录' : '没有账号？注册',
+                      _registerMode ? '已有账号？去登录' : '没有账号？商铺注册',
                     ),
                   ),
                   const SizedBox(height: 24),

@@ -96,6 +96,45 @@ def _owner_only(ctx, fail):
     return None
 
 
+def validate_boss_self_register(cur, phone, client_id, role=None):
+    """公开注册仅允许老板；团队成员只能由老板创建。"""
+    if role and str(role).strip().lower() == 'member':
+        return '成员账号只能由老板在「我的团队」中创建，不能自助注册'
+    cur.execute('SELECT id FROM users WHERE phone=%s', (phone,))
+    if cur.fetchone():
+        return '手机号已注册'
+    cur.execute('SELECT id FROM users WHERE client_id=%s', (client_id,))
+    if cur.fetchone():
+        return '本机编号已绑定其他账号'
+    cur.execute(
+        '''SELECT 1 FROM team_members tm
+           JOIN users u ON u.id = tm.member_user_id
+           WHERE u.phone=%s LIMIT 1''',
+        (phone,),
+    )
+    if cur.fetchone():
+        return '该手机号为团队成员账号，请使用老板分配的密码登录'
+    return None
+
+
+def validate_boss_create_member(cur, phone, owner_user_id):
+    """老板创建成员：手机号不能已是老板或其它团队成员。"""
+    cur.execute('SELECT id FROM users WHERE phone=%s', (phone,))
+    existing = cur.fetchone()
+    if not existing:
+        return None
+    uid = existing['id']
+    if uid == owner_user_id:
+        return '不能把自己添加为成员'
+    cur.execute(
+        'SELECT 1 FROM team_members WHERE member_user_id=%s LIMIT 1',
+        (uid,),
+    )
+    if cur.fetchone():
+        return '该账号已是团队成员'
+    return '该手机号已注册为老板账号，请使用其他手机号'
+
+
 def register_team_routes(app, ok, fail):
     @app.route('/api/v1/team/me')
     def team_me():
@@ -124,9 +163,9 @@ def register_team_routes(app, ok, fail):
         conn = get_conn()
         try:
             with conn.cursor() as cur:
-                cur.execute('SELECT id FROM users WHERE phone=%s', (phone,))
-                if cur.fetchone():
-                    return fail('手机号已注册')
+                err = validate_boss_create_member(cur, phone, user['id'])
+                if err:
+                    return fail(err)
                 member_client = str(uuid.uuid4())
                 cur.execute(
                     'INSERT INTO users (phone, password_hash, client_id, nickname) VALUES (%s,%s,%s,%s)',

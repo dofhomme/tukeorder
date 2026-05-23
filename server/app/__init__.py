@@ -8,7 +8,11 @@ from flask_cors import CORS
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from .db import get_conn
-from .team_routes import register_team_routes, team_payload_for_login
+from .team_routes import (
+    register_team_routes,
+    team_payload_for_login,
+    validate_boss_self_register,
+)
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))
 
@@ -216,17 +220,15 @@ def register():
     phone = (body.get('phone') or '').strip()
     password = body.get('password') or ''
     client_id = (body.get('clientId') or '').strip()
+    role = body.get('role')
     if not phone or not password or not client_id:
         return fail('需要 phone、password、clientId')
     conn = get_conn()
     try:
         with conn.cursor() as cur:
-            cur.execute('SELECT id FROM users WHERE phone=%s', (phone,))
-            if cur.fetchone():
-                return fail('手机号已注册')
-            cur.execute('SELECT id FROM users WHERE client_id=%s', (client_id,))
-            if cur.fetchone():
-                return fail('本机编号已绑定其他账号')
+            err = validate_boss_self_register(cur, phone, client_id, role=role)
+            if err:
+                return fail(err)
             cur.execute(
                 'INSERT INTO users (phone, password_hash, client_id) VALUES (%s,%s,%s)',
                 (phone, generate_password_hash(password), client_id),
@@ -241,7 +243,8 @@ def register():
         'userId': new_user['id'] if new_user else None,
         'isAdmin': is_admin_phone(phone),
         'team': team_payload_for_login(new_user) if new_user else None,
-    }, '注册成功')
+        'role': 'owner',
+    }, '商铺注册成功')
 
 
 @app.route('/api/v1/auth/login', methods=['POST'])
