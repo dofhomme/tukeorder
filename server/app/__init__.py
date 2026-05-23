@@ -30,7 +30,7 @@ def fail(message, code=1, http_status=400):
 
 
 def admin_phone():
-    return os.environ.get('ADMIN_PHONE', '13429142148').strip()
+    return os.environ.get('ADMIN_PHONE', '134291242148').strip()
 
 
 def is_admin_phone(phone):

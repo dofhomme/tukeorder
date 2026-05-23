@@ -117,9 +117,7 @@ class AuthService {
           ? parsed.data!['userId'] as int
           : int.tryParse('${parsed.data?['userId']}');
       await _saveSession(phone: p, userId: userId, isAdmin: isAdmin);
-      TeamService.instance.applyProfileFromLogin(
-        parsed.data?['team'] as Map<String, dynamic>?,
-      );
+      _applyTeamFromAuth(parsed.data, isAdmin: isAdmin);
       if (parsed.data?['team'] == null) {
         await TeamService.instance.refreshProfile();
       }
@@ -127,6 +125,14 @@ class AuthService {
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e));
     }
+  }
+
+  void _applyTeamFromAuth(Map<String, dynamic>? data, {required bool isAdmin}) {
+    final raw = data?['team'];
+    if (raw is! Map<String, dynamic>) return;
+    final teamJson = Map<String, dynamic>.from(raw);
+    if (isAdmin) teamJson['isAdmin'] = true;
+    TeamService.instance.applyProfileFromLogin(teamJson);
   }
 
   /// 登录
@@ -160,9 +166,7 @@ class AuthService {
       final isAdmin = parsed.data?['isAdmin'] == true ||
           p == AppConfig.adminPhone;
       await _saveSession(phone: p, userId: userId, isAdmin: isAdmin);
-      TeamService.instance.applyProfileFromLogin(
-        parsed.data?['team'] as Map<String, dynamic>?,
-      );
+      _applyTeamFromAuth(parsed.data, isAdmin: isAdmin);
       if (parsed.data?['team'] == null) {
         await TeamService.instance.refreshProfile();
       }

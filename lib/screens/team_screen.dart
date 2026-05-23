@@ -208,7 +208,9 @@ class _TeamScreenState extends State<TeamScreen> {
   }
 
   Widget _buildProfileHeader() {
-    final roleLabel = _profile.isOwner ? '老板' : '成员';
+    final roleLabel = _profile.isAdminOwner
+        ? '老板·管理员'
+        : (_profile.isOwner ? '老板' : '成员');
     return Row(
       children: [
         CircleAvatar(

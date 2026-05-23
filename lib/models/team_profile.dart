@@ -11,6 +11,7 @@ class TeamProfile {
   final String? ownerPhone;
   final String? ownerShopName;
   final int memberCount;
+  final bool isAdmin;
 
   const TeamProfile({
     required this.role,
@@ -21,10 +22,13 @@ class TeamProfile {
     this.ownerPhone,
     this.ownerShopName,
     this.memberCount = 0,
+    this.isAdmin = false,
   });
 
   bool get isMember => role == TeamRole.member;
   bool get isOwner => role == TeamRole.owner;
+  /// 管理员兼商铺老板（可审核 + 管理团队）
+  bool get isAdminOwner => isAdmin && isOwner;
 
   factory TeamProfile.fromJson(Map<String, dynamic>? json) {
     if (json == null) return TeamProfile.none();
@@ -47,6 +51,7 @@ class TeamProfile {
       memberCount: json['memberCount'] is int
           ? json['memberCount'] as int
           : int.tryParse('${json['memberCount']}') ?? 0,
+      isAdmin: json['isAdmin'] == true,
     );
   }
 
@@ -61,6 +66,7 @@ class TeamProfile {
         'ownerPhone': ownerPhone,
         'ownerShopName': ownerShopName,
         'memberCount': memberCount,
+        'isAdmin': isAdmin,
       };
 }
 

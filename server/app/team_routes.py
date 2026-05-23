@@ -10,6 +10,30 @@ from werkzeug.security import generate_password_hash
 from .db import get_conn
 
 
+def _is_admin_phone(phone):
+    import os
+    admin = os.environ.get('ADMIN_PHONE', '134291242148').strip()
+    return (phone or '').strip() == admin
+
+
+def _owner_team_payload(cur, user, shop):
+    cur.execute(
+        'SELECT COUNT(*) AS c FROM team_members WHERE owner_user_id=%s',
+        (user['id'],),
+    )
+    member_count = cur.fetchone()['c']
+    return {
+        'role': 'owner',
+        'userId': user['id'],
+        'phone': user['phone'],
+        'displayName': user.get('nickname') or user['phone'],
+        'ownerUserId': user['id'],
+        'ownerPhone': user['phone'],
+        'ownerShopName': (shop or {}).get('shop_name') or user.get('nickname') or '',
+        'memberCount': member_count,
+    }
+
+
 def _user_by_client_id(client_id):
     conn = get_conn()
     try:
@@ -26,6 +50,17 @@ def team_context_for_user(user):
     conn = get_conn()
     try:
         with conn.cursor() as cur:
+            # 管理员账号固定为老板（商铺），不作为团队成员
+            if _is_admin_phone(user.get('phone')):
+                cur.execute(
+                    'SELECT shop_name FROM team_shop_settings WHERE owner_user_id=%s',
+                    (user['id'],),
+                )
+                shop = cur.fetchone()
+                payload = _owner_team_payload(cur, user, shop)
+                payload['isAdmin'] = True
+                return payload
+
             cur.execute(
                 '''SELECT tm.*, u.phone AS owner_phone, u.nickname AS owner_nickname
                    FROM team_members tm
@@ -54,21 +89,7 @@ def team_context_for_user(user):
                 (user['id'],),
             )
             shop = cur.fetchone()
-            cur.execute(
-                'SELECT COUNT(*) AS c FROM team_members WHERE owner_user_id=%s',
-                (user['id'],),
-            )
-            member_count = cur.fetchone()['c']
-            return {
-                'role': 'owner',
-                'userId': user['id'],
-                'phone': user['phone'],
-                'displayName': user.get('nickname') or user['phone'],
-                'ownerUserId': user['id'],
-                'ownerPhone': user['phone'],
-                'ownerShopName': (shop or {}).get('shop_name') or user.get('nickname') or '',
-                'memberCount': member_count,
-            }
+            return _owner_team_payload(cur, user, shop)
     finally:
         conn.close()
 
@@ -119,6 +140,8 @@ def validate_boss_self_register(cur, phone, client_id, role=None):
 
 def validate_boss_create_member(cur, phone, owner_user_id):
     """老板创建成员：手机号不能已是老板或其它团队成员。"""
+    if _is_admin_phone(phone):
+        return '该手机号为管理员/商铺账号，不能添加为成员'
     cur.execute('SELECT id FROM users WHERE phone=%s', (phone,))
     existing = cur.fetchone()
     if not existing:
