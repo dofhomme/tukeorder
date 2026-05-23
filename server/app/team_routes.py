@@ -12,7 +12,7 @@ from .db import get_conn
 
 def _is_admin_phone(phone):
     import os
-    admin = os.environ.get('ADMIN_PHONE', '134291242148').strip()
+    admin = os.environ.get('ADMIN_PHONE', '13429142148').strip()
     return (phone or '').strip() == admin
 
 

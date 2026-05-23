@@ -35,7 +35,7 @@ class AppConfig {
   static const String defaultPlatformApiUrl = 'https://api.imageok.cn';
 
   /// 平台管理员手机号（登录后显示「审核数据」）
-  static const String adminPhone = '134291242148';
+  static const String adminPhone = '13429142148';
 
   /// 客服微信（「我的」页展示）
   static const String customerServiceWechat = '15158056698';
