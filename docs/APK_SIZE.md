@@ -31,7 +31,7 @@ flutter build apk --release \
 
 - 产物：`app-arm64-v8a-release.apk` → 重命名为 `tukorder.apk`
 - Android：`minifyEnabled` + `shrinkResources` + R8 full mode
-- Gradle：`ndk.abiFilters = arm64-v8a`，避免插件带入其它 ABI 的 `.so`
+- 架构由 Flutter CLI `--target-platform android-arm64` 控制（勿在 Gradle 再设 `ndk.abiFilters`，会与 `split-per-abi` 冲突）
 - CI 仅上传 `release/tukorder.apk`，构建中间产物与符号文件在 job 内清理
 
 ## 依赖与代码层面

@@ -23,10 +23,8 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        // CI 只打 arm64；限制 NDK 架构，避免插件 AAR 带入其它 ABI 的 .so
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
+        // arm64 单架构由 CI 的 flutter build --split-per-abi --target-platform android-arm64 控制
+        // 勿在此设置 ndk.abiFilters，会与 split-per-abi 冲突导致 Gradle 构建失败
     }
 
     packaging {
