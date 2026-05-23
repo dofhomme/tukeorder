@@ -76,11 +76,18 @@ jobs:
 
       - name: 构建 APK (release)
         if: ${{ github.event.inputs.build_mode != 'debug' }}
-        run: flutter build apk --release
+        # 仅 arm64 + 按 ABI 分包；剥离调试符号并混淆 Dart，显著缩小 libapp.so
+        run: |
+          flutter build apk --release \
+            --split-per-abi \
+            --target-platform android-arm64 \
+            --tree-shake-icons \
+            --split-debug-info=build/app/outputs/symbols \
+            --obfuscate
 
       - name: 构建 APK (debug)
         if: ${{ github.event.inputs.build_mode == 'debug' }}
-        run: flutter build apk --debug
+        run: flutter build apk --debug --split-per-abi --target-platform android-arm64
 
       - name: 重命名为 tukorder.apk
         id: rename
@@ -88,9 +95,24 @@ jobs:
           mkdir -p release
           MODE="${{ github.event.inputs.build_mode || 'release' }}"
           OUT="release/tukorder.apk"
-          cp build/app/outputs/flutter-apk/app-${MODE}.apk "$OUT"
+          if [ "$MODE" = "release" ]; then
+            cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$OUT"
+          else
+            cp build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk "$OUT"
+          fi
           echo "apk_path=$OUT" >> $GITHUB_OUTPUT
           ls -lh release/
+          ls -lh build/app/outputs/flutter-apk/ || true
+          echo "--- APK 体积 ---"
+          du -h "$OUT"
+
+      - name: 清理未上传的构建产物
+        if: ${{ github.event.inputs.build_mode != 'debug' }}
+        run: |
+          rm -rf build/app/outputs/symbols
+          rm -f build/app/outputs/flutter-apk/app-*-release.apk
+          rm -f build/app/outputs/flutter-apk/app-release.apk
+          ls -lh build/app/outputs/flutter-apk/ || true
 
       - name: 上传 APK 到 Workflow 产物
         uses: actions/upload-artifact@v5

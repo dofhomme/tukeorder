@@ -61,7 +61,10 @@ abstract class PrinterService {
   /// 打印事件流（每次打印都会发一份预览数据；演示模式下，UI 监听此流弹预览）
   Stream<PrintPreview> get printStream;
 
-  Future<bool> startScan({Duration timeout = const Duration(seconds: 6)});
+  /// 最近一次扫描/连接提示（失败原因或操作指引）
+  String? get scanHint;
+
+  Future<bool> startScan({Duration timeout = const Duration(seconds: 12)});
   Future<void> stopScan();
   Future<bool> connect(PrinterDevice device);
   Future<void> disconnect();
@@ -71,6 +74,9 @@ abstract class PrinterService {
   Future<void> setPaperWidth(int mm);
 
   Future<void> printSelfTest();
+
+  /// 打印自定义文本（逐行）
+  Future<bool> printRawText(String text);
 
   /// 打印一张销售单。
   /// - [shopName] 打印在小票顶部（一般是店铺名）

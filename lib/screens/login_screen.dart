@@ -1,0 +1,144 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../config/app_config.dart';
+import '../providers/auth_provider.dart';
+
+/// 未登录时全屏登录页（退出账号后只能停留在此页）。
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key});
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final _phoneCtrl = TextEditingController();
+  final _pwdCtrl = TextEditingController();
+  bool _registerMode = false;
+  bool _busy = false;
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _phoneCtrl.dispose();
+    _pwdCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final phone = _phoneCtrl.text.trim();
+    final pwd = _pwdCtrl.text;
+    if (phone.isEmpty || pwd.isEmpty) {
+      _toast('请输入手机号和密码');
+      return;
+    }
+    setState(() => _busy = true);
+    final auth = context.read<AuthProvider>();
+    final r = _registerMode
+        ? await auth.register(phone: phone, password: pwd)
+        : await auth.login(phone: phone, password: pwd);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (!r.ok) {
+      _toast(r.error ?? '失败');
+    }
+  }
+
+  void _toast(String msg) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    AppConfig.appName,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    '请先登录账号\n登录后可开单、管理商品与打印',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.grey, height: 1.5),
+                  ),
+                  const SizedBox(height: 32),
+                  TextField(
+                    controller: _phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: '手机号',
+                      prefixIcon: Icon(Icons.phone_android),
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _pwdCtrl,
+                    obscureText: _obscure,
+                    decoration: InputDecoration(
+                      labelText: '密码',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscure ? Icons.visibility_off : Icons.visibility,
+                        ),
+                        onPressed: () =>
+                            setState(() => _obscure = !_obscure),
+                      ),
+                    ),
+                    onSubmitted: (_) => _submit(),
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    onPressed: _busy ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
+                    child: _busy
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(_registerMode ? '注册并登录' : '登录'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() => _registerMode = !_registerMode),
+                    child: Text(
+                      _registerMode ? '已有账号？去登录' : '没有账号？注册',
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  const Text(
+                    '退出登录后将返回此页面，需重新登录才能使用全部功能。',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../config/app_config.dart';
+import '../providers/auth_provider.dart';
 import '../models/stall_application.dart';
 import '../services/auth_service.dart';
 import '../services/client_id_service.dart';
@@ -102,9 +104,8 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
   }
 
   Future<void> _logout() async {
-    await AuthService.instance.logout();
+    await context.read<AuthProvider>().logout();
     _passwordCtrl.clear();
-    setState(() => _loggedInPhone = null);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('已退出登录')),

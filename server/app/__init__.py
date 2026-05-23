@@ -8,6 +8,7 @@ from flask_cors import CORS
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from .db import get_conn
+from .team_routes import register_team_routes, team_payload_for_login
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))
 
@@ -230,12 +231,16 @@ def register():
                 'INSERT INTO users (phone, password_hash, client_id) VALUES (%s,%s,%s)',
                 (phone, generate_password_hash(password), client_id),
             )
+            cur.execute('SELECT * FROM users WHERE client_id=%s', (client_id,))
+            new_user = cur.fetchone()
     finally:
         conn.close()
     return ok({
         'phone': phone,
         'clientId': client_id,
+        'userId': new_user['id'] if new_user else None,
         'isAdmin': is_admin_phone(phone),
+        'team': team_payload_for_login(new_user) if new_user else None,
     }, '注册成功')
 
 
@@ -267,6 +272,7 @@ def login():
         'clientId': user['client_id'],
         'userId': user['id'],
         'isAdmin': is_admin_phone(user['phone']),
+        'team': team_payload_for_login(user),
     }, '登录成功')
 
 
@@ -590,3 +596,6 @@ def app_admin_delete_user(user_id):
     finally:
         conn.close()
     return ok({'id': user_id}, '已删除')
+
+
+register_team_routes(app, ok, fail)

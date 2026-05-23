@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
-import '../providers/printer_provider.dart';
-import '../services/printer/printer.dart';
-import '../utils/permission_helper.dart';
-import '../utils/platform_helper.dart';
+import '../models/print_options_settings.dart';
+import '../services/print_options_service.dart';
+import '../widgets/settings_radio_toggle.dart';
+import 'printer_device_screen.dart';
 
+/// 打印设置（截图样式：开关列表 + 步进 + 模式 + 保存/恢复默认）
 class PrinterSettingsScreen extends StatefulWidget {
   const PrinterSettingsScreen({super.key});
 
@@ -14,242 +14,310 @@ class PrinterSettingsScreen extends StatefulWidget {
 }
 
 class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
-  final PrinterService _service = Printer.instance;
-  PrinterDevice? _selected;
-  int _paperWidth = 58;
+  PrintOptionsSettings _s = PrintOptionsSettings.defaults;
+  bool _loading = true;
+  bool _dirty = false;
 
   @override
   void initState() {
     super.initState();
-    _loadPaperWidth();
-    _checkAndScan();
+    _load();
   }
 
-  Future<void> _loadPaperWidth() async {
-    final mm = await _service.paperWidth();
-    if (mounted) setState(() => _paperWidth = mm);
-  }
-
-  Future<void> _checkAndScan() async {
-    if (PlatformHelper.isMobile) {
-      final ok = await PermissionHelper.requestBluetoothPermissions();
-      if (!ok) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('未授予蓝牙/定位权限，无法扫描')),
-          );
-        }
-        return;
-      }
+  Future<void> _load() async {
+    final s = await PrintOptionsService.instance.load();
+    if (mounted) {
+      setState(() {
+        _s = s;
+        _loading = false;
+        _dirty = false;
+      });
     }
-    await _service.startScan();
+  }
+
+  void _patch(PrintOptionsSettings next) {
+    setState(() {
+      _s = next;
+      _dirty = true;
+    });
+  }
+
+  Future<void> _save() async {
+    await PrintOptionsService.instance.save(_s);
+    if (mounted) {
+      setState(() => _dirty = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已保存')),
+      );
+    }
+  }
+
+  Future<void> _reset() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('恢复默认设置'),
+        content: const Text('确定恢复打印设置为默认值？'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确定')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await PrintOptionsService.instance.resetDefaults();
+    await _load();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已恢复默认')),
+      );
+    }
+  }
+
+  Future<void> _pickPrintMode() async {
+    final picked = await showModalBottomSheet<PrintMode>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: PrintMode.values
+              .map(
+                (m) => ListTile(
+                  title: Text(m.label),
+                  trailing: _s.printMode == m
+                      ? const Icon(Icons.check, color: Colors.blue)
+                      : null,
+                  onTap: () => Navigator.pop(ctx, m),
+                ),
+              )
+              .toList(),
+        ),
+      ),
+    );
+    if (picked != null) _patch(_s.copyWith(printMode: picked));
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('打印机设置'),
-        actions: [
-          StreamBuilder<bool>(
-            stream: _service.isScanning,
-            initialData: false,
-            builder: (_, snap) => IconButton(
-              icon: Icon(snap.data == true ? Icons.stop : Icons.refresh),
-              tooltip: '刷新',
-              onPressed: () async {
-                if (snap.data == true) {
-                  await _service.stopScan();
-                } else {
-                  await _checkAndScan();
-                }
-              },
-            ),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          _connectionBar(),
-          _paperWidthBar(),
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                _service.isDemoMode ? '可用的演示打印机' : '附近的蓝牙设备',
-                style: const TextStyle(
-                    fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-            ),
-          ),
-          Expanded(
-            child: StreamBuilder<List<PrinterDevice>>(
-              stream: _service.scanResults,
-              initialData: const [],
-              builder: (_, snap) {
-                final list = snap.data ?? const [];
-                if (list.isEmpty) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Text(
-                        '未发现设备\n请确认：\n1. 打印机已开机\n2. 已开启手机蓝牙\n3. 已授予权限\n\n点击右上角刷新重新扫描',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.grey),
+      appBar: AppBar(title: const Text('打印机设置')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : Column(
+              children: [
+                Expanded(
+                  child: ListView(
+                    children: [
+                      SettingsRadioToggle(
+                        title: '打印利润：',
+                        subtitle: '小票上面打印利润(模版3、4)',
+                        value: _s.printProfit,
+                        onChanged: (v) => _patch(_s.copyWith(printProfit: v)),
                       ),
+                      const Divider(height: 1),
+                      SettingsRadioToggle(
+                        title: '添加打印编号：',
+                        subtitle: '小票上面商品名字之前都加个编号',
+                        value: _s.printLineNumber,
+                        onChanged: (v) =>
+                            _patch(_s.copyWith(printLineNumber: v)),
+                      ),
+                      const Divider(height: 1),
+                      SettingsRadioToggle(
+                        title: '添加打印欠款：',
+                        subtitle: '小票上面显示当前客户的欠款数',
+                        value: _s.printArrears,
+                        onChanged: (v) => _patch(_s.copyWith(printArrears: v)),
+                      ),
+                      const Divider(height: 1),
+                      SettingsRadioToggle(
+                        title: '添加打印地址：',
+                        subtitle: '小票上面显示当前用户设置的地址',
+                        value: _s.printAddress,
+                        onChanged: (v) => _patch(_s.copyWith(printAddress: v)),
+                      ),
+                      const Divider(height: 1),
+                      SettingsRadioToggle(
+                        title: '自动保存订单：',
+                        subtitle: '打印完成自动保存订单',
+                        value: _s.autoSaveOrderAfterPrint,
+                        onChanged: (v) =>
+                            _patch(_s.copyWith(autoSaveOrderAfterPrint: v)),
+                      ),
+                      const Divider(height: 1),
+                      _stepperRow(),
+                      const Divider(height: 1),
+                      InkWell(
+                        onTap: _pickPrintMode,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 14),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: const [
+                                    Text(
+                                      '切换打印模式：',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    SizedBox(height: 4),
+                                    Text(
+                                      '默认打印模式出现缺失时切换至此模式',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: Color(0xFFE53935),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                _s.printMode.label,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  color: Colors.blue,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const Divider(height: 8, thickness: 8, color: Color(0xFFF5F5F5)),
+                      ListTile(
+                        leading: const Icon(Icons.bluetooth),
+                        title: const Text('连接蓝牙打印机'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const PrinterDeviceScreen(),
+                          ),
+                        ),
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.description_outlined),
+                        title: const Text('打印模版设置'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const PrintTemplateConfigScreen(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    child: Column(
+                      children: [
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: FilledButton(
+                            onPressed: _dirty ? _save : _save,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF2196F3),
+                            ),
+                            child: const Text('保存', style: TextStyle(fontSize: 17)),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: FilledButton(
+                            onPressed: _reset,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFFE53935),
+                            ),
+                            child: const Text(
+                              '恢复默认设置',
+                              style: TextStyle(fontSize: 17),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  );
-                }
-                return ListView.separated(
-                  itemCount: list.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (_, i) {
-                    final d = list[i];
-                    final isCurrent =
-                        _service.currentDevice?.address == d.address;
-                    return ListTile(
-                      leading: Icon(
-                        Icons.bluetooth,
-                        color: isCurrent ? Colors.green : Colors.blueGrey,
-                      ),
-                      title: Text(d.name?.isNotEmpty == true
-                          ? d.name!
-                          : '未命名设备'),
-                      subtitle: Text(d.address ?? ''),
-                      trailing: isCurrent
-                          ? const Text('已连接',
-                              style: TextStyle(color: Colors.green))
-                          : (_selected?.address == d.address
-                              ? const Icon(Icons.check_circle,
-                                  color: Colors.blue)
-                              : null),
-                      onTap: () => setState(() => _selected = d),
-                    );
-                  },
-                );
-              },
+                  ),
+                ),
+              ],
             ),
-          ),
-          _bottomBar(),
-        ],
-      ),
     );
   }
 
-  // ---------- 顶部连接状态条 ----------
-  Widget _connectionBar() {
-    return Consumer<PrinterProvider>(
-      builder: (_, p, __) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(16),
-        color: p.isConnected ? Colors.green.shade50 : Colors.orange.shade50,
-        child: Row(
-          children: [
-            Icon(
-              p.isConnected ? Icons.check_circle : Icons.warning_amber,
-              color: p.isConnected ? Colors.green : Colors.orange,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                p.isConnected
-                    ? '已连接: ${p.deviceName ?? '未知设备'}${p.isDemoMode ? '（演示）' : ''}'
-                    : '未连接打印机',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            if (p.isConnected)
-              TextButton(
-                onPressed: () async {
-                  await _service.disconnect();
-                },
-                child: const Text('断开'),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ---------- 纸张宽度选择 ----------
-  Widget _paperWidthBar() {
+  Widget _stepperRow() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('小票纸宽: ', style: TextStyle(fontSize: 16)),
-          const SizedBox(width: 8),
-          ChoiceChip(
-            label: const Text('58mm'),
-            selected: _paperWidth == 58,
-            onSelected: (_) async {
-              await _service.setPaperWidth(58);
-              setState(() => _paperWidth = 58);
-            },
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: const [
+                Text(
+                  '打印缺失修正：',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  '打印缺失时微调(增大)此参数',
+                  style: TextStyle(fontSize: 13, color: Color(0xFFE53935)),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(width: 8),
-          ChoiceChip(
-            label: const Text('80mm'),
-            selected: _paperWidth == 80,
-            onSelected: (_) async {
-              await _service.setPaperWidth(80);
-              setState(() => _paperWidth = 80);
-            },
+          Row(
+            children: [
+              _stepBtn(Icons.remove, () {
+                if (_s.printMissingCorrection > 0) {
+                  _patch(_s.copyWith(
+                      printMissingCorrection: _s.printMissingCorrection - 1));
+                }
+              }),
+              SizedBox(
+                width: 36,
+                child: Text(
+                  '${_s.printMissingCorrection}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 16),
+                ),
+              ),
+              _stepBtn(Icons.add, () {
+                if (_s.printMissingCorrection < 20) {
+                  _patch(_s.copyWith(
+                      printMissingCorrection: _s.printMissingCorrection + 1));
+                }
+              }),
+            ],
           ),
         ],
       ),
     );
   }
 
-  // ---------- 底部操作按钮 ----------
-  Widget _bottomBar() {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.print_outlined),
-                label: const Text('打印测试页'),
-                onPressed: _service.isConnected
-                    ? () async {
-                        try {
-                          await _service.printSelfTest();
-                          _toast('已发送测试指令');
-                        } catch (e) {
-                          _toast('打印失败: $e');
-                        }
-                      }
-                    : null,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: ElevatedButton.icon(
-                icon: const Icon(Icons.link),
-                label: const Text('连接'),
-                onPressed: _selected == null
-                    ? null
-                    : () async {
-                        _toast('正在连接...');
-                        final ok = await _service.connect(_selected!);
-                        _toast(ok ? '连接成功' : '连接失败');
-                      },
-              ),
-            ),
-          ],
+  Widget _stepBtn(IconData icon, VoidCallback onTap) {
+    return Material(
+      color: Colors.grey.shade200,
+      borderRadius: BorderRadius.circular(4),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: SizedBox(
+          width: 32,
+          height: 32,
+          child: Icon(icon, size: 18),
         ),
       ),
     );
-  }
-
-  void _toast(String msg) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
   }
 }

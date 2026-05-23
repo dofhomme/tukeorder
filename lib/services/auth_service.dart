@@ -5,6 +5,8 @@ import '../config/app_config.dart';
 import 'client_id_service.dart';
 import 'platform_api.dart';
 import 'stall_apply_service.dart';
+import 'team_service.dart';
+import 'permission_service.dart';
 
 /// 平台账号：注册 / 登录（绑定本机 clientId）
 class AuthService {
@@ -30,6 +32,11 @@ class AuthService {
   Future<bool> get isAdminFlag async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(_kIsAdmin) ?? false;
+  }
+
+  Future<int?> get userId async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_kUserId);
   }
 
   Future<bool> get isAdmin async {
@@ -59,6 +66,7 @@ class AuthService {
     await prefs.remove(_kPhone);
     await prefs.remove(_kUserId);
     await prefs.remove(_kIsAdmin);
+    await TeamService.instance.clearOnLogout();
   }
 
   Future<String?> _baseUrl() async {
@@ -100,7 +108,16 @@ class AuthService {
       }
       final isAdmin = parsed.data?['isAdmin'] == true ||
           p == AppConfig.adminPhone;
-      await _saveSession(phone: p, isAdmin: isAdmin);
+      final userId = parsed.data?['userId'] is int
+          ? parsed.data!['userId'] as int
+          : int.tryParse('${parsed.data?['userId']}');
+      await _saveSession(phone: p, userId: userId, isAdmin: isAdmin);
+      TeamService.instance.applyProfileFromLogin(
+        parsed.data?['team'] as Map<String, dynamic>?,
+      );
+      if (parsed.data?['team'] == null) {
+        await TeamService.instance.refreshProfile();
+      }
       return (ok: true, error: null);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e));
@@ -138,6 +155,16 @@ class AuthService {
       final isAdmin = parsed.data?['isAdmin'] == true ||
           p == AppConfig.adminPhone;
       await _saveSession(phone: p, userId: userId, isAdmin: isAdmin);
+      TeamService.instance.applyProfileFromLogin(
+        parsed.data?['team'] as Map<String, dynamic>?,
+      );
+      if (parsed.data?['team'] == null) {
+        await TeamService.instance.refreshProfile();
+      }
+      final profile = PermissionService.profile;
+      if (profile.isMember) {
+        await TeamService.instance.syncFromBoss();
+      }
       return (ok: true, error: null);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e));

@@ -5,14 +5,19 @@ import '../services/customer_service.dart';
 
 /// 选择客户 / 新增客户
 class CustomerPickerDialog extends StatefulWidget {
-  const CustomerPickerDialog({super.key, this.selected});
+  const CustomerPickerDialog({super.key, this.selected, this.allowAdd = true});
 
   final Customer? selected;
+  final bool allowAdd;
 
-  static Future<Customer?> show(BuildContext context, {Customer? selected}) {
+  static Future<Customer?> show(
+    BuildContext context, {
+    Customer? selected,
+    bool allowAdd = true,
+  }) {
     return showDialog<Customer>(
       context: context,
-      builder: (_) => CustomerPickerDialog(selected: selected),
+      builder: (_) => CustomerPickerDialog(selected: selected, allowAdd: allowAdd),
     );
   }
 
@@ -98,13 +103,15 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Text('暂无客户，请新增'),
-                        const SizedBox(height: 12),
-                        OutlinedButton.icon(
-                          onPressed: _addNew,
-                          icon: const Icon(Icons.person_add),
-                          label: const Text('新增客户'),
-                        ),
+                        Text(widget.allowAdd ? '暂无客户，请新增' : '暂无客户'),
+                        if (widget.allowAdd) ...[
+                          const SizedBox(height: 12),
+                          OutlinedButton.icon(
+                            onPressed: _addNew,
+                            icon: const Icon(Icons.person_add),
+                            label: const Text('新增客户'),
+                          ),
+                        ],
                       ],
                     ),
                   )
@@ -122,7 +129,8 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
                             ? const Icon(Icons.check, color: Colors.green)
                             : null,
                         onTap: () => Navigator.pop(context, c),
-                        onLongPress: () async {
+                        onLongPress: widget.allowAdd
+                            ? () async {
                           final del = await showDialog<bool>(
                             context: context,
                             builder: (ctx) => AlertDialog(
@@ -144,7 +152,8 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
                             await CustomerService.instance.remove(c.id);
                             await _load();
                           }
-                        },
+                        }
+                            : null,
                       );
                     },
                   ),
@@ -154,11 +163,12 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
           onPressed: () => Navigator.pop(context),
           child: const Text('不选客户'),
         ),
-        TextButton.icon(
-          onPressed: _addNew,
-          icon: const Icon(Icons.person_add, size: 18),
-          label: const Text('新增'),
-        ),
+        if (widget.allowAdd)
+          TextButton.icon(
+            onPressed: _addNew,
+            icon: const Icon(Icons.person_add, size: 18),
+            label: const Text('新增'),
+          ),
       ],
     );
   }

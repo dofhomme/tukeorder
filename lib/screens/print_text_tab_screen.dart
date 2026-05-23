@@ -1,92 +1,173 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../providers/sales_sheet_provider.dart';
-import '../services/printer/receipt_text_renderer.dart';
-import '../services/shop_settings_service.dart';
-import '../utils/formatters.dart';
+import '../providers/printer_provider.dart';
+import '../services/custom_print_text_service.dart';
+import '../services/printer/printer.dart';
+import 'printer_device_screen.dart';
 
-/// 底部栏：打印文本预览（当前单子小票样式）
-class PrintTextTabScreen extends StatelessWidget {
+/// 底部栏：自定义打印文本（大文本框，直接打印）
+class PrintTextTabScreen extends StatefulWidget {
   const PrintTextTabScreen({super.key});
 
   @override
+  State<PrintTextTabScreen> createState() => _PrintTextTabScreenState();
+}
+
+class _PrintTextTabScreenState extends State<PrintTextTabScreen> {
+  final _textCtrl = TextEditingController();
+  bool _loading = true;
+  bool _printing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final text = await CustomPrintTextService.instance.load();
+    if (!mounted) return;
+    setState(() {
+      _textCtrl.text = text;
+      _loading = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    _textCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    await CustomPrintTextService.instance.save(_textCtrl.text);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已保存自定义文本')),
+    );
+  }
+
+  Future<void> _print() async {
+    final text = _textCtrl.text.trim();
+    if (text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请先输入要打印的内容')),
+      );
+      return;
+    }
+
+    await _save();
+
+    final printer = context.read<PrinterProvider>();
+    if (!printer.isConnected) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const PrinterDeviceScreen()),
+      );
+      if (!mounted || !context.read<PrinterProvider>().isConnected) {
+        return;
+      }
+    }
+
+    setState(() => _printing = true);
+    final ok = await Printer.instance.printRawText(text);
+    if (mounted) {
+      setState(() => _printing = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ok ? '已发送打印' : '打印失败，请检查打印机连接')),
+      );
+    }
+  }
+
+  void _openTemplateSettings() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const PrintTemplateConfigScreen()),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     return Scaffold(
-      appBar: AppBar(title: const Text('打印文本')),
-      body: Consumer<SalesSheetProvider>(
-        builder: (_, sheet, __) {
-          final order = sheet.buildOrder();
-          if (order == null) {
-            return const Center(
-              child: Text(
-                '请先在「首页」填写商品行\n保存或打印后会显示对应文本',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.grey),
+      appBar: AppBar(
+        title: const Text('自定义打印'),
+        actions: [
+          TextButton(
+            onPressed: _openTemplateSettings,
+            child: const Text('打印模版'),
+          ),
+        ],
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Text(
+              '在此输入要打印的内容，按行输出到热敏纸。抬头、时间、足部可在「打印模版」中设置。',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              child: TextField(
+                controller: _textCtrl,
+                maxLines: null,
+                expands: true,
+                textAlignVertical: TextAlignVertical.top,
+                decoration: InputDecoration(
+                  hintText: '请输入自定义打印文本…\n\n例如：\n欢迎光临\n今日特价商品\n……',
+                  filled: true,
+                  fillColor: Colors.grey.shade50,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  contentPadding: const EdgeInsets.all(16),
+                ),
+                style: const TextStyle(fontSize: 16, height: 1.5),
               ),
-            );
-          }
-          return FutureBuilder<ShopSettings>(
-            future: ShopSettingsService.instance.load(),
-            builder: (context, snap) {
-              final shop = snap.data;
-              final text = ReceiptTextRenderer.render(
-                order,
-                shopName: shop?.name ?? '图可',
-                footer: shop?.footer,
-                address: shop?.address,
-                phone: shop?.phone,
-              );
-              return Column(
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Row(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        Text(
-                          '合计 ¥${Formatters.money(sheet.totalAmount)}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          icon: const Icon(Icons.copy),
-                          tooltip: '复制',
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: text));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('已复制到剪贴板')),
-                            );
-                          },
-                        ),
-                      ],
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _save,
+                      icon: const Icon(Icons.save_outlined),
+                      label: const Text('保存'),
                     ),
                   ),
+                  const SizedBox(width: 12),
                   Expanded(
-                    child: Container(
-                      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                      padding: const EdgeInsets.all(12),
-                      color: Colors.grey.shade100,
-                      child: SingleChildScrollView(
-                        child: SelectableText(
-                          text,
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 13,
-                            height: 1.35,
-                          ),
-                        ),
-                      ),
+                    flex: 2,
+                    child: FilledButton.icon(
+                      onPressed: _printing ? null : _print,
+                      icon: _printing
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.print),
+                      label: const Text('打印'),
                     ),
                   ),
                 ],
-              );
-            },
-          );
-        },
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

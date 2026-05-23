@@ -1,0 +1,553 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:provider/provider.dart';
+
+import '../models/print_template_settings.dart';
+import '../providers/printer_provider.dart';
+import '../services/print_template_service.dart';
+import '../services/printer/printer.dart';
+import '../utils/permission_helper.dart';
+import '../utils/platform_helper.dart';
+import '../widgets/receipt_template_preview.dart';
+import 'print_template_sheet.dart';
+
+/// 连接蓝牙打印机
+class PrinterDeviceScreen extends StatefulWidget {
+  const PrinterDeviceScreen({super.key});
+
+  @override
+  State<PrinterDeviceScreen> createState() => _PrinterDeviceScreenState();
+}
+
+class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
+  final PrinterService _service = Printer.instance;
+  PrinterDevice? _selected;
+  int _paperWidth = 58;
+  bool _scanning = false;
+  bool _connecting = false;
+  String? _statusMsg;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPaperWidth();
+    _checkAndScan();
+  }
+
+  Future<void> _loadPaperWidth() async {
+    final mm = await _service.paperWidth();
+    if (mounted) setState(() => _paperWidth = mm);
+  }
+
+  Future<void> _checkAndScan() async {
+    if (PlatformHelper.isDemoMode) {
+      setState(() => _statusMsg = '当前为电脑预览模式，仅显示演示打印机。真机请安装 APK 测试。');
+      await _service.startScan();
+      return;
+    }
+    setState(() {
+      _scanning = true;
+      _statusMsg = '正在扫描…（含系统已配对设备）';
+    });
+    if (PlatformHelper.isMobile) {
+      final ok = await PermissionHelper.requestBluetoothPermissions();
+      if (!ok && mounted) {
+        setState(() {
+          _scanning = false;
+          _statusMsg = _service.scanHint ??
+              '未授予蓝牙权限。请打开「附近设备/蓝牙」和定位（Android 11 及以下）';
+        });
+        return;
+      }
+    }
+    await _service.startScan(timeout: const Duration(seconds: 12));
+    if (!mounted) return;
+    setState(() {
+      _scanning = false;
+      _statusMsg = _service.scanHint;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('连接打印机'),
+        actions: [
+          StreamBuilder<bool>(
+            stream: _service.isScanning,
+            initialData: false,
+            builder: (_, snap) => IconButton(
+              icon: Icon(snap.data == true ? Icons.stop : Icons.refresh),
+              onPressed: () async {
+                if (snap.data == true) {
+                  await _service.stopScan();
+                } else {
+                  await _checkAndScan();
+                }
+              },
+            ),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          _connectionBar(),
+          _paperWidthBar(),
+          const Divider(height: 1),
+          if (_statusMsg != null && _statusMsg!.isNotEmpty) ...[
+            Material(
+              color: Colors.orange.shade50,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  _statusMsg!,
+                  style: TextStyle(fontSize: 13, color: Colors.orange.shade900),
+                ),
+              ),
+            ),
+          ],
+          if (!PlatformHelper.isDemoMode)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Text(
+                '便携开单机请先在手机「设置→蓝牙」配对（PIN 常见 0000），再在本页刷新。',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Row(
+              children: [
+                TextButton.icon(
+                  onPressed: openAppSettings,
+                  icon: const Icon(Icons.settings, size: 18),
+                  label: const Text('应用权限'),
+                ),
+                if (!PlatformHelper.isDemoMode)
+                  TextButton.icon(
+                    onPressed: () {
+                      showDialog<void>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('如何配对打印机'),
+                          content: const Text(
+                            '1. 打开手机的「设置 → 蓝牙」\n'
+                            '2. 打印机开机并进入配对模式\n'
+                            '3. 在系统蓝牙列表里点你的打印机\n'
+                            '4. 输入 PIN（常见 0000 或 1234）\n'
+                            '5. 配对成功后回到本 App，点右上角刷新',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('知道了'),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.bluetooth, size: 18),
+                    label: const Text('如何配对'),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: StreamBuilder<List<PrinterDevice>>(
+              stream: _service.scanResults,
+              initialData: const [],
+              builder: (_, snap) {
+                final list = snap.data ?? const [];
+                if (list.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.bluetooth_searching,
+                              size: 48, color: Colors.grey.shade400),
+                          const SizedBox(height: 16),
+                          const Text(
+                            '未发现设备',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            PlatformHelper.isDemoMode
+                                ? '电脑预览无法扫描真机打印机\n请安装 Android APK 后测试'
+                                : '1. 打印机开机、进入配对模式\n'
+                                    '2. 手机「设置→蓝牙」搜索并配对（PIN: 0000 或 1234）\n'
+                                    '3. 回到本页点右上角刷新\n'
+                                    '4. 选中设备后点「连接」',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.grey.shade700,
+                              height: 1.5,
+                            ),
+                          ),
+                          if (!PlatformHelper.isDemoMode) ...[
+                            const SizedBox(height: 16),
+                            FilledButton.icon(
+                              onPressed: _scanning ? null : _checkAndScan,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('重新扫描'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                }
+                return ListView.separated(
+                  itemCount: list.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (_, i) {
+                    final d = list[i];
+                    final isCurrent =
+                        _service.currentDevice?.address == d.address;
+                    return ListTile(
+                      leading: Icon(
+                        Icons.bluetooth,
+                        color: isCurrent ? Colors.green : Colors.blueGrey,
+                      ),
+                      title: Text(
+                        d.name?.isNotEmpty == true ? d.name! : '未命名设备',
+                      ),
+                      subtitle: Text(d.address ?? ''),
+                      trailing: isCurrent
+                          ? const Text('已连接',
+                              style: TextStyle(color: Colors.green))
+                          : (_selected?.address == d.address
+                              ? const Icon(Icons.check_circle,
+                                  color: Colors.blue)
+                              : null),
+                      onTap: () => setState(() => _selected = d),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.print_outlined),
+                      label: const Text('打印测试页'),
+                      onPressed: _service.isConnected
+                          ? () async {
+                              try {
+                                await _service.printSelfTest();
+                                _toast('已发送测试指令');
+                              } catch (e) {
+                                _toast('打印失败: $e');
+                              }
+                            }
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: FilledButton.icon(
+                      icon: _connecting
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.link),
+                      label: Text(_connecting ? '连接中…' : '连接'),
+                      onPressed: _selected == null || _connecting
+                          ? null
+                          : () async {
+                              setState(() => _connecting = true);
+                              final ok = await _service.connect(_selected!);
+                              if (!mounted) return;
+                              setState(() {
+                                _connecting = false;
+                                _statusMsg = _service.scanHint;
+                              });
+                              if (ok) {
+                                _toast('连接成功');
+                              } else {
+                                _showConnectFailDialog(_service.scanHint);
+                              }
+                            },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _connectionBar() {
+    return Consumer<PrinterProvider>(
+      builder: (_, p, __) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        color: p.isConnected ? Colors.green.shade50 : Colors.orange.shade50,
+        child: Row(
+          children: [
+            Icon(
+              p.isConnected ? Icons.check_circle : Icons.warning_amber,
+              color: p.isConnected ? Colors.green : Colors.orange,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                p.isConnected
+                    ? '已连接: ${p.deviceName ?? '未知'}${p.isDemoMode ? '（演示）' : ''}'
+                    : '未连接打印机',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            if (p.isConnected)
+              TextButton(
+                onPressed: () => _service.disconnect(),
+                child: const Text('断开'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _paperWidthBar() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        children: [
+          const Text('小票纸宽: '),
+          ChoiceChip(
+            label: const Text('58mm'),
+            selected: _paperWidth == 58,
+            onSelected: (_) async {
+              await _service.setPaperWidth(58);
+              setState(() => _paperWidth = 58);
+            },
+          ),
+          const SizedBox(width: 8),
+          ChoiceChip(
+            label: const Text('80mm'),
+            selected: _paperWidth == 80,
+            onSelected: (_) async {
+              await _service.setPaperWidth(80);
+              setState(() => _paperWidth = 80);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showConnectFailDialog(String? hint) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('连接失败'),
+        content: Text(
+          hint ??
+              '请先在系统蓝牙中配对打印机，再返回 App 连接。\n常见 PIN：0000 或 1234',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('知道了')),
+        ],
+      ),
+    );
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
+  }
+}
+
+/// 打印模版配置（抬头、足部、预览）
+class PrintTemplateConfigScreen extends StatefulWidget {
+  const PrintTemplateConfigScreen({super.key});
+
+  @override
+  State<PrintTemplateConfigScreen> createState() =>
+      _PrintTemplateConfigScreenState();
+}
+
+class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
+  final _headerCtrl = TextEditingController();
+  final _footerCtrl = TextEditingController();
+  PrintTemplateSettings? _template;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final t = await PrintTemplateService.instance.loadWithDefaults();
+    if (!mounted) return;
+    setState(() {
+      _template = t;
+      _headerCtrl.text = t.headerTitle;
+      _footerCtrl.text = t.footerText;
+      _loading = false;
+    });
+  }
+
+  Future<void> _save() async {
+    if (_template == null) return;
+    final next = _template!.copyWith(
+      headerTitle: _headerCtrl.text.trim(),
+      footerText: _footerCtrl.text.trim(),
+    );
+    await PrintTemplateService.instance.save(next);
+    if (mounted) {
+      setState(() => _template = next);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('模版已保存')),
+      );
+    }
+  }
+
+  Future<void> _changeTemplate() async {
+    if (_template == null) return;
+    final picked = await PrintTemplateSheet.show(
+      context,
+      current: _template!.template,
+    );
+    if (picked != null) {
+      setState(() => _template = _template!.copyWith(template: picked));
+    }
+  }
+
+  @override
+  void dispose() {
+    _headerCtrl.dispose();
+    _footerCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading || _template == null) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+    final t = _template!;
+  final timeStr = DateFormat('yyyy-MM-dd HH:mm:ss').format(t.effectiveTime);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('打印模版'),
+        actions: [
+          TextButton(
+            onPressed: _save,
+            child: const Text('保存', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Row(
+              children: [
+                const Text('打印模版', style: TextStyle(fontSize: 15)),
+                const Spacer(),
+                TextButton(
+                  onPressed: _changeTemplate,
+                  child: const Text('更改打印模版'),
+                ),
+              ],
+            ),
+          ),
+          ReceiptTemplatePreview(
+            settings: t.copyWith(
+              headerTitle: _headerCtrl.text.trim().isEmpty
+                  ? t.headerTitle
+                  : _headerCtrl.text.trim(),
+              footerText: _footerCtrl.text.trim(),
+            ),
+            compact: true,
+          ),
+          ListTile(
+            title: const Text('时间'),
+            subtitle: Text(timeStr),
+            trailing: TextButton(
+              onPressed: () async {
+                await PrintTemplateService.instance.resetTimeToNow();
+                await _load();
+              },
+              child: const Text('重置'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('抬头', style: TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _headerCtrl,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    hintText: 'XXXX有限公司',
+                    filled: true,
+                    fillColor: Colors.grey.shade100,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(6),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 16),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('加大抬头字体'),
+                  value: t.enlargeHeaderFont,
+                  onChanged: (v) =>
+                      setState(() => _template = t.copyWith(enlargeHeaderFont: v)),
+                ),
+                const Text('足部', style: TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _footerCtrl,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    hintText: '谢谢惠顾',
+                    filled: true,
+                    fillColor: Colors.grey.shade100,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(6),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

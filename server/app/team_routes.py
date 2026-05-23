@@ -1,0 +1,442 @@
+"""团队 API：老板注册成员、同步商品/店铺、订单上传与权限过滤。"""
+import json
+import uuid
+from datetime import datetime
+from functools import wraps
+
+from flask import jsonify, request
+from werkzeug.security import generate_password_hash
+
+from .db import get_conn
+
+
+def _user_by_client_id(client_id):
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT * FROM users WHERE client_id=%s', (client_id,))
+            return cur.fetchone()
+    finally:
+        conn.close()
+
+
+def team_context_for_user(user):
+    if not user:
+        return None
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                '''SELECT tm.*, u.phone AS owner_phone, u.nickname AS owner_nickname
+                   FROM team_members tm
+                   JOIN users u ON u.id = tm.owner_user_id
+                   WHERE tm.member_user_id=%s LIMIT 1''',
+                (user['id'],),
+            )
+            row = cur.fetchone()
+            if row:
+                cur.execute(
+                    'SELECT shop_name FROM team_shop_settings WHERE owner_user_id=%s',
+                    (row['owner_user_id'],),
+                )
+                shop = cur.fetchone()
+                return {
+                    'role': 'member',
+                    'userId': user['id'],
+                    'phone': user['phone'],
+                    'displayName': row.get('display_name') or user.get('nickname') or user['phone'],
+                    'ownerUserId': row['owner_user_id'],
+                    'ownerPhone': row['owner_phone'],
+                    'ownerShopName': (shop or {}).get('shop_name') or row.get('owner_nickname') or '',
+                }
+            cur.execute(
+                'SELECT shop_name FROM team_shop_settings WHERE owner_user_id=%s',
+                (user['id'],),
+            )
+            shop = cur.fetchone()
+            cur.execute(
+                'SELECT COUNT(*) AS c FROM team_members WHERE owner_user_id=%s',
+                (user['id'],),
+            )
+            member_count = cur.fetchone()['c']
+            return {
+                'role': 'owner',
+                'userId': user['id'],
+                'phone': user['phone'],
+                'displayName': user.get('nickname') or user['phone'],
+                'ownerUserId': user['id'],
+                'ownerPhone': user['phone'],
+                'ownerShopName': (shop or {}).get('shop_name') or user.get('nickname') or '',
+                'memberCount': member_count,
+            }
+    finally:
+        conn.close()
+
+
+def _require_client_user(f):
+    @wraps(f)
+    def wrapped(*args, **kwargs):
+        client_id = (request.args.get('clientId') or request.headers.get('X-Client-Id') or '').strip()
+        if not client_id:
+            body = request.get_json(force=True, silent=True) or {}
+            client_id = (body.get('clientId') or '').strip()
+        if not client_id:
+            return jsonify({'code': 1, 'message': '需要 clientId', 'data': None}), 400
+        user = _user_by_client_id(client_id)
+        if not user:
+            return jsonify({'code': 1, 'message': '请先登录', 'data': None}), 401
+        ctx = team_context_for_user(user)
+        return f(user, ctx, client_id, *args, **kwargs)
+    return wrapped
+
+
+def _owner_only(ctx, fail):
+    if ctx['role'] != 'owner':
+        return fail('仅老板账号可操作', http_status=403)
+    return None
+
+
+def register_team_routes(app, ok, fail):
+    @app.route('/api/v1/team/me')
+    def team_me():
+        client_id = (request.args.get('clientId') or '').strip()
+        if not client_id:
+            return fail('需要 clientId')
+        user = _user_by_client_id(client_id)
+        if not user:
+            return fail('请先登录')
+        return ok(team_context_for_user(user))
+
+    @app.route('/api/v1/team/member/register', methods=['POST'])
+    @_require_client_user
+    def team_member_register(user, ctx, client_id):
+        err = _owner_only(ctx, fail)
+        if err:
+            return err
+        body = request.get_json(force=True, silent=True) or {}
+        phone = (body.get('phone') or '').strip()
+        password = body.get('password') or ''
+        display_name = (body.get('displayName') or body.get('display_name') or '').strip() or None
+        if len(phone) < 11:
+            return fail('请输入有效手机号')
+        if len(password) < 6:
+            return fail('密码至少 6 位')
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute('SELECT id FROM users WHERE phone=%s', (phone,))
+                if cur.fetchone():
+                    return fail('手机号已注册')
+                member_client = str(uuid.uuid4())
+                cur.execute(
+                    'INSERT INTO users (phone, password_hash, client_id, nickname) VALUES (%s,%s,%s,%s)',
+                    (phone, generate_password_hash(password), member_client, display_name),
+                )
+                cur.execute('SELECT id FROM users WHERE phone=%s', (phone,))
+                member = cur.fetchone()
+                cur.execute(
+                    '''INSERT INTO team_members (owner_user_id, member_user_id, display_name)
+                       VALUES (%s,%s,%s)''',
+                    (user['id'], member['id'], display_name),
+                )
+        finally:
+            conn.close()
+        return ok({'phone': phone, 'displayName': display_name}, '成员账号已创建')
+
+    @app.route('/api/v1/team/members')
+    @_require_client_user
+    def team_members_list(user, ctx, client_id):
+        err = _owner_only(ctx, fail)
+        if err:
+            return err
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    '''SELECT tm.id, tm.display_name, tm.created_at,
+                              u.id AS user_id, u.phone
+                       FROM team_members tm
+                       JOIN users u ON u.id = tm.member_user_id
+                       WHERE tm.owner_user_id=%s ORDER BY tm.id DESC''',
+                    (user['id'],),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return ok([
+            {
+                'id': r['id'],
+                'userId': r['user_id'],
+                'phone': r['phone'],
+                'displayName': r.get('display_name') or r['phone'],
+                'joinedAt': r['created_at'].isoformat() if r.get('created_at') else None,
+            }
+            for r in rows
+        ])
+
+    @app.route('/api/v1/team/members/<int:member_row_id>', methods=['DELETE'])
+    @_require_client_user
+    def team_member_remove(user, ctx, client_id, member_row_id):
+        err = _owner_only(ctx, fail)
+        if err:
+            return err
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    '''SELECT tm.* FROM team_members tm
+                       WHERE tm.id=%s AND tm.owner_user_id=%s''',
+                    (member_row_id, user['id']),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return fail('成员不存在')
+                cur.execute('DELETE FROM team_members WHERE id=%s', (member_row_id,))
+                cur.execute('DELETE FROM users WHERE id=%s', (row['member_user_id'],))
+        finally:
+            conn.close()
+        return ok({'id': member_row_id}, '已移除成员')
+
+    @app.route('/api/v1/team/member/name', methods=['PUT'])
+    @_require_client_user
+    def team_member_rename(user, ctx, client_id):
+        if ctx['role'] != 'member':
+            return fail('仅团队成员可修改自己的显示名')
+        body = request.get_json(force=True, silent=True) or {}
+        name = (body.get('displayName') or body.get('display_name') or '').strip()
+        if not name:
+            return fail('名称不能为空')
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    'UPDATE team_members SET display_name=%s WHERE member_user_id=%s',
+                    (name, user['id']),
+                )
+                cur.execute('UPDATE users SET nickname=%s WHERE id=%s', (name, user['id']))
+        finally:
+            conn.close()
+        return ok({'displayName': name}, '已更新')
+
+    @app.route('/api/v1/team/catalog/upload', methods=['POST'])
+    @_require_client_user
+    def team_catalog_upload(user, ctx, client_id):
+        err = _owner_only(ctx, fail)
+        if err:
+            return err
+        body = request.get_json(force=True, silent=True) or {}
+        items = body.get('products') or body.get('list') or []
+        if not isinstance(items, list):
+            return fail('需要 products 数组')
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute('DELETE FROM team_products WHERE owner_user_id=%s', (user['id'],))
+                count = 0
+                for it in items:
+                    if not isinstance(it, dict):
+                        continue
+                    code = (it.get('code') or it.get('货号') or '').strip()
+                    if not code:
+                        continue
+                    name = (it.get('name') or it.get('品名') or code).strip()
+                    price = float(it.get('price') or it.get('批价') or 0)
+                    cost_raw = it.get('cost')
+                    cost = float(cost_raw) if cost_raw is not None else None
+                    cur.execute(
+                        '''INSERT INTO team_products
+                           (owner_user_id, code, name, spec, unit, price, cost, category, stock, barcode, remark)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+                        (
+                            user['id'], code, name,
+                            it.get('spec'), it.get('unit'), price, cost,
+                            it.get('category'), it.get('stock'),
+                            it.get('barcode'), it.get('remark'),
+                        ),
+                    )
+                    count += 1
+        finally:
+            conn.close()
+        return ok({'count': count}, f'已上传 {count} 个商品')
+
+    @app.route('/api/v1/team/catalog')
+    @_require_client_user
+    def team_catalog_pull(user, ctx, client_id):
+        owner_id = ctx['ownerUserId']
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    '''SELECT code, name, spec, unit, price, cost, category, stock, barcode, remark
+                       FROM team_products WHERE owner_user_id=%s ORDER BY code''',
+                    (owner_id,),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return ok([
+            {
+                'code': r['code'],
+                'name': r['name'],
+                'spec': r.get('spec'),
+                'unit': r.get('unit'),
+                'price': float(r['price']),
+                'cost': float(r['cost']) if r.get('cost') is not None else None,
+                'category': r.get('category'),
+                'stock': r.get('stock'),
+                'barcode': r.get('barcode'),
+                'remark': r.get('remark'),
+            }
+            for r in rows
+        ])
+
+    @app.route('/api/v1/team/shop/upload', methods=['POST'])
+    @_require_client_user
+    def team_shop_upload(user, ctx, client_id):
+        err = _owner_only(ctx, fail)
+        if err:
+            return err
+        body = request.get_json(force=True, silent=True) or {}
+        shop_name = (body.get('shopName') or body.get('name') or '').strip()
+        if not shop_name:
+            return fail('店铺名不能为空')
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    '''INSERT INTO team_shop_settings (owner_user_id, shop_name, address, phone, footer)
+                       VALUES (%s,%s,%s,%s,%s)
+                       ON DUPLICATE KEY UPDATE
+                         shop_name=VALUES(shop_name),
+                         address=VALUES(address),
+                         phone=VALUES(phone),
+                         footer=VALUES(footer)''',
+                    (
+                        user['id'], shop_name,
+                        body.get('address'), body.get('phone'), body.get('footer'),
+                    ),
+                )
+        finally:
+            conn.close()
+        return ok({'shopName': shop_name}, '店铺设置已上传')
+
+    @app.route('/api/v1/team/shop')
+    @_require_client_user
+    def team_shop_pull(user, ctx, client_id):
+        owner_id = ctx['ownerUserId']
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    'SELECT * FROM team_shop_settings WHERE owner_user_id=%s',
+                    (owner_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return ok({'shopName': '', 'address': '', 'phone': '', 'footer': ''})
+        return ok({
+            'shopName': row['shop_name'],
+            'address': row.get('address') or '',
+            'phone': row.get('phone') or '',
+            'footer': row.get('footer') or '',
+        })
+
+    @app.route('/api/v1/team/orders', methods=['POST'])
+    @_require_client_user
+    def team_order_upload(user, ctx, client_id):
+        body = request.get_json(force=True, silent=True) or {}
+        order_no = (body.get('orderNo') or '').strip()
+        if not order_no:
+            return fail('需要 orderNo')
+        owner_id = ctx['ownerUserId']
+        items = body.get('items') or []
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    '''INSERT INTO team_orders
+                       (owner_user_id, creator_user_id, creator_phone, creator_name,
+                        order_no, customer_name, customer_phone, remark,
+                        total_amount, total_quantity, items_json, created_at)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       ON DUPLICATE KEY UPDATE
+                         customer_name=VALUES(customer_name),
+                         total_amount=VALUES(total_amount),
+                         total_quantity=VALUES(total_quantity),
+                         items_json=VALUES(items_json)''',
+                    (
+                        owner_id, user['id'], user['phone'], ctx.get('displayName'),
+                        order_no,
+                        body.get('customerName'), body.get('customerPhone'), body.get('remark'),
+                        float(body.get('totalAmount') or 0),
+                        int(body.get('totalQuantity') or 0),
+                        json.dumps(items, ensure_ascii=False),
+                        body.get('createdAt') or datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S'),
+                    ),
+                )
+        finally:
+            conn.close()
+        return ok({'orderNo': order_no}, '订单已同步')
+
+    @app.route('/api/v1/team/orders')
+    @_require_client_user
+    def team_orders_list(user, ctx, client_id):
+        owner_id = ctx['ownerUserId']
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                if ctx['role'] == 'member':
+                    cur.execute(
+                        '''SELECT * FROM team_orders
+                           WHERE owner_user_id=%s AND creator_user_id=%s
+                           ORDER BY created_at DESC LIMIT 500''',
+                        (owner_id, user['id']),
+                    )
+                else:
+                    cur.execute(
+                        '''SELECT * FROM team_orders WHERE owner_user_id=%s
+                           ORDER BY created_at DESC LIMIT 500''',
+                        (owner_id,),
+                    )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return ok([
+            {
+                'id': r['id'],
+                'orderNo': r['order_no'],
+                'creatorUserId': r['creator_user_id'],
+                'creatorPhone': r.get('creator_phone'),
+                'creatorName': r.get('creator_name'),
+                'customerName': r.get('customer_name'),
+                'totalAmount': float(r['total_amount']),
+                'totalQuantity': r['total_quantity'],
+                'createdAt': r['created_at'].isoformat() if r.get('created_at') else None,
+            }
+            for r in rows
+        ])
+
+    @app.route('/api/v1/team/orders/<int:order_id>', methods=['DELETE'])
+    @_require_client_user
+    def team_order_delete(user, ctx, client_id, order_id):
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute('SELECT * FROM team_orders WHERE id=%s', (order_id,))
+                row = cur.fetchone()
+                if not row:
+                    return fail('订单不存在')
+                if ctx['role'] == 'member' and row['creator_user_id'] != user['id']:
+                    return fail('只能删除自己的开单记录', http_status=403)
+                if ctx['role'] == 'owner' and row['owner_user_id'] != user['id']:
+                    return fail('无权删除')
+                cur.execute('DELETE FROM team_orders WHERE id=%s', (order_id,))
+        finally:
+            conn.close()
+        return ok({'id': order_id}, '已删除')
+
+
+def team_payload_for_login(user):
+    return team_context_for_user(user)

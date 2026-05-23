@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/order.dart';
+import '../../utils/formatters.dart';
+import '../print_template_service.dart';
 import 'printer_service.dart';
 import 'receipt_text_renderer.dart';
 
@@ -33,6 +35,9 @@ class MockPrinterService implements PrinterService {
   bool _connected = false;
   PrinterDevice? _currentDevice;
   PrintPreview? _lastPreview;
+
+  @override
+  String? get scanHint => null;
 
   @override
   Stream<List<PrinterDevice>> get scanResults => _scanController.stream;
@@ -125,6 +130,33 @@ class MockPrinterService implements PrinterService {
   }
 
   @override
+  Future<bool> printRawText(String text) async {
+    if (!_connected || text.trim().isEmpty) return false;
+    final template = await PrintTemplateService.instance.loadWithDefaults();
+    final mm = await paperWidth();
+    final sb = StringBuffer();
+    if (template.headerTitle.isNotEmpty) {
+      sb.writeln(template.headerTitle);
+    }
+    sb.writeln(Formatters.dateTime(template.effectiveTime));
+    sb.writeln('');
+    sb.write(text);
+    if (template.footerText.isNotEmpty) {
+      sb.writeln('\n${template.footerText}');
+    }
+    final full = sb.toString();
+    _lastPreview = PrintPreview(
+      order: Order(orderNo: 'CUSTOM', totalAmount: 0, totalQuantity: 0),
+      shopName: template.headerTitle,
+      footer: template.footerText,
+      paperWidth: mm,
+      text: full,
+    );
+    _printController.add(_lastPreview!);
+    return true;
+  }
+
+  @override
   Future<bool> printOrder(
     Order order, {
     String? shopName,
@@ -134,20 +166,29 @@ class MockPrinterService implements PrinterService {
     String? phone,
   }) async {
     if (!_connected) return false;
+    final template = await PrintTemplateService.instance.loadWithDefaults();
+    final displayShop = (shopName != null && shopName.isNotEmpty)
+        ? shopName
+        : template.headerTitle;
+    final displayFooter =
+        (footer != null && footer.isNotEmpty) ? footer : template.footerText;
+    final printTime = template.printTime ?? order.createdAt;
     final mm = await paperWidth();
     final text = ReceiptTextRenderer.render(
       order,
-      shopName: shopName,
-      footer: footer,
+      shopName: displayShop,
+      footer: displayFooter,
       logoPath: logoPath,
       address: address,
       phone: phone,
       paperWidth: mm,
+      printTime: printTime,
+      enlargeHeader: template.enlargeHeaderFont,
     );
     _lastPreview = PrintPreview(
       order: order,
-      shopName: shopName,
-      footer: footer,
+      shopName: displayShop,
+      footer: displayFooter,
       paperWidth: mm,
       text: text,
     );

@@ -1,15 +1,11 @@
-import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 import '../config/app_config.dart';
+import 'db/db_init.dart' as db_init;
 import '../models/order.dart';
 import '../models/order_item.dart';
 import '../models/product.dart';
-import '../utils/platform_helper.dart';
-
 /// SQLite 本地数据库服务（单例）
 ///
 /// 三张表：
@@ -20,7 +16,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const _dbVersion = 1;
+  static const _dbVersion = 3;
 
   Database? _db;
   static bool _ffiInited = false;
@@ -30,21 +26,16 @@ class DatabaseService {
   /// - 桌面端（Windows/macOS/Linux）：sqflite_common_ffi
   /// - Web：sqflite_common_ffi_web（IndexedDB 后端）
   ///
-  /// 该方法可以被多次调用，幂等。
-  static void ensureInitialized() {
+  /// 该方法可以被多次调用，幂等。桌面/Web 才切换 FFI，Android 不打进 FFI 插件。
+  static Future<void> ensureInitialized() async {
     if (_ffiInited) return;
-    if (kIsWeb) {
-      databaseFactory = databaseFactoryFfiWeb;
-    } else if (PlatformHelper.isDesktop) {
-      sqfliteFfiInit();
-      databaseFactory = databaseFactoryFfi;
-    }
+    await db_init.ensureDatabaseFactory();
     _ffiInited = true;
   }
 
   Future<Database> get database async {
     if (_db != null) return _db!;
-    ensureInitialized();
+    await ensureInitialized();
     final dbPath = await getDatabasesPath();
     _db = await openDatabase(
       p.join(dbPath, AppConfig.dbName),
@@ -64,6 +55,7 @@ class DatabaseService {
         spec TEXT,
         unit TEXT,
         price REAL NOT NULL DEFAULT 0,
+        cost REAL,
         category TEXT,
         stock INTEGER,
         barcode TEXT,
@@ -83,7 +75,10 @@ class DatabaseService {
         remark TEXT,
         total_amount REAL NOT NULL DEFAULT 0,
         total_quantity INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        created_by_user_id INTEGER,
+        created_by_phone TEXT,
+        created_by_name TEXT
       )
     ''');
     await db.execute('CREATE INDEX idx_orders_created ON orders(created_at)');
@@ -107,7 +102,14 @@ class DatabaseService {
   }
 
   Future<void> _onUpgrade(Database db, int oldV, int newV) async {
-    // 预留：未来版本迁移
+    if (oldV < 2) {
+      await db.execute('ALTER TABLE products ADD COLUMN cost REAL');
+    }
+    if (oldV < 3) {
+      await db.execute('ALTER TABLE orders ADD COLUMN created_by_user_id INTEGER');
+      await db.execute('ALTER TABLE orders ADD COLUMN created_by_phone TEXT');
+      await db.execute('ALTER TABLE orders ADD COLUMN created_by_name TEXT');
+    }
   }
 
   // ============== 商品（Products） ==============
@@ -132,6 +134,30 @@ class DatabaseService {
     final db = await database;
     return db.insert('products', product.toMap()..remove('id'),
         conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<int> updateProduct(Product product) async {
+    if (product.id == null) {
+      return insertProduct(product);
+    }
+    final db = await database;
+    return db.update(
+      'products',
+      product.toMap()..remove('id'),
+      where: 'id = ?',
+      whereArgs: [product.id],
+    );
+  }
+
+  Future<List<String>> distinctCategories() async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      "SELECT DISTINCT category FROM products WHERE category IS NOT NULL AND category != '' ORDER BY category",
+    );
+    return rows
+        .map((r) => r['category'] as String)
+        .where((c) => c.isNotEmpty)
+        .toList();
   }
 
   Future<int> deleteAllProducts() async {
@@ -190,8 +216,18 @@ class DatabaseService {
     });
   }
 
-  Future<List<Order>> recentOrders({int limit = 100}) async {
+  Future<List<Order>> recentOrders({int limit = 100, int? creatorUserId}) async {
     final db = await database;
+    if (creatorUserId != null) {
+      final rows = await db.query(
+        'orders',
+        where: 'created_by_user_id = ?',
+        whereArgs: [creatorUserId],
+        orderBy: 'created_at DESC',
+        limit: limit,
+      );
+      return rows.map((m) => Order.fromMap(m)).toList();
+    }
     final rows = await db.query('orders',
         orderBy: 'created_at DESC', limit: limit);
     return rows.map((m) => Order.fromMap(m)).toList();

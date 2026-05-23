@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../config/app_config.dart';
 import 'about_screen.dart';
+import 'advanced_settings_screen.dart';
 import 'order_history_screen.dart';
 import 'printer_settings_screen.dart';
 import 'product_list_screen.dart';
@@ -46,8 +47,15 @@ class SettingsScreen extends StatelessWidget {
             context,
             icon: Icons.print_outlined,
             title: '打印设置',
-            subtitle: '连接蓝牙打印机、纸宽、自检',
+            subtitle: '小票选项、连接打印机、模版',
             page: const PrinterSettingsScreen(),
+          ),
+          _tile(
+            context,
+            icon: Icons.tune,
+            title: '高级设置',
+            subtitle: '成本显示、抹零、币种、联想词',
+            page: const AdvancedSettingsScreen(),
           ),
           const _SectionTitle('其他'),
           _tile(

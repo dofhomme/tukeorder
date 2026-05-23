@@ -1,17 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
+import '../config/app_colors.dart';
 import '../config/app_config.dart';
+import '../providers/auth_provider.dart';
 import '../services/auth_service.dart';
+import '../services/client_id_service.dart';
+import '../services/database_service.dart';
+import '../services/permission_service.dart';
+import '../services/shop_settings_service.dart';
+import '../widgets/logo_preview_stub.dart'
+    if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
 import 'about_screen.dart';
 import 'admin_review_screen.dart';
 import 'admin_users_screen.dart';
+import 'advanced_settings_screen.dart';
 import 'order_history_screen.dart';
 import 'printer_settings_screen.dart';
-import 'settings_screen.dart';
 import 'shop_settings_screen.dart';
-import 'sync_settings_screen.dart';
+import 'team_screen.dart';
 
-/// 底部栏：我的（资料、数据、打印等）
+/// 底部栏：我的（资料、常用功能）
 class MineTabScreen extends StatefulWidget {
   const MineTabScreen({super.key});
 
@@ -21,86 +31,438 @@ class MineTabScreen extends StatefulWidget {
 
 class _MineTabScreenState extends State<MineTabScreen> {
   bool _isAdmin = false;
+  String? _displayName;
+  String? _logoPath;
+  String? _loggedInPhone;
 
   @override
   void initState() {
     super.initState();
-    _checkAdmin();
+    _reload();
   }
 
-  Future<void> _checkAdmin() async {
+  Future<void> _reload() async {
     final admin = await AuthService.instance.isAdmin;
-    if (mounted) setState(() => _isAdmin = admin);
+    final phone = await AuthService.instance.loggedInPhone;
+    final shop = await ShopSettingsService.instance.load();
+    final clientId = await ClientIdService.instance.getOrCreate();
+    final shortId = clientId.replaceAll('-', '').toUpperCase();
+    final name = shop.name.trim().isNotEmpty && shop.name != AppConfig.defaultShopName
+        ? shop.name
+        : (phone != null && phone.length >= 4
+            ? phone.substring(phone.length - 4)
+            : shortId.substring(shortId.length - 4));
+    if (mounted) {
+      setState(() {
+        _isAdmin = admin;
+        _displayName = name;
+        _logoPath = shop.logoPath;
+        _loggedInPhone = phone;
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('我的')),
-      body: ListView(
+      backgroundColor: const Color(0xFFF5F6F8),
+      body: Column(
         children: [
-          ListTile(
-            leading: const CircleAvatar(child: Icon(Icons.store)),
-            title: Text(AppConfig.appName),
-            subtitle: Text(AppConfig.versionFullDisplay),
-          ),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.person_outline),
-            title: const Text('店铺 / 个人资料'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _open(const ShopSettingsScreen()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.cloud_download_outlined),
-            title: const Text('获取数据'),
-            subtitle: const Text('提交档口，审核通过后下载'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _open(const SyncSettingsScreen()),
-          ),
-          if (_isAdmin) ...[
-            ListTile(
-              leading: const Icon(Icons.admin_panel_settings, color: Colors.blue),
-              title: const Text('审核数据'),
-              subtitle: Text('管理员 ${AppConfig.adminPhone} · 采集并审核档口'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _open(const AdminReviewScreen()),
+          _profileHeader(context),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+              children: [
+                _menuCard(context),
+                if (_isAdmin) ...[
+                  const SizedBox(height: 12),
+                  _adminCard(context),
+                ],
+                const SizedBox(height: 20),
+                _logoutButton(context),
+                const SizedBox(height: 8),
+              ],
             ),
-            ListTile(
-              leading: const Icon(Icons.people_outline, color: Colors.blue),
-              title: const Text('用户管理'),
-              subtitle: const Text('查看 / 修改 / 删除注册用户'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _open(const AdminUsersScreen()),
-            ),
-          ],
-          ListTile(
-            leading: const Icon(Icons.print_outlined),
-            title: const Text('打印设置'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _open(const PrinterSettingsScreen()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.history),
-            title: const Text('订单历史'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _open(const OrderHistoryScreen()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.settings_outlined),
-            title: const Text('全部设置'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _open(const SettingsScreen()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.info_outline),
-            title: const Text('关于'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _open(const AboutScreen()),
           ),
         ],
       ),
     );
+  }
+
+  Widget _profileHeader(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(16, top + 8, 16, 28),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF1E88E5), Color(0xFF1565C0)],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Center(
+            child: Text(
+              '我的',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              GestureDetector(
+                onTap: () => _open(const ShopSettingsScreen()),
+                child: CircleAvatar(
+                  radius: 28,
+                  backgroundColor: Colors.white24,
+                  child: ClipOval(
+                    child: _logoPath != null && _logoPath!.isNotEmpty
+                        ? SizedBox(
+                            width: 56,
+                            height: 56,
+                            child: logo_preview.buildLogoPreview(_logoPath!),
+                          )
+                        : const Icon(Icons.person, color: Colors.white, size: 32),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => _open(const ShopSettingsScreen()),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _displayName ?? '…',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      if (_loggedInPhone != null)
+                        Text(
+                          _loggedInPhone!,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 12,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              _teamButton(),
+            ],
+          ),
+          const SizedBox(height: 14),
+          GestureDetector(
+            onTap: () => _toast('当前仅支持中文(简体)'),
+            child: const Text(
+              '语言: 中文(简体)  ⇌',
+              style: TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _teamButton() {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _open(const TeamScreen()),
+        borderRadius: BorderRadius.circular(20),
+        child: Ink(
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF7E57C2), Color(0xFF42A5F5)],
+            ),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.groups_2, color: Colors.white, size: 18),
+                SizedBox(width: 4),
+                Text(
+                  '我的团队',
+                  style: TextStyle(color: Colors.white, fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _menuCard(BuildContext context) {
+    return Transform.translate(
+      offset: const Offset(0, -16),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        elevation: 1,
+        shadowColor: Colors.black12,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 4,
+                    height: 16,
+                    decoration: BoxDecoration(
+                      color: AppColors.toolbarButtonBlue,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    '常用功能',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              _MenuTile(
+                icon: Icons.receipt_long,
+                iconBg: const Color(0xFFFFF3E0),
+                iconColor: const Color(0xFFFF9800),
+                title: PermissionService.orderListTitle,
+                onTap: () => _open(const OrderHistoryScreen()),
+              ),
+              _MenuTile(
+                icon: Icons.print,
+                iconBg: const Color(0xFFE3F2FD),
+                iconColor: const Color(0xFF2196F3),
+                title: '打印设置',
+                onTap: () => _open(const PrinterSettingsScreen()),
+              ),
+              _MenuTile(
+                icon: Icons.inventory_2_outlined,
+                iconBg: const Color(0xFFFFF3E0),
+                iconColor: const Color(0xFFFF9800),
+                title: '出入库记录',
+                onTap: () => _toast('出入库记录功能开发中'),
+              ),
+              _MenuTile(
+                icon: Icons.pie_chart_outline,
+                iconBg: const Color(0xFFE3F2FD),
+                iconColor: const Color(0xFF2196F3),
+                title: '商品统计',
+                onTap: _showProductStats,
+              ),
+              _MenuTile(
+                icon: Icons.delete_outline,
+                iconBg: const Color(0xFFE1F5FE),
+                iconColor: const Color(0xFF03A9F4),
+                title: '回收站',
+                onTap: () => _toast('回收站功能开发中'),
+              ),
+              _MenuTile(
+                icon: Icons.settings_outlined,
+                iconBg: const Color(0xFFF5F5F5),
+                iconColor: const Color(0xFF757575),
+                title: '高级设置',
+                onTap: () => _open(const AdvancedSettingsScreen()),
+              ),
+              _MenuTile(
+                icon: Icons.play_circle_outline,
+                iconBg: const Color(0xFFFFF3E0),
+                iconColor: const Color(0xFFFF9800),
+                title: '教学手册',
+                titleColor: const Color(0xFFE53935),
+                onTap: () => _open(const AboutScreen()),
+              ),
+              _MenuTile(
+                icon: Icons.print_outlined,
+                iconBg: const Color(0xFFE3F2FD),
+                iconColor: const Color(0xFF2196F3),
+                title: '购买打印机299元',
+                trailing: TextButton(
+                  onPressed: _copyPrinterLink,
+                  child: const Text(
+                    '复制连接',
+                    style: TextStyle(color: Color(0xFF2196F3)),
+                  ),
+                ),
+                onTap: _copyPrinterLink,
+              ),
+              _MenuTile(
+                icon: Icons.headset_mic_outlined,
+                iconBg: const Color(0xFFE3F2FD),
+                iconColor: const Color(0xFF2196F3),
+                title: '联系客服',
+                trailing: Text(
+                  'VX: ${AppConfig.customerServiceWechat}',
+                  style: const TextStyle(
+                    color: Color(0xFF2196F3),
+                    fontSize: 13,
+                  ),
+                ),
+                onTap: () {
+                  Clipboard.setData(
+                    ClipboardData(text: AppConfig.customerServiceWechat),
+                  );
+                  _toast('已复制客服微信');
+                },
+              ),
+              _MenuTile(
+                icon: Icons.cleaning_services_outlined,
+                iconBg: const Color(0xFFE3F2FD),
+                iconColor: const Color(0xFF2196F3),
+                title: '清除缓存(慎用)',
+                onTap: _confirmClearCache,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _adminCard(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      elevation: 1,
+      shadowColor: Colors.black12,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '管理员',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+            ),
+            _MenuTile(
+              icon: Icons.admin_panel_settings,
+              iconBg: const Color(0xFFE3F2FD),
+              iconColor: const Color(0xFF2196F3),
+              title: '审核数据',
+              onTap: () => _open(const AdminReviewScreen()),
+            ),
+            _MenuTile(
+              icon: Icons.people_outline,
+              iconBg: const Color(0xFFE3F2FD),
+              iconColor: const Color(0xFF2196F3),
+              title: '用户管理',
+              onTap: () => _open(const AdminUsersScreen()),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _logoutButton(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 48,
+      child: FilledButton(
+        onPressed: _logout,
+        style: FilledButton.styleFrom(
+          backgroundColor: const Color(0xFF2196F3),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+        ),
+        child: const Text('退出登录', style: TextStyle(fontSize: 16)),
+      ),
+    );
+  }
+
+  Future<void> _showProductStats() async {
+    final count = await DatabaseService.instance.productCount();
+    final orders = await DatabaseService.instance.recentOrders(limit: 500);
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('商品统计'),
+        content: Text(
+          '本地商品：$count 个\n历史订单：${orders.length} 笔',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmClearCache() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('清除缓存'),
+        content: const Text('将清除图片缓存等临时数据，本地商品和订单不会删除。确定继续？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('清除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    PaintingBinding.instance.imageCache.clear();
+    _toast('缓存已清除');
+  }
+
+  Future<void> _copyPrinterLink() async {
+    await Clipboard.setData(
+      ClipboardData(text: AppConfig.printerPurchaseUrl),
+    );
+    _toast('已复制购买链接');
+  }
+
+  Future<void> _logout() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('退出登录'),
+        content: const Text('确定退出当前账号？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('退出'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    if (!mounted) return;
+    await context.read<AuthProvider>().logout();
   }
 
   Future<void> _open(Widget page) async {
@@ -108,6 +470,68 @@ class _MineTabScreenState extends State<MineTabScreen> {
       context,
       MaterialPageRoute(builder: (_) => page),
     );
-    await _checkAdmin();
+    await _reload();
+  }
+
+  void _toast(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg)),
+    );
+  }
+}
+
+class _MenuTile extends StatelessWidget {
+  const _MenuTile({
+    required this.icon,
+    required this.iconBg,
+    required this.iconColor,
+    required this.title,
+    required this.onTap,
+    this.titleColor,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final Color iconBg;
+  final Color iconColor;
+  final String title;
+  final Color? titleColor;
+  final Widget? trailing;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: iconBg,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(icon, color: iconColor, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 15,
+                  color: titleColor ?? const Color(0xFF333333),
+                ),
+              ),
+            ),
+            trailing ??
+                Icon(Icons.chevron_right, color: Colors.grey.shade400),
+          ],
+        ),
+      ),
+    );
   }
 }

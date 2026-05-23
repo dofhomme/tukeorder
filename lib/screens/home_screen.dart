@@ -4,25 +4,36 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../config/app_colors.dart';
+import '../models/order.dart';
+import '../models/product.dart';
 import '../providers/printer_provider.dart';
 import '../providers/sales_sheet_provider.dart';
+import '../services/auth_service.dart';
 import '../services/database_service.dart';
+import '../services/print_options_service.dart';
 import '../services/printer/printer.dart';
-import '../services/printer/receipt_text_renderer.dart';
+import '../services/permission_service.dart';
 import '../services/shop_settings_service.dart';
+import '../services/team_service.dart';
 import '../utils/formatters.dart';
 import '../widgets/customer_picker_dialog.dart';
-import 'printer_settings_screen.dart';
-import 'product_list_screen.dart';
+import '../widgets/order_image_export.dart';
+import '../widgets/product_name_suggest_field.dart';
+import 'printer_device_screen.dart';
 
 /// 首页：销售开单本子（参考截图布局）
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   Future<void> _pickCustomer(BuildContext context, SalesSheetProvider sheet) async {
+    if (!PermissionService.canManageCustomers) {
+      _toast(context, '团队成员不能添加或修改客户');
+      return;
+    }
     final c = await CustomerPickerDialog.show(
       context,
       selected: sheet.selectedCustomer,
+      allowAdd: PermissionService.canManageCustomers,
     );
     if (context.mounted) sheet.selectCustomer(c);
   }
@@ -37,15 +48,23 @@ class HomeScreen extends StatelessWidget {
     if (picked != null) sheet.setSheetDate(picked);
   }
 
-  Future<void> _pickProductForRow(BuildContext context, int index) async {
-    final sheet = context.read<SalesSheetProvider>();
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ProductListScreen(
-          onPick: (p) => sheet.applyProductToRow(index, p),
-        ),
-      ),
+  Future<Order> _attachCreator(Order order) async {
+    final userId = await AuthService.instance.userId;
+    final phone = await AuthService.instance.loggedInPhone;
+    final name = PermissionService.profile.displayName;
+    return Order(
+      id: order.id,
+      orderNo: order.orderNo,
+      customerName: order.customerName,
+      customerPhone: order.customerPhone,
+      remark: order.remark,
+      totalAmount: order.totalAmount,
+      totalQuantity: order.totalQuantity,
+      createdAt: order.createdAt,
+      items: order.items,
+      createdByUserId: userId,
+      createdByPhone: phone,
+      createdByName: name.isNotEmpty ? name : phone,
     );
   }
 
@@ -54,24 +73,28 @@ class HomeScreen extends StatelessWidget {
     SalesSheetProvider sheet, {
     bool alsoPrint = false,
   }) async {
-    final order = sheet.buildOrder();
-    if (order == null) {
+    final raw = sheet.buildOrder();
+    if (raw == null) {
       _toast(context, '请先填写商品名和数量');
       return false;
     }
 
-    await DatabaseService.instance.saveOrder(order);
-
+    final order = await _attachCreator(raw);
     if (!alsoPrint) {
+      await DatabaseService.instance.saveOrder(order);
+      await TeamService.instance.uploadOrder(order);
       _toast(context, '已保存');
       return true;
     }
+
+    await PrintOptionsService.instance.load();
+    final opts = PrintOptionsService.instance.current;
 
     final printer = context.read<PrinterProvider>();
     if (!printer.isConnected) {
       await Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => const PrinterSettingsScreen()),
+        MaterialPageRoute(builder: (_) => const PrinterDeviceScreen()),
       );
       if (!context.mounted || !context.read<PrinterProvider>().isConnected) {
         return false;
@@ -87,29 +110,27 @@ class HomeScreen extends StatelessWidget {
       address: shop.address,
       phone: shop.phone,
     );
+    if (ok && opts.autoSaveOrderAfterPrint) {
+      await DatabaseService.instance.saveOrder(order);
+      await TeamService.instance.uploadOrder(order);
+    }
     if (context.mounted) {
       _toast(context, ok ? '打印完成' : '打印失败');
     }
     return ok;
   }
 
-  void _shareText(BuildContext context, SalesSheetProvider sheet) {
+  Future<void> _exportImage(BuildContext context, SalesSheetProvider sheet) async {
     final order = sheet.buildOrder();
     if (order == null) {
-      _toast(context, '当前无内容可分享');
+      _toast(context, '当前无内容可导出');
       return;
     }
-    ShopSettingsService.instance.load().then((shop) {
-      final text = ReceiptTextRenderer.render(
-        order,
-        shopName: shop.name,
-        footer: shop.footer,
-        address: shop.address,
-        phone: shop.phone,
-      );
-      Clipboard.setData(ClipboardData(text: text));
-      _toast(context, '小票文本已复制');
-    });
+    await OrderImageExportDialog.show(
+      context,
+      order: order,
+      sheetDate: sheet.sheetDate,
+    );
   }
 
   void _toast(BuildContext context, String msg) {
@@ -134,15 +155,18 @@ class HomeScreen extends StatelessWidget {
               onAddCustomer: () => _pickCustomer(context, sheet),
               onEditDate: () => _pickDate(context, sheet),
               onPrint: () async {
-                final ok = await _saveOrder(context, sheet, alsoPrint: true);
-                if (ok && context.mounted) sheet.clearAll(keepUndo: true);
+                await _saveOrder(context, sheet, alsoPrint: true);
               },
-              onSaveAs: () => _toast(context, '另存为：已保存当前单子'),
-              onSave: () async {
+              onSaveAs: () async {
                 final ok = await _saveOrder(context, sheet);
-                if (ok && context.mounted) sheet.clearAll(keepUndo: true);
+                if (ok && context.mounted) {
+                  _toast(context, '已另存为订单');
+                }
               },
-              onShare: () => _shareText(context, sheet),
+              onSave: () async {
+                await _saveOrder(context, sheet);
+              },
+              onExportImage: () => _exportImage(context, sheet),
               onStockIn: () => _toast(context, '入库：请在「我的商品」中维护'),
               onStockOut: () => _toast(context, '出库：请在「我的商品」中维护'),
               onRestore: () {
@@ -154,26 +178,119 @@ class HomeScreen extends StatelessWidget {
                 }
               },
               onClear: () {
-                if (sheet.isEmpty) return;
+                final hasCustomer = sheet.selectedCustomer != null;
+                if (sheet.isEmpty && !hasCustomer) {
+                  _toast(context, '当前无内容');
+                  return;
+                }
                 sheet.snapshotForUndo();
                 sheet.clearAll(keepUndo: true);
                 _toast(context, '已清空');
               },
             ),
             _TableHeader(),
-            Expanded(
-              child: ListView.builder(
-                itemCount: sheet.rows.length,
-                itemBuilder: (context, i) => _SalesRowLine(
-                  index: i,
-                  row: sheet.rows[i],
-                  onChanged: () => sheet.updateRow(i),
-                  onNameDone: () => sheet.lookupProductAtRow(i),
-                  onPickProduct: () => _pickProductForRow(context, i),
-                ),
+            const Expanded(child: _AdaptiveSalesTable()),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _AdaptiveSalesTable extends StatefulWidget {
+  const _AdaptiveSalesTable();
+
+  /// 单行大约高度（与 [_SalesRowLine] 布局一致）。
+  static const rowHeight = 44.0;
+
+  @override
+  State<_AdaptiveSalesTable> createState() => _AdaptiveSalesTableState();
+}
+
+class _AdaptiveSalesTableState extends State<_AdaptiveSalesTable> {
+  final ScrollController _scrollController = ScrollController();
+  double? _lastViewportHeight;
+  bool _appending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _syncRowsForHeight(double height) {
+    if (height <= 0) return;
+    if (_lastViewportHeight != null &&
+        (height - _lastViewportHeight!).abs() < 1) {
+      return;
+    }
+    _lastViewportHeight = height;
+
+    // 多留 1 行，保证始终可滚动以便无限追加。
+    final minRows =
+        (height / _AdaptiveSalesTable.rowHeight).ceil().clamp(1, 9999) + 1;
+    if (!mounted) return;
+    // 不能在 build 阶段直接 notifyListeners，延后到本帧结束
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<SalesSheetProvider>().ensureMinRows(minRows);
+    });
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients || _appending) return;
+    final pos = _scrollController.position;
+    if (pos.pixels < pos.maxScrollExtent - _AdaptiveSalesTable.rowHeight * 2) {
+      return;
+    }
+    _appending = true;
+    context.read<SalesSheetProvider>().appendRows();
+    _appending = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _syncRowsForHeight(constraints.maxHeight);
+
+        final sheet = context.watch<SalesSheetProvider>();
+
+        return NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            if (notification is ScrollStartNotification) {
+              ProductNameSuggestField.dismissAll();
+            }
+            if (notification is ScrollUpdateNotification ||
+                notification is ScrollEndNotification) {
+              _onScroll();
+            }
+            return false;
+          },
+          child: ListView.builder(
+            controller: _scrollController,
+            padding: EdgeInsets.zero,
+            physics: const AlwaysScrollableScrollPhysics(),
+            itemCount: sheet.rows.length,
+            itemBuilder: (context, i) => SizedBox(
+              height: _AdaptiveSalesTable.rowHeight,
+              child: _SalesRowLine(
+                key: ObjectKey(sheet.rows[i]),
+                index: i,
+                row: sheet.rows[i],
+                onChanged: () => sheet.updateRow(i),
+                onNameDone: () => sheet.lookupProductAtRow(i),
+                onSelectProduct: (p) => sheet.applyProductToRow(i, p),
               ),
             ),
-          ],
+          ),
         );
       },
     );
@@ -190,7 +307,7 @@ class _ToolbarPanel extends StatelessWidget {
     required this.onPrint,
     required this.onSaveAs,
     required this.onSave,
-    required this.onShare,
+    required this.onExportImage,
     required this.onStockIn,
     required this.onStockOut,
     required this.onRestore,
@@ -205,7 +322,7 @@ class _ToolbarPanel extends StatelessWidget {
   final VoidCallback onPrint;
   final VoidCallback onSaveAs;
   final VoidCallback onSave;
-  final VoidCallback onShare;
+  final VoidCallback onExportImage;
   final VoidCallback onStockIn;
   final VoidCallback onStockOut;
   final VoidCallback onRestore;
@@ -279,7 +396,7 @@ class _ToolbarPanel extends StatelessWidget {
               children: [
                 _ToolbarBtn(label: '另存为', icon: Icons.save_as, onTap: onSaveAs),
                 _ToolbarBtn(label: '保存', icon: Icons.save, onTap: onSave),
-                _ToolbarBtn(label: '分享', icon: Icons.share, onTap: onShare),
+                _ToolbarBtn(label: '导出图片', icon: Icons.image, onTap: onExportImage),
                 _ToolbarBtn(label: '入库', icon: Icons.move_to_inbox, onTap: onStockIn),
                 _ToolbarBtn(label: '出库', icon: Icons.outbox, onTap: onStockOut),
                 _ToolbarBtn(label: '还原', icon: Icons.restore, onTap: onRestore),
@@ -356,17 +473,34 @@ class _TableHeader extends StatelessWidget {
           bottom: BorderSide(color: AppColors.tableBorder),
         ),
       ),
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+      height: _AdaptiveSalesTable.rowHeight,
       child: const Row(
         children: [
           _HCell('', flex: 1),
-          _HCell('', flex: 1),
-          _HCell('商品名', flex: 4),
+          _ColDivider(),
+          _HCell('商品名', flex: 5),
+          _ColDivider(),
           _HCell('单位', flex: 2),
+          _ColDivider(),
           _HCell('数量', flex: 2),
+          _ColDivider(),
           _HCell('单价', flex: 2),
+          _ColDivider(),
+          _HCell('总价', flex: 2),
         ],
       ),
+    );
+  }
+}
+
+class _ColDivider extends StatelessWidget {
+  const _ColDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      color: AppColors.tableBorder,
     );
   }
 }
@@ -380,33 +514,46 @@ class _HCell extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       flex: flex,
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 14,
-          color: Color(0xFF333333),
+      child: Center(
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 14,
+            color: Color(0xFF333333),
+          ),
         ),
       ),
     );
   }
 }
 
+const _notebookInputDecoration = InputDecoration(
+  isDense: true,
+  filled: false,
+  border: InputBorder.none,
+  enabledBorder: InputBorder.none,
+  focusedBorder: InputBorder.none,
+  disabledBorder: InputBorder.none,
+  contentPadding: EdgeInsets.symmetric(horizontal: 6),
+);
+
 class _SalesRowLine extends StatefulWidget {
   const _SalesRowLine({
+    super.key,
     required this.index,
     required this.row,
     required this.onChanged,
     required this.onNameDone,
-    required this.onPickProduct,
+    required this.onSelectProduct,
   });
 
   final int index;
   final SalesRowData row;
   final VoidCallback onChanged;
   final VoidCallback onNameDone;
-  final VoidCallback onPickProduct;
+  final ValueChanged<Product> onSelectProduct;
 
   @override
   State<_SalesRowLine> createState() => _SalesRowLineState();
@@ -453,12 +600,13 @@ class _SalesRowLineState extends State<_SalesRowLine> {
     final row = widget.row;
 
     return Container(
+      height: double.infinity,
       decoration: const BoxDecoration(
         color: Colors.white,
         border: Border(bottom: BorderSide(color: AppColors.tableBorder)),
       ),
-      padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
             flex: 1,
@@ -467,42 +615,33 @@ class _SalesRowLineState extends State<_SalesRowLine> {
                 '$no',
                 style: const TextStyle(
                   fontWeight: FontWeight.w600,
-                  fontSize: 15,
+                  fontSize: 14,
+                  color: Color(0xFF333333),
                 ),
               ),
             ),
           ),
+          const _ColDivider(),
           Expanded(
-            flex: 1,
-            child: IconButton(
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-              icon: const Icon(Icons.list_alt, color: AppColors.toolbarBlue),
-              onPressed: widget.onPickProduct,
-              tooltip: '选商品',
-            ),
-          ),
-          Expanded(
-            flex: 4,
-            child: _cell(
-              _nameCtrl,
+            flex: 5,
+            child: ProductNameSuggestField(
+              controller: _nameCtrl,
+              notebookStyle: true,
               onChanged: (v) {
                 row.productName = v;
+                row.productCode = v.trim();
                 widget.onChanged();
               },
-              onSubmitted: (_) => widget.onNameDone(),
+              onProductSelected: widget.onSelectProduct,
+              onSubmitted: widget.onNameDone,
             ),
           ),
-          Expanded(
-            flex: 2,
-            child: _cell(
-              _unitCtrl,
-              onChanged: (v) {
-                row.unit = v;
-                widget.onChanged();
-              },
-            ),
-          ),
+          const _ColDivider(),
+          Expanded(flex: 2, child: _cell(_unitCtrl, onChanged: (v) {
+            row.unit = v;
+            widget.onChanged();
+          })),
+          const _ColDivider(),
           Expanded(
             flex: 2,
             child: _cell(
@@ -514,6 +653,7 @@ class _SalesRowLineState extends State<_SalesRowLine> {
               },
             ),
           ),
+          const _ColDivider(),
           Expanded(
             flex: 2,
             child: _cell(
@@ -525,7 +665,29 @@ class _SalesRowLineState extends State<_SalesRowLine> {
               },
             ),
           ),
+          const _ColDivider(),
+          Expanded(flex: 2, child: _totalCell(row)),
         ],
+      ),
+    );
+  }
+
+  Widget _totalCell(SalesRowData row) {
+    final q = row.quantity;
+    final p = row.price;
+    final text = (q != null && p != null && q > 0)
+        ? Formatters.money(row.subtotal)
+        : '';
+
+    return Center(
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: text.isEmpty ? Colors.transparent : const Color(0xFFE53935),
+        ),
       ),
     );
   }
@@ -536,33 +698,22 @@ class _SalesRowLineState extends State<_SalesRowLine> {
     bool numeric = false,
     ValueChanged<String>? onSubmitted,
   }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: TextField(
-        controller: controller,
-        decoration: const InputDecoration(
-          isDense: true,
-          filled: true,
-          fillColor: Colors.white,
-          contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-          border: OutlineInputBorder(
-            borderSide: BorderSide(color: AppColors.tableBorder),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderSide: BorderSide(color: AppColors.tableBorder),
-          ),
-        ),
-        style: const TextStyle(fontSize: 14),
-        textAlign: TextAlign.center,
-        keyboardType: numeric
-            ? const TextInputType.numberWithOptions(decimal: true)
-            : TextInputType.text,
-        inputFormatters: numeric
-            ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))]
-            : null,
-        onChanged: onChanged,
-        onSubmitted: onSubmitted,
-      ),
+    return TextField(
+      controller: controller,
+      expands: true,
+      maxLines: null,
+      decoration: _notebookInputDecoration,
+      style: const TextStyle(fontSize: 14, color: Color(0xFF333333)),
+      textAlign: TextAlign.center,
+      textAlignVertical: TextAlignVertical.center,
+      keyboardType: numeric
+          ? const TextInputType.numberWithOptions(decimal: true)
+          : TextInputType.text,
+      inputFormatters: numeric
+          ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))]
+          : null,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
     );
   }
 }

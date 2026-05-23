@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../models/order.dart';
 import '../services/database_service.dart';
+import '../services/permission_service.dart';
+import '../services/auth_service.dart';
 import '../services/printer/printer.dart';
 import '../services/shop_settings_service.dart';
 import '../utils/formatters.dart';
@@ -25,7 +27,13 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
 
   Future<void> _load() async {
     setState(() => _loading = true);
-    final list = await DatabaseService.instance.recentOrders(limit: 200);
+    final userId = PermissionService.isTeamMember
+        ? await AuthService.instance.userId
+        : null;
+    final list = await DatabaseService.instance.recentOrders(
+      limit: 200,
+      creatorUserId: userId,
+    );
     if (!mounted) return;
     setState(() {
       _orders = list;
@@ -36,7 +44,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('订单历史')),
+      appBar: AppBar(title: Text(PermissionService.orderListTitle)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _orders.isEmpty
@@ -57,7 +65,8 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                                 fontWeight: FontWeight.bold)),
                         subtitle: Text(
                             '${Formatters.dateTime(o.createdAt)}'
-                            '${(o.customerName ?? '').isEmpty ? '' : '  /  ${o.customerName}'}'),
+                            '${(o.customerName ?? '').isEmpty ? '' : '  /  ${o.customerName}'}'
+                            '${(o.createdByName ?? '').isEmpty ? '' : '  /  ${o.createdByName}'}'),
                         trailing: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.end,
@@ -149,12 +158,16 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                       child: OutlinedButton.icon(
                         icon: const Icon(Icons.delete_outline),
                         label: const Text('删除'),
-                        onPressed: () async {
+                        onPressed: PermissionService.canDeleteOrder(
+                          createdByUserId: full.createdByUserId,
+                        )
+                            ? () async {
                           await DatabaseService.instance.deleteOrder(full.id!);
                           if (!mounted) return;
                           Navigator.pop(context);
                           _load();
-                        },
+                        }
+                            : null,
                       ),
                     ),
                     const SizedBox(width: 12),

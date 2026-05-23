@@ -6,6 +6,7 @@ class Product {
   final String? spec; // 规格/型号
   final String? unit; // 单位（件/盒/kg）
   final double price; // 售价
+  final double? cost; // 成本
   final String? category; // 分类
   final int? stock; // 库存（可选，远程下发时携带）
   final String? barcode; // 条码（可选）
@@ -19,6 +20,7 @@ class Product {
     this.spec,
     this.unit,
     required this.price,
+    this.cost,
     this.category,
     this.stock,
     this.barcode,
@@ -33,6 +35,7 @@ class Product {
         'spec': spec,
         'unit': unit,
         'price': price,
+        'cost': cost,
         'category': category,
         'stock': stock,
         'barcode': barcode,
@@ -47,6 +50,7 @@ class Product {
         spec: map['spec'] as String?,
         unit: map['unit'] as String?,
         price: (map['price'] as num).toDouble(),
+        cost: map['cost'] == null ? null : (map['cost'] as num).toDouble(),
         category: map['category'] as String?,
         stock: map['stock'] as int?,
         barcode: map['barcode'] as String?,
@@ -89,6 +93,7 @@ class Product {
     String? spec,
     String? unit,
     double? price,
+    double? cost,
     String? category,
     int? stock,
     String? barcode,
@@ -101,6 +106,7 @@ class Product {
         spec: spec ?? this.spec,
         unit: unit ?? this.unit,
         price: price ?? this.price,
+        cost: cost ?? this.cost,
         category: category ?? this.category,
         stock: stock ?? this.stock,
         barcode: barcode ?? this.barcode,

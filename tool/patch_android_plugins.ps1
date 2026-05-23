@@ -7,8 +7,15 @@ $pubCache = if ($env:PUB_CACHE) { $env:PUB_CACHE } else { Join-Path $env:LOCALAP
 Get-ChildItem $pubCache -Recurse -Filter 'build.gradle' -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -match 'bluetooth_print_v2-[^\\]+\\android\\build\.gradle$' } |
     ForEach-Object {
-        Write-Host "Patching: $($_.FullName)"
+        Write-Host "Patching gradle: $($_.FullName)"
         Copy-Item $patchFile $_.FullName -Force
     }
+
+$py = Join-Path $PSScriptRoot 'patch_bluetooth_bonded.py'
+if (Get-Command python -ErrorAction SilentlyContinue) {
+    python $py $pubCache
+} elseif (Get-Command python3 -ErrorAction SilentlyContinue) {
+    python3 $py $pubCache
+}
 
 Write-Host 'Android plugin patch done.' -ForegroundColor Green

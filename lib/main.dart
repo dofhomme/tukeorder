@@ -3,19 +3,23 @@ import 'package:provider/provider.dart';
 
 import 'config/app_config.dart';
 import 'config/theme.dart';
+import 'providers/auth_provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/printer_provider.dart';
 import 'providers/sales_sheet_provider.dart';
+import 'screens/login_screen.dart';
 import 'screens/main_shell_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'services/database_service.dart';
+import 'services/permission_service.dart';
 import 'services/printer/printer.dart';
+import 'services/team_service.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 桌面平台需要先把 SQLite 切换到 FFI 后端
-  DatabaseService.ensureInitialized();
+  // 桌面/Web 才切换 SQLite FFI；Android 仅 sqflite
+  await DatabaseService.ensureInitialized();
 
   // 启动后尝试重连打印机（演示模式下自动连上模拟设备）
   Printer.instance.tryAutoReconnect();
@@ -30,15 +34,23 @@ class TukeApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
+        ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => CartProvider()),
         ChangeNotifierProvider(create: (_) => SalesSheetProvider()),
         ChangeNotifierProvider(create: (_) => PrinterProvider()),
       ],
-      child: MaterialApp(
-        title: AppConfig.appName,
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        home: const _Bootstrap(),
+      child: Builder(
+        builder: (context) {
+          context.read<AuthProvider>().bindSalesSheet(
+                context.read<SalesSheetProvider>(),
+              );
+          return MaterialApp(
+            title: AppConfig.appName,
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light(),
+            home: const _Bootstrap(),
+          );
+        },
       ),
     );
   }
@@ -63,6 +75,12 @@ class _BootstrapState extends State<_Bootstrap> {
 
   Future<void> _check() async {
     final done = await OnboardingScreen.isFinished();
+    if (done && mounted) {
+      await context.read<AuthProvider>().refresh();
+      if (PermissionService.profile.isMember) {
+        await TeamService.instance.syncFromBoss();
+      }
+    }
     if (!mounted) return;
     setState(() => _onboarded = done);
   }
@@ -74,9 +92,24 @@ class _BootstrapState extends State<_Bootstrap> {
     }
     if (!_onboarded!) {
       return OnboardingScreen(
-        onFinished: () => setState(() => _onboarded = true),
+        onFinished: () async {
+          await context.read<AuthProvider>().refresh();
+          if (mounted) setState(() => _onboarded = true);
+        },
       );
     }
-    return const MainShellScreen();
+    return Consumer<AuthProvider>(
+      builder: (_, auth, __) {
+        if (!auth.checked) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (!auth.isLoggedIn) {
+          return const LoginScreen();
+        }
+        return const MainShellScreen();
+      },
+    );
   }
 }

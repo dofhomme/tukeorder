@@ -11,18 +11,14 @@ dependencies:
   flutter:
     sdk: flutter
 
-  cupertino_icons: ^1.0.8
-
   # 蓝牙热敏打印（核心）
   bluetooth_print_v2: ^4.2.4
 
   # 运行时权限（蓝牙/定位）
   permission_handler: ^11.3.1
 
-  # 本地数据库（移动端用 sqflite，桌面端用 sqflite_common_ffi，Web 用 sqflite_common_ffi_web）
+  # 本地数据库（Android/iOS 正式包只用 sqflite；桌面/Web 见 dev_dependencies）
   sqflite: ^2.3.3+1
-  sqflite_common_ffi: ^2.3.3
-  sqflite_common_ffi_web: ^0.4.5+1
   path: ^1.9.0
   path_provider: ^2.1.4
 
@@ -48,9 +44,10 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  # 仅本地 Chrome/Windows 预览，不打进 release APK
+  sqflite_common_ffi: ^2.3.3
+  sqflite_common_ffi_web: ^0.4.5+1
 
 flutter:
   uses-material-design: true
-  assets:
-    - assets/images/
-    - assets/icon/
+  # 启动图标在 android/、windows/ 原生资源中；运行时无 bundled assets

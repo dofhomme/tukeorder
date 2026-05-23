@@ -63,7 +63,8 @@ class SalesRowData {
 
 /// 首页销售开单状态
 class SalesSheetProvider extends ChangeNotifier {
-  static const defaultRowCount = 12;
+  static const defaultRowCount = 8;
+  static const rowAppendBatch = 8;
 
   final List<SalesRowData> rows =
       List.generate(defaultRowCount, (_) => SalesRowData());
@@ -118,14 +119,19 @@ class SalesSheetProvider extends ChangeNotifier {
       p ??= list.isNotEmpty ? list.first : null;
     }
     if (p != null) {
-      row.applyProduct(p);
+      final next = SalesRowData()..applyProduct(p);
+      if (row.quantityText.trim().isNotEmpty) {
+        next.quantityText = row.quantityText;
+      }
+      rows[index] = next;
       notifyListeners();
     }
   }
 
   void applyProductToRow(int index, Product p) {
     if (index < 0 || index >= rows.length) return;
-    rows[index].applyProduct(p);
+    final next = SalesRowData()..applyProduct(p);
+    rows[index] = next;
     notifyListeners();
   }
 
@@ -137,13 +143,10 @@ class SalesSheetProvider extends ChangeNotifier {
 
   void restoreUndo() {
     if (_undoRows == null) return;
-    for (var i = 0; i < rows.length && i < _undoRows!.length; i++) {
-      final src = _undoRows![i];
-      rows[i].productCode = src.productCode;
-      rows[i].productName = src.productName;
-      rows[i].unit = src.unit;
-      rows[i].quantityText = src.quantityText;
-      rows[i].priceText = src.priceText;
+    for (var i = 0; i < rows.length; i++) {
+      rows[i] = i < _undoRows!.length
+          ? _undoRows![i].clone()
+          : SalesRowData();
     }
     selectedCustomer = _undoCustomer;
     if (_undoDate != null) sheetDate = _undoDate!;
@@ -152,8 +155,8 @@ class SalesSheetProvider extends ChangeNotifier {
 
   void clearAll({bool keepUndo = false}) {
     if (!keepUndo) snapshotForUndo();
-    for (final r in rows) {
-      r.clear();
+    for (var i = 0; i < rows.length; i++) {
+      rows[i] = SalesRowData();
     }
     selectedCustomer = null;
     remark = null;
@@ -165,6 +168,24 @@ class SalesSheetProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 至少保持 [min] 行（用于铺满可视区域）。
+  void ensureMinRows(int min) {
+    if (min <= rows.length) return;
+    while (rows.length < min) {
+      rows.add(SalesRowData());
+    }
+    notifyListeners();
+  }
+
+  /// 滚动到底部时追加行。
+  void appendRows([int count = rowAppendBatch]) {
+    if (count <= 0) return;
+    for (var i = 0; i < count; i++) {
+      rows.add(SalesRowData());
+    }
+    notifyListeners();
+  }
+
   Order? buildOrder() {
     final items = <OrderItem>[];
     for (final r in rows) {
@@ -172,9 +193,10 @@ class SalesSheetProvider extends ChangeNotifier {
       final q = r.quantity ?? 0;
       final p = r.price ?? 0;
       if (q <= 0) continue;
+      // 货号即用户输入（商品名列）；选库商品时 applyProduct 会写入 code
       final code = r.productCode.trim().isNotEmpty
           ? r.productCode.trim()
-          : 'N-${r.productName.trim()}';
+          : r.productName.trim();
       items.add(OrderItem(
         productCode: code,
         productName: r.productName.trim(),
@@ -195,6 +217,7 @@ class SalesSheetProvider extends ChangeNotifier {
       remark: remark,
       totalAmount: totalAmount,
       totalQuantity: totalQty,
+      createdAt: sheetDate,
       items: items,
     );
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../services/permission_service.dart';
 import '../services/shop_settings_service.dart';
 import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
@@ -69,6 +70,12 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
   }
 
   Future<void> _save() async {
+    if (!PermissionService.canEditShopSettings) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('团队成员不能修改店铺设置')),
+      );
+      return;
+    }
     if (_nameCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('店铺名不能为空')),
@@ -95,20 +102,30 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
       return const Scaffold(
           body: Center(child: CircularProgressIndicator()));
     }
+    final readOnly = !PermissionService.canEditShopSettings;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('店铺 / 个人资料'),
+        title: Text(readOnly ? '店铺资料（只读）' : '店铺 / 个人资料'),
         actions: [
-          TextButton(
-            onPressed: _save,
-            child: const Text('保存',
-                style: TextStyle(color: Colors.white, fontSize: 16)),
-          ),
+          if (!readOnly)
+            TextButton(
+              onPressed: _save,
+              child: const Text('保存',
+                  style: TextStyle(color: Colors.white, fontSize: 16)),
+            ),
         ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (readOnly)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 16),
+              child: Text(
+                '团队成员不能修改店铺设置。显示名请在「我的团队」中修改。',
+                style: TextStyle(color: Colors.orange, fontSize: 13),
+              ),
+            ),
           // ---------- Logo ----------
           const Text('店铺 Logo（可选，打印在小票顶部）',
               style: TextStyle(fontWeight: FontWeight.bold)),
@@ -151,7 +168,7 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
             child: TextButton.icon(
               icon: const Icon(Icons.image_outlined),
               label: Text(_logoPath == null ? '选择图片' : '更换图片'),
-              onPressed: _pickLogo,
+              onPressed: readOnly ? null : _pickLogo,
             ),
           ),
           const Padding(
@@ -170,6 +187,7 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
           const SizedBox(height: 8),
           TextField(
             controller: _nameCtrl,
+            readOnly: readOnly,
             decoration: const InputDecoration(
               prefixIcon: Icon(Icons.store_outlined),
               hintText: '例如：图可便利店',
@@ -181,6 +199,7 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
           const SizedBox(height: 8),
           TextField(
             controller: _addressCtrl,
+            readOnly: readOnly,
             decoration: const InputDecoration(
               prefixIcon: Icon(Icons.location_on_outlined),
               hintText: '例如：广州市天河区某某路 88 号',
@@ -192,6 +211,7 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
           const SizedBox(height: 8),
           TextField(
             controller: _phoneCtrl,
+            readOnly: readOnly,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(
               prefixIcon: Icon(Icons.phone_outlined),
@@ -204,17 +224,19 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
           const SizedBox(height: 8),
           TextField(
             controller: _footerCtrl,
+            readOnly: readOnly,
             decoration: const InputDecoration(
               prefixIcon: Icon(Icons.notes_outlined),
               hintText: '例如：谢谢惠顾  欢迎再次光临',
             ),
           ),
           const SizedBox(height: 24),
-          ElevatedButton.icon(
-            icon: const Icon(Icons.save),
-            label: const Text('保存设置'),
-            onPressed: _save,
-          ),
+          if (!readOnly)
+            ElevatedButton.icon(
+              icon: const Icon(Icons.save),
+              label: const Text('保存设置'),
+              onPressed: _save,
+            ),
         ],
       ),
     );

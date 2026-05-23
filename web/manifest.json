@@ -3,7 +3,7 @@
     "short_name": "图可开单",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#000000",
+    "background_color": "#FFFFFF",
     "theme_color": "#1E88E5",
     "description": "图可开单打印 —— 蓝牙热敏打印 + 本地商品库",
     "orientation": "portrait-primary",

@@ -68,8 +68,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
             label: '我的商品',
           ),
           NavigationDestination(
-            icon: Icon(Icons.print_outlined),
-            selectedIcon: Icon(Icons.print),
+            icon: Icon(Icons.edit_note_outlined),
+            selectedIcon: Icon(Icons.edit_note),
             label: '打印文本',
           ),
           NavigationDestination(

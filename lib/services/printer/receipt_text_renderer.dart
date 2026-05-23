@@ -14,6 +14,8 @@ class ReceiptTextRenderer {
     String? address,
     String? phone,
     int paperWidth = 58,
+    DateTime? printTime,
+    bool enlargeHeader = false,
   }) {
     final lineWidth = paperWidth == 80 ? 48 : 32;
     final sb = StringBuffer();
@@ -38,7 +40,8 @@ class ReceiptTextRenderer {
       sb.writeln(center('[ LOGO ]'));
     }
     if (shopName != null && shopName.isNotEmpty) {
-      sb.writeln(center(shopName));
+      final headerLine = enlargeHeader ? '【 $shopName 】' : shopName;
+      sb.writeln(center(headerLine));
     }
     if (address != null && address.isNotEmpty) {
       sb.writeln(center(address));
@@ -50,7 +53,7 @@ class ReceiptTextRenderer {
     sb.writeln(divider());
 
     sb.writeln('单号: ${order.orderNo}');
-    sb.writeln('时间: ${Formatters.dateTime(order.createdAt)}');
+    sb.writeln('时间: ${Formatters.dateTime(printTime ?? order.createdAt)}');
     if ((order.customerName ?? '').isNotEmpty) {
       sb.writeln('客户: ${order.customerName}');
     }

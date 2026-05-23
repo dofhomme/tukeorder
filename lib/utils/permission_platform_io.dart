@@ -5,22 +5,22 @@ import 'package:permission_handler/permission_handler.dart';
 Future<bool> requestBluetoothPermissionsImpl() async {
   if (!Platform.isAndroid) return true;
 
-  final statuses = await [
-    Permission.bluetooth,
-    Permission.bluetoothScan,
-    Permission.bluetoothConnect,
-    Permission.locationWhenInUse,
-  ].request();
+  final scan = await Permission.bluetoothScan.request();
+  final connect = await Permission.bluetoothConnect.request();
+  if (scan.isGranted && connect.isGranted) return true;
 
-  return statuses.values.every(
-    (s) => s.isGranted || s.isLimited || s.isProvisional,
-  );
+  // Android 11 及以下：BLE 扫描仍依赖定位权限
+  final loc = await Permission.locationWhenInUse.request();
+  if (loc.isGranted) return true;
+
+  return scan.isGranted && connect.isGranted;
 }
 
 Future<bool> hasBluetoothPermissionsImpl() async {
   if (!Platform.isAndroid) return true;
   final scan = await Permission.bluetoothScan.status;
   final connect = await Permission.bluetoothConnect.status;
+  if (scan.isGranted && connect.isGranted) return true;
   final loc = await Permission.locationWhenInUse.status;
-  return (scan.isGranted || connect.isGranted) || loc.isGranted;
+  return loc.isGranted;
 }

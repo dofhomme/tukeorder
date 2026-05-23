@@ -9,6 +9,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/order.dart';
 import '../../utils/formatters.dart';
 import '../../utils/permission_helper.dart';
+import '../advanced_settings_service.dart';
+import '../print_options_service.dart';
+import '../print_template_service.dart';
 import 'printer_service.dart';
 import 'receipt_text_renderer.dart';
 
@@ -45,6 +48,10 @@ class BluetoothPrinterService implements PrinterService {
   bool _connected = false;
   PrinterDevice? _currentDevice;
   PrintPreview? _lastPreview;
+  String? _scanHint;
+
+  @override
+  String? get scanHint => _scanHint;
 
   @override
   Stream<List<PrinterDevice>> get scanResults => _scanController.stream;
@@ -73,11 +80,31 @@ class BluetoothPrinterService implements PrinterService {
   // ============== 扫描 / 连接 ==============
 
   @override
-  Future<bool> startScan({Duration timeout = const Duration(seconds: 6)}) async {
-    final ok = await PermissionHelper.requestBluetoothPermissions();
-    if (!ok) return false;
-    await _printer.startScan(timeout: timeout);
-    return true;
+  Future<bool> startScan({Duration timeout = const Duration(seconds: 12)}) async {
+    _scanHint = null;
+    final perm = await PermissionHelper.requestBluetoothPermissions();
+    if (!perm) {
+      _scanHint = '未获得蓝牙权限。请到 设置→应用→图可开单打印→权限，打开「附近设备/蓝牙」';
+      return false;
+    }
+    try {
+      final available = await _printer.isAvailable;
+      if (available != true) {
+        _scanHint = '本手机不支持蓝牙';
+        return false;
+      }
+      final on = await _printer.isOn;
+      if (on != true) {
+        _scanHint = '请先打开手机蓝牙开关';
+        return false;
+      }
+      await _printer.startScan(timeout: timeout);
+      _scanHint = '若列表仍为空：请先在手机「设置→蓝牙」里配对打印机（PIN 常见 0000），再点右上角刷新';
+      return true;
+    } catch (e) {
+      _scanHint = '扫描失败: $e';
+      return false;
+    }
   }
 
   @override
@@ -85,18 +112,58 @@ class BluetoothPrinterService implements PrinterService {
 
   @override
   Future<bool> connect(PrinterDevice device) async {
-    if (device.address == null) return false;
+    if (device.address == null || device.address!.isEmpty) {
+      _scanHint = '设备地址无效';
+      return false;
+    }
     try {
+      await stopScan();
       final native = bp.BluetoothDevice()
         ..name = device.name
         ..address = device.address!;
       await _printer.connect(native);
-      _currentDevice = device;
-      await _persistDevice(device);
-      return true;
+
+      // 等待真正连上（插件 connect 立即返回，状态异步更新）
+      final ok = await _waitConnected(const Duration(seconds: 12));
+      if (ok) {
+        _currentDevice = device;
+        await _persistDevice(device);
+        _scanHint = null;
+        return true;
+      }
+      _scanHint = '连接超时。请确认：①已在系统蓝牙里配对 ②打印机已开机 ③PIN 试 0000/1234';
+      return false;
     } catch (e) {
+      _scanHint = '连接失败: $e';
       print('[Printer] connect error: $e');
       return false;
+    }
+  }
+
+  Future<bool> _waitConnected(Duration timeout) async {
+    if (_connected) return true;
+    final completer = Completer<bool>();
+    late StreamSubscription<int> sub;
+    sub = _printer.state.listen((state) {
+      if (state == BluetoothPrint.CONNECTED) {
+        _connected = true;
+        _connectionController.add(true);
+        if (!completer.isCompleted) completer.complete(true);
+      }
+    });
+    try {
+      final connected = await _printer.isConnected;
+      if (connected == true) {
+        _connected = true;
+        _connectionController.add(true);
+        return true;
+      }
+      return await completer.future.timeout(
+        timeout,
+        onTimeout: () => false,
+      );
+    } finally {
+      await sub.cancel();
     }
   }
 
@@ -176,6 +243,74 @@ class BluetoothPrinterService implements PrinterService {
   Future<void> printSelfTest() => _printer.printTest();
 
   @override
+  Future<bool> printRawText(String text) async {
+    if (!_connected || text.trim().isEmpty) return false;
+    final template = await PrintTemplateService.instance.loadWithDefaults();
+    final list = <bp.LineText>[];
+
+    if (template.headerTitle.isNotEmpty) {
+      list.add(bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: template.headerTitle,
+        weight: 1,
+        fontZoom: template.enlargeHeaderFont ? 2 : 1,
+        align: bp.LineText.ALIGN_CENTER,
+        linefeed: 1,
+      ));
+    }
+  final timeStr = Formatters.dateTime(template.effectiveTime);
+    list.add(bp.LineText(
+      type: bp.LineText.TYPE_TEXT,
+      content: timeStr,
+      align: bp.LineText.ALIGN_CENTER,
+      linefeed: 1,
+    ));
+    list.add(bp.LineText(
+      type: bp.LineText.TYPE_TEXT,
+      content: '-' * ((await paperWidth()) == 80 ? 48 : 32),
+      align: bp.LineText.ALIGN_CENTER,
+      linefeed: 1,
+    ));
+
+    for (final line in text.split('\n')) {
+      list.add(bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: line,
+        align: bp.LineText.ALIGN_LEFT,
+        linefeed: 1,
+      ));
+    }
+
+    if (template.footerText.isNotEmpty) {
+      list.add(bp.LineText(linefeed: 1));
+      list.add(bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: template.footerText,
+        align: bp.LineText.ALIGN_CENTER,
+        linefeed: 1,
+      ));
+    }
+    list.add(bp.LineText(linefeed: 2));
+
+    try {
+      await _printer.printReceipt(<String, dynamic>{}, list);
+      final mm = await paperWidth();
+      _lastPreview = PrintPreview(
+        order: Order(orderNo: 'CUSTOM', totalAmount: 0, totalQuantity: 0),
+        shopName: template.headerTitle,
+        footer: template.footerText,
+        paperWidth: mm,
+        text: text,
+      );
+      _printController.add(_lastPreview!);
+      return true;
+    } catch (e) {
+      print('[Printer] printRawText error: $e');
+      return false;
+    }
+  }
+
+  @override
   Future<bool> printOrder(
     Order order, {
     String? shopName,
@@ -185,6 +320,24 @@ class BluetoothPrinterService implements PrinterService {
     String? phone,
   }) async {
     if (!_connected) return false;
+
+    final template = await PrintTemplateService.instance.loadWithDefaults();
+    await PrintOptionsService.instance.load();
+    await AdvancedSettingsService.instance.load();
+    final opts = PrintOptionsService.instance.current;
+    final adv = AdvancedSettingsService.instance.current;
+    final displayShop = (shopName != null && shopName.isNotEmpty)
+        ? shopName
+        : template.headerTitle;
+    final displayFooter =
+        (footer != null && footer.isNotEmpty) ? footer : template.footerText;
+    final printTime = adv.printTime
+        ? (template.printTime ?? order.createdAt)
+        : order.createdAt;
+    final showAddress = opts.printAddress && address != null && address.isNotEmpty;
+    final totalAmount = adv.roundTotalAmount
+        ? order.totalAmount.roundToDouble()
+        : order.totalAmount;
 
     final mm = await paperWidth();
     final lineWidth = mm == 80 ? 48 : 32;
@@ -211,17 +364,17 @@ class BluetoothPrinterService implements PrinterService {
       }
     }
 
-    if (shopName != null && shopName.isNotEmpty) {
+    if (displayShop.isNotEmpty) {
       list.add(bp.LineText(
         type: bp.LineText.TYPE_TEXT,
-        content: shopName,
+        content: displayShop,
         weight: 1,
-        fontZoom: 2,
+        fontZoom: template.enlargeHeaderFont ? 2 : 1,
         align: bp.LineText.ALIGN_CENTER,
         linefeed: 1,
       ));
     }
-    if (address != null && address.isNotEmpty) {
+    if (showAddress) {
       list.add(bp.LineText(
         type: bp.LineText.TYPE_TEXT,
         content: address,
@@ -259,7 +412,7 @@ class BluetoothPrinterService implements PrinterService {
     ));
     list.add(bp.LineText(
       type: bp.LineText.TYPE_TEXT,
-      content: '时间: ${Formatters.dateTime(order.createdAt)}',
+      content: '时间: ${Formatters.dateTime(printTime)}',
       align: bp.LineText.ALIGN_LEFT,
       linefeed: 1,
     ));
@@ -295,10 +448,14 @@ class BluetoothPrinterService implements PrinterService {
       linefeed: 1,
     ));
 
-    for (final it in order.items) {
-      final title = (it.spec ?? '').isEmpty
+    for (var i = 0; i < order.items.length; i++) {
+      final it = order.items[i];
+      var title = (it.spec ?? '').isEmpty
           ? it.productName
           : '${it.productName} ${it.spec}';
+      if (opts.printLineNumber) {
+        title = '${i + 1}.$title';
+      }
       list.add(bp.LineText(
         type: bp.LineText.TYPE_TEXT,
         content: title,
@@ -327,7 +484,7 @@ class BluetoothPrinterService implements PrinterService {
     ));
     list.add(bp.LineText(
       type: bp.LineText.TYPE_TEXT,
-      content: '合计金额: ¥${Formatters.money(order.totalAmount)}',
+      content: '合计金额: ¥${Formatters.money(totalAmount)}',
       weight: 1,
       fontZoom: 2,
       align: bp.LineText.ALIGN_RIGHT,
@@ -344,10 +501,10 @@ class BluetoothPrinterService implements PrinterService {
     }
 
     list.add(bp.LineText(linefeed: 1));
-    if (footer != null && footer.isNotEmpty) {
+    if (displayFooter.isNotEmpty) {
       list.add(bp.LineText(
         type: bp.LineText.TYPE_TEXT,
-        content: footer,
+        content: displayFooter,
         align: bp.LineText.ALIGN_CENTER,
         linefeed: 1,
       ));
@@ -361,17 +518,19 @@ class BluetoothPrinterService implements PrinterService {
       // 同步发一份预览给监听者（移动端 UI 也可以选择展示）
       final text = ReceiptTextRenderer.render(
         order,
-        shopName: shopName,
-        footer: footer,
+        shopName: displayShop,
+        footer: displayFooter,
         logoPath: logoPath,
         address: address,
         phone: phone,
         paperWidth: mm,
+        printTime: printTime,
+        enlargeHeader: template.enlargeHeaderFont,
       );
       _lastPreview = PrintPreview(
         order: order,
-        shopName: shopName,
-        footer: footer,
+        shopName: displayShop,
+        footer: displayFooter,
         paperWidth: mm,
         text: text,
       );
