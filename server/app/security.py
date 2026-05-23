@@ -7,8 +7,8 @@ from functools import wraps
 from flask import jsonify, request
 from flask_cors import CORS
 
-# endpoint+IP -> [timestamp, ...]
-_rate_buckets: dict[str, list[float]] = defaultdict(list)
+# endpoint+IP -> [timestamp, ...]  （兼容 Python 3.6，不用 dict[str, ...] 注解）
+_rate_buckets = defaultdict(list)
 
 
 def configure_cors(app) -> None:

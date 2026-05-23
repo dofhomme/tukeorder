@@ -229,7 +229,6 @@ _TEAM_TABLES = (
     'team_shop_settings',
     'team_product_categories',
     'team_orders',
-    'team_order_items',
 )
 
 
