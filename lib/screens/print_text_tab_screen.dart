@@ -59,13 +59,15 @@ class _PrintTextTabScreenState extends State<PrintTextTabScreen> {
 
     await _save();
 
+    if (!mounted) return;
     final printer = context.read<PrinterProvider>();
     if (!printer.isConnected) {
       await Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const PrinterDeviceScreen()),
       );
-      if (!mounted || !context.read<PrinterProvider>().isConnected) {
+      if (!mounted) return;
+      if (!context.read<PrinterProvider>().isConnected) {
         return;
       }
     }

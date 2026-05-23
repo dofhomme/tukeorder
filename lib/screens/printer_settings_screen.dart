@@ -155,10 +155,10 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
+                              const Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: const [
+                                  children: [
                                     Text(
                                       '切换打印模式：',
                                       style: TextStyle(
@@ -260,10 +260,10 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
+          const Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: const [
+              children: [
                 Text(
                   '打印缺失修正：',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),

@@ -311,16 +311,16 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 iconBg: const Color(0xFFE3F2FD),
                 iconColor: const Color(0xFF2196F3),
                 title: '联系客服',
-                trailing: Text(
+                trailing: const Text(
                   'VX: ${AppConfig.customerServiceWechat}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: Color(0xFF2196F3),
                     fontSize: 13,
                   ),
                 ),
                 onTap: () {
                   Clipboard.setData(
-                    ClipboardData(text: AppConfig.customerServiceWechat),
+                    const ClipboardData(text: AppConfig.customerServiceWechat),
                   );
                   _toast('已复制客服微信');
                 },
@@ -437,7 +437,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
 
   Future<void> _copyPrinterLink() async {
     await Clipboard.setData(
-      ClipboardData(text: AppConfig.printerPurchaseUrl),
+      const ClipboardData(text: AppConfig.printerPurchaseUrl),
     );
     _toast('已复制购买链接');
   }

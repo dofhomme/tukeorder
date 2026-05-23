@@ -150,7 +150,7 @@ class ReceiptTemplatePreview extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('合计', style: const TextStyle(fontWeight: FontWeight.bold)),
+            const Text('合计', style: TextStyle(fontWeight: FontWeight.bold)),
             Text(
               '¥${Formatters.money(order.totalAmount)}',
               style: const TextStyle(
@@ -216,7 +216,7 @@ class ReceiptTemplatePreview extends StatelessWidget {
           ),
           Expanded(
             child: Text(
-              '${Formatters.qty(it.quantity)}',
+              Formatters.qty(it.quantity),
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 11),
             ),

@@ -27,6 +27,8 @@ mysql -u root -p tukorder < server/schema_team.sql
 | `GET /api/v1/team/catalog?clientId=` | 拉取团队商品 |
 | `POST /api/v1/team/shop/upload` | 老板上传店铺设置 |
 | `GET /api/v1/team/shop?clientId=` | 拉取店铺设置 |
+| `POST /api/v1/team/categories/upload` | 老板上传分类列表 |
+| `GET /api/v1/team/categories?clientId=` | 拉取团队分类 |
 | `POST /api/v1/team/orders` | 上传开单记录 |
 | `GET /api/v1/team/orders?clientId=` | 老板看全部 / 成员只看自己的 |
 | `DELETE /api/v1/team/orders/{id}?clientId=` | 删除（成员仅自己的） |

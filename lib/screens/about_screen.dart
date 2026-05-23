@@ -23,10 +23,10 @@ class AboutScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          Center(
+          const Center(
             child: Text(
               AppConfig.appName,
-              style: const TextStyle(
+              style: TextStyle(
                   fontSize: 22, fontWeight: FontWeight.bold),
             ),
           ),
@@ -51,9 +51,9 @@ class AboutScreen extends StatelessWidget {
             },
           ),
           const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.person_outline),
-            title: const Text('作者'),
+          const ListTile(
+            leading: Icon(Icons.person_outline),
+            title: Text('作者'),
             trailing: Text(AppConfig.author),
           ),
           ListTile(

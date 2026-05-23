@@ -75,7 +75,9 @@ class HomeScreen extends StatelessWidget {
   }) async {
     final raw = sheet.buildOrder();
     if (raw == null) {
-      _toast(context, '请先填写商品名和数量');
+      if (context.mounted) {
+        _toast(context, '请先填写商品名和数量');
+      }
       return false;
     }
 
@@ -83,13 +85,16 @@ class HomeScreen extends StatelessWidget {
     if (!alsoPrint) {
       await DatabaseService.instance.saveOrder(order);
       await TeamService.instance.uploadOrder(order);
-      _toast(context, '已保存');
+      if (context.mounted) {
+        _toast(context, '已保存');
+      }
       return true;
     }
 
     await PrintOptionsService.instance.load();
     final opts = PrintOptionsService.instance.current;
 
+    if (!context.mounted) return false;
     final printer = context.read<PrinterProvider>();
     if (!printer.isConnected) {
       await Navigator.push(

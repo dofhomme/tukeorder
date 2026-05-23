@@ -69,6 +69,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       final ok = await PermissionHelper.requestBluetoothPermissions();
       if (mounted) setState(() => _grantedPermission = ok);
       if (!ok) {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('未授予权限，蓝牙打印将不可用。你也可以稍后在系统设置里手动授予。'),
@@ -102,8 +103,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
               child: Row(
                 children: [
-                  Text(AppConfig.appName,
-                      style: const TextStyle(
+                  const Text(AppConfig.appName,
+                      style: TextStyle(
                           fontSize: 18, fontWeight: FontWeight.bold)),
                   const Spacer(),
                   TextButton(

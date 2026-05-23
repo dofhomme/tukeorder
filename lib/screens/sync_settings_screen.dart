@@ -426,7 +426,7 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
                 ? null
                 : () async {
                     final n = await DemoDataService.seedSampleProducts();
-                    if (!mounted) return;
+                    if (!context.mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(content: Text('已写入 $n 条演示商品')),
                     );

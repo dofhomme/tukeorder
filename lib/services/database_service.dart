@@ -6,6 +6,7 @@ import 'db/db_init.dart' as db_init;
 import '../models/order.dart';
 import '../models/order_item.dart';
 import '../models/product.dart';
+import '../models/product_category.dart';
 /// SQLite 本地数据库服务（单例）
 ///
 /// 三张表：
@@ -16,7 +17,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const _dbVersion = 3;
+  static const _dbVersion = 4;
 
   Database? _db;
   static bool _ffiInited = false;
@@ -99,6 +100,18 @@ class DatabaseService {
     ''');
     await db.execute(
         'CREATE INDEX idx_order_items_order ON order_items(order_id)');
+
+    await db.execute('''
+      CREATE TABLE product_categories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        server_id INTEGER,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+        'CREATE INDEX idx_product_categories_sort ON product_categories(sort_order, name)');
   }
 
   Future<void> _onUpgrade(Database db, int oldV, int newV) async {
@@ -109,6 +122,40 @@ class DatabaseService {
       await db.execute('ALTER TABLE orders ADD COLUMN created_by_user_id INTEGER');
       await db.execute('ALTER TABLE orders ADD COLUMN created_by_phone TEXT');
       await db.execute('ALTER TABLE orders ADD COLUMN created_by_name TEXT');
+    }
+    if (oldV < 4) {
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS product_categories (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL UNIQUE,
+          sort_order INTEGER NOT NULL DEFAULT 0,
+          server_id INTEGER,
+          updated_at INTEGER NOT NULL
+        )
+      ''');
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_product_categories_sort ON product_categories(sort_order, name)');
+      await _importCategoriesFromProductsInDb(db);
+    }
+  }
+
+  Future<void> _importCategoriesFromProductsInDb(Database db) async {
+    final rows = await db.rawQuery(
+      "SELECT DISTINCT category FROM products WHERE category IS NOT NULL AND TRIM(category) != ''",
+    );
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final r in rows) {
+      final name = (r['category'] as String).trim();
+      if (name.isEmpty) continue;
+      await db.insert(
+        'product_categories',
+        {
+          'name': name,
+          'sort_order': 0,
+          'updated_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
     }
   }
 
@@ -150,6 +197,10 @@ class DatabaseService {
   }
 
   Future<List<String>> distinctCategories() async {
+    final list = await listCategories();
+    if (list.isNotEmpty) {
+      return list.map((c) => c.name).toList();
+    }
     final db = await database;
     final rows = await db.rawQuery(
       "SELECT DISTINCT category FROM products WHERE category IS NOT NULL AND category != '' ORDER BY category",
@@ -158,6 +209,102 @@ class DatabaseService {
         .map((r) => r['category'] as String)
         .where((c) => c.isNotEmpty)
         .toList();
+  }
+
+  // ============== 分类（Categories） ==============
+
+  Future<List<ProductCategory>> listCategories() async {
+    final db = await database;
+    final rows = await db.query(
+      'product_categories',
+      orderBy: 'sort_order ASC, name ASC',
+    );
+    return rows.map(ProductCategory.fromMap).toList();
+  }
+
+  Future<void> importCategoriesFromProducts() async {
+    final db = await database;
+    await _importCategoriesFromProductsInDb(db);
+  }
+
+  Future<ProductCategory> insertCategory(String name) async {
+    final db = await database;
+    final now = DateTime.now();
+    final id = await db.insert(
+      'product_categories',
+      {
+        'name': name.trim(),
+        'sort_order': 0,
+        'updated_at': now.millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.abort,
+    );
+    return ProductCategory(
+      id: id,
+      name: name.trim(),
+      updatedAt: now,
+    );
+  }
+
+  Future<void> renameCategory(int id, String oldName, String newName) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.update(
+        'product_categories',
+        {
+          'name': newName.trim(),
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      await txn.update(
+        'products',
+        {'category': newName.trim()},
+        where: 'category = ?',
+        whereArgs: [oldName],
+      );
+    });
+  }
+
+  Future<void> deleteCategory(int id, String name) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('product_categories', where: 'id = ?', whereArgs: [id]);
+      await txn.update(
+        'products',
+        {'category': null},
+        where: 'category = ?',
+        whereArgs: [name],
+      );
+    });
+  }
+
+  Future<int> countProductsInCategory(String name) async {
+    final db = await database;
+    final r = await db.rawQuery(
+      'SELECT COUNT(*) AS c FROM products WHERE category = ?',
+      [name],
+    );
+    return Sqflite.firstIntValue(r) ?? 0;
+  }
+
+  Future<void> replaceCategoriesFromCloud(List<ProductCategory> cloud) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('product_categories');
+      var order = 0;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final c in cloud) {
+        await txn.insert('product_categories', {
+          'name': c.name,
+          'sort_order': c.sortOrder != 0 ? c.sortOrder : order,
+          'server_id': c.serverId,
+          'updated_at': now,
+        });
+        order++;
+      }
+    });
   }
 
   Future<int> deleteAllProducts() async {

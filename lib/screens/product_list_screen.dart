@@ -5,6 +5,7 @@ import '../services/database_service.dart';
 import '../services/product_password_service.dart';
 import '../services/permission_service.dart';
 import '../utils/formatters.dart';
+import 'category_manage_screen.dart';
 import 'product_edit_screen.dart';
 
 class ProductListScreen extends StatefulWidget {
@@ -292,12 +293,25 @@ class _ProductListScreenState extends State<ProductListScreen> {
       appBar: AppBar(
         title: Text(isPicking ? '选择商品' : '商品库'),
         actions: [
-          if (!isPicking && PermissionService.canManageProducts)
+          if (!isPicking && PermissionService.canManageProducts) ...[
+            IconButton(
+              icon: const Icon(Icons.category_outlined),
+              tooltip: '分类管理',
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const CategoryManageScreen(),
+                  ),
+                );
+              },
+            ),
             IconButton(
               icon: const Icon(Icons.add),
               tooltip: '添加商品',
               onPressed: _openAdd,
             ),
+          ],
         ],
       ),
       body: list,

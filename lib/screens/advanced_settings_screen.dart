@@ -24,10 +24,12 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
 
   Future<void> _load() async {
     final s = await AdvancedSettingsService.instance.load();
-    if (mounted) setState(() {
-      _s = s;
-      _loading = false;
-    });
+    if (mounted) {
+      setState(() {
+        _s = s;
+        _loading = false;
+      });
+    }
   }
 
   Future<void> _update(AdvancedSettings next) async {

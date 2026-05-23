@@ -290,6 +290,68 @@ def register_team_routes(app, ok, fail):
             for r in rows
         ])
 
+    @app.route('/api/v1/team/categories/upload', methods=['POST'])
+    @_require_client_user
+    def team_categories_upload(user, ctx, client_id):
+        err = _owner_only(ctx, fail)
+        if err:
+            return err
+        body = request.get_json(force=True, silent=True) or {}
+        items = body.get('categories') or body.get('list') or []
+        if not isinstance(items, list):
+            return fail('需要 categories 数组')
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    'DELETE FROM team_product_categories WHERE owner_user_id=%s',
+                    (user['id'],),
+                )
+                count = 0
+                for i, it in enumerate(items):
+                    if not isinstance(it, dict):
+                        continue
+                    name = (it.get('name') or '').strip()
+                    if not name:
+                        continue
+                    sort_order = int(it.get('sortOrder') or it.get('sort_order') or i)
+                    cur.execute(
+                        '''INSERT INTO team_product_categories
+                           (owner_user_id, name, sort_order)
+                           VALUES (%s,%s,%s)''',
+                        (user['id'], name, sort_order),
+                    )
+                    count += 1
+        finally:
+            conn.close()
+        return ok({'count': count}, f'已上传 {count} 个分类')
+
+    @app.route('/api/v1/team/categories')
+    @_require_client_user
+    def team_categories_pull(user, ctx, client_id):
+        owner_id = ctx['ownerUserId']
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    '''SELECT id, name, sort_order
+                       FROM team_product_categories
+                       WHERE owner_user_id=%s
+                       ORDER BY sort_order, name''',
+                    (owner_id,),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return ok([
+            {
+                'id': r['id'],
+                'name': r['name'],
+                'sortOrder': r.get('sort_order') or 0,
+            }
+            for r in rows
+        ])
+
     @app.route('/api/v1/team/shop/upload', methods=['POST'])
     @_require_client_user
     def team_shop_upload(user, ctx, client_id):

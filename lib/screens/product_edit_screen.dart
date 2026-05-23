@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/product.dart';
+import '../services/category_service.dart';
 import '../services/database_service.dart';
 import '../services/product_password_service.dart';
+import 'category_manage_screen.dart';
 
 /// 添加 / 编辑商品（参考价格信息表单）
 class ProductEditScreen extends StatefulWidget {
@@ -67,7 +69,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   }
 
   Future<void> _loadCategories() async {
-    final list = await DatabaseService.instance.distinctCategories();
+    await CategoryService.instance.ensureImportedFromProducts();
+    final list = await CategoryService.instance.listNames();
     if (!mounted) return;
     setState(() => _categories = list);
   }
@@ -305,7 +308,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
           ),
           Expanded(
             child: DropdownButtonFormField<String>(
-              value: _category != null && _categories.contains(_category)
+              key: ValueKey(_category),
+              initialValue: _category != null && _categories.contains(_category)
                   ? _category
                   : null,
               decoration: const InputDecoration(
@@ -321,23 +325,52 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                   value: '__custom__',
                   child: Text('自定义分类…'),
                 ),
+                const DropdownMenuItem(
+                  value: '__manage__',
+                  child: Text('管理分类…'),
+                ),
               ],
               onChanged: (v) async {
                 if (v == '__custom__') {
                   final custom = await _promptCustomCategory();
                   if (custom != null && custom.isNotEmpty) {
-                    setState(() {
-                      _category = custom;
-                      if (!_categories.contains(custom)) {
-                        _categories = [..._categories, custom]..sort();
-                      }
-                    });
+                    final r = await CategoryService.instance.add(custom);
+                    if (!mounted) return;
+                    if (!r.ok) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(r.error ?? '添加失败')),
+                      );
+                      return;
+                    }
+                    await _loadCategories();
+                    if (mounted) setState(() => _category = custom);
                   }
+                } else if (v == '__manage__') {
+                  await Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const CategoryManageScreen(),
+                    ),
+                  );
+                  await _loadCategories();
                 } else {
                   setState(() => _category = v);
                 }
               },
             ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.tune),
+            tooltip: '管理分类',
+            onPressed: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const CategoryManageScreen(),
+                ),
+              );
+              await _loadCategories();
+            },
           ),
         ],
       ),
@@ -346,7 +379,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
 
   Future<String?> _promptCustomCategory() async {
     final ctrl = TextEditingController();
-    return showDialog<String>(
+    final result = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('自定义分类'),
@@ -364,6 +397,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
         ],
       ),
     );
+    ctrl.dispose();
+    return result;
   }
 
   Widget _field({

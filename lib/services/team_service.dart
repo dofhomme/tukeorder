@@ -6,6 +6,7 @@ import '../models/product.dart';
 import '../models/team_profile.dart';
 import 'auth_service.dart';
 import 'client_id_service.dart';
+import 'category_service.dart';
 import 'database_service.dart';
 import 'permission_service.dart';
 import 'platform_api.dart';
@@ -303,10 +304,12 @@ class TeamService {
     }
   }
 
-  /// 成员登录后：拉取老板商品 + 店铺设置
+  /// 成员登录后：拉取老板商品 + 分类 + 店铺设置
   Future<({bool ok, String? error})> syncFromBoss() async {
     final cat = await pullCatalogToLocal();
     if (!cat.ok) return (ok: false, error: cat.error);
+    // 分类同步失败不阻断商品同步（兼容未迁移 team_product_categories 的服务器）
+    await CategoryService.instance.pullFromCloud();
     final shop = await pullShopToLocal();
     if (!shop.ok) return (ok: false, error: shop.error);
     return (ok: true, error: null);

@@ -62,3 +62,14 @@ CREATE TABLE IF NOT EXISTS team_orders (
   CONSTRAINT fk_team_ord_owner FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT fk_team_ord_creator FOREIGN KEY (creator_user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB COMMENT='团队订单（终端上传）';
+
+CREATE TABLE IF NOT EXISTS team_product_categories (
+  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  owner_user_id BIGINT UNSIGNED NOT NULL,
+  name          VARCHAR(64)  NOT NULL,
+  sort_order    INT          NOT NULL DEFAULT 0,
+  updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_owner_cat (owner_user_id, name),
+  KEY idx_owner (owner_user_id),
+  CONSTRAINT fk_team_cat_owner FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB COMMENT='商品分类（老板维护，成员同步）';
