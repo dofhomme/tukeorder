@@ -14,7 +14,11 @@ class PrintTemplateService {
   static const _kHeader = 'print.header';
   static const _kEnlargeHeader = 'print.enlarge_header';
   static const _kFooter = 'print.footer';
-  static const _kShowQr = 'print.show_qr';
+  static const _kPrintPaymentQr = 'print.payment_qr';
+  static const _kWechatQr = 'print.wechat_qr';
+  static const _kAlipayQr = 'print.alipay_qr';
+  /// 兼容旧版
+  static const _kShowQrLegacy = 'print.show_qr';
 
   Future<PrintTemplateSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -28,7 +32,11 @@ class PrintTemplateService {
       headerTitle: prefs.getString(_kHeader) ?? shop.name,
       enlargeHeaderFont: prefs.getBool(_kEnlargeHeader) ?? false,
       footerText: prefs.getString(_kFooter) ?? shop.footer,
-      showQrPlaceholder: prefs.getBool(_kShowQr) ?? true,
+      printPaymentQr: prefs.getBool(_kPrintPaymentQr) ??
+          prefs.getBool(_kShowQrLegacy) ??
+          true,
+      wechatQrPath: prefs.getString(_kWechatQr),
+      alipayQrPath: prefs.getString(_kAlipayQr),
     );
   }
 
@@ -43,7 +51,17 @@ class PrintTemplateService {
     await prefs.setString(_kHeader, s.headerTitle);
     await prefs.setBool(_kEnlargeHeader, s.enlargeHeaderFont);
     await prefs.setString(_kFooter, s.footerText);
-    await prefs.setBool(_kShowQr, s.showQrPlaceholder);
+    await prefs.setBool(_kPrintPaymentQr, s.printPaymentQr);
+    if (s.wechatQrPath == null || s.wechatQrPath!.isEmpty) {
+      await prefs.remove(_kWechatQr);
+    } else {
+      await prefs.setString(_kWechatQr, s.wechatQrPath!);
+    }
+    if (s.alipayQrPath == null || s.alipayQrPath!.isEmpty) {
+      await prefs.remove(_kAlipayQr);
+    } else {
+      await prefs.setString(_kAlipayQr, s.alipayQrPath!);
+    }
   }
 
   Future<void> resetTimeToNow() async {

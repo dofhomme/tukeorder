@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import 'logo_preview_stub.dart'
+    if (dart.library.io) 'logo_preview_io.dart' as img_preview;
 import '../models/order.dart';
 import '../models/order_item.dart';
 import '../models/print_template_settings.dart';
@@ -122,6 +124,7 @@ class ReceiptTemplatePreview extends StatelessWidget {
             style: const TextStyle(fontSize: 11),
           ),
         ],
+        ..._paymentQrSection(),
       ],
     );
   }
@@ -168,19 +171,58 @@ class ReceiptTemplatePreview extends StatelessWidget {
             style: const TextStyle(fontSize: 11),
           ),
         ],
-        if (settings.showQrPlaceholder) ...[
-          const SizedBox(height: 10),
-          Center(
-            child: Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey.shade400),
-              ),
-              child: Icon(Icons.qr_code_2, color: Colors.grey.shade500, size: 40),
+        ..._paymentQrSection(),
+      ],
+    );
+  }
+
+  List<Widget> _paymentQrSection() {
+    if (!settings.printPaymentQr) return const [];
+    final items = <Widget>[];
+    if (settings.hasWechatQr) {
+      items.add(_qrPreview('微信', settings.wechatQrPath!));
+    }
+    if (settings.hasAlipayQr) {
+      items.add(_qrPreview('支付宝', settings.alipayQrPath!));
+    }
+    if (items.isEmpty) {
+      return [
+        const SizedBox(height: 10),
+        Center(
+          child: Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.grey.shade400),
             ),
+            child: Icon(Icons.qr_code_2, color: Colors.grey.shade500, size: 40),
           ),
-        ],
+        ),
+      ];
+    }
+    return [
+      const SizedBox(height: 10),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: items
+            .expand((w) => [w, const SizedBox(width: 12)])
+            .toList()
+          ..removeLast(),
+      ),
+    ];
+  }
+
+  Widget _qrPreview(String label, String path) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 10, color: Color(0xFF666666))),
+        const SizedBox(height: 4),
+        SizedBox(
+          width: 64,
+          height: 64,
+          child: img_preview.buildLogoPreview(path),
+        ),
       ],
     );
   }

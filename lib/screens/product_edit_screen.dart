@@ -72,10 +72,15 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   }
 
   Future<void> _loadCategories() async {
-    await CategoryService.instance.ensureImportedFromProducts();
-    final list = await CategoryService.instance.listNames();
-    if (!mounted) return;
-    setState(() => _categories = list);
+    try {
+      await CategoryService.instance.ensureImportedFromProducts();
+      final list = await CategoryService.instance.listNames();
+      if (!mounted) return;
+      setState(() => _categories = list);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _categories = []);
+    }
   }
 
   @override
@@ -94,64 +99,79 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
 
-    final name = _nameCtrl.text.trim();
-    final price = double.parse(_priceCtrl.text.trim());
-    final unit = _unitCtrl.text.trim();
-    final cost = _costCtrl.text.trim().isEmpty
-        ? null
-        : double.tryParse(_costCtrl.text.trim());
-    final stock = _stockCtrl.text.trim().isEmpty
-        ? null
-        : int.tryParse(_stockCtrl.text.trim());
-    final barcode = _barcodeCtrl.text.trim();
-    final category = _category?.trim();
+    try {
+      final name = _nameCtrl.text.trim();
+      final price = double.parse(_priceCtrl.text.trim());
+      final unit = _unitCtrl.text.trim();
+      final cost = _costCtrl.text.trim().isEmpty
+          ? null
+          : double.tryParse(_costCtrl.text.trim());
+      final stock = _stockCtrl.text.trim().isEmpty
+          ? null
+          : int.tryParse(_stockCtrl.text.trim());
+      final barcode = _barcodeCtrl.text.trim();
+      final category = _category?.trim();
 
-    // 货号即用户输入，不自动生成 Pdxxxx
-    final code = name;
-    if (code.isEmpty) {
-      setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请输入货号/品名')),
-      );
-      return;
-    }
-
-    final product = Product(
-      id: widget.product?.id,
-      code: code,
-      name: name,
-      unit: unit.isEmpty ? null : unit,
-      price: price,
-      cost: cost,
-      category: category?.isEmpty == true ? null : category,
-      stock: stock,
-      barcode: barcode.isEmpty ? null : barcode,
-      updatedAt: DateTime.now(),
-    );
-
-    if (widget.isEdit) {
-      await DatabaseService.instance.updateProduct(product);
-    } else {
-      await DatabaseService.instance.insertProduct(product);
-    }
-
-    String? cloudHint;
-    if (PermissionService.profile.isOwner &&
-        await AuthService.instance.isLoggedIn) {
-      final cloud = await TeamService.instance.uploadCatalogFromLocal();
-      if (!cloud.ok) {
-        cloudHint = cloud.error ?? '上传失败';
+      final code = name;
+      if (code.isEmpty) {
+        _showSnack('请输入货号/品名');
+        return;
       }
-    }
 
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (cloudHint != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已保存到本机；云端：$cloudHint')),
+      final product = Product(
+        id: widget.product?.id,
+        code: code,
+        name: name,
+        unit: unit.isEmpty ? null : unit,
+        price: price,
+        cost: cost,
+        category: category?.isEmpty == true ? null : category,
+        stock: stock,
+        barcode: barcode.isEmpty ? null : barcode,
+        updatedAt: DateTime.now(),
       );
+
+      if (widget.isEdit) {
+        await DatabaseService.instance.updateProduct(product);
+      } else {
+        await DatabaseService.instance.insertProduct(product);
+      }
+
+      String? cloudHint;
+      if (PermissionService.profile.isOwner &&
+          await AuthService.instance.isLoggedIn) {
+        final cloud = await TeamService.instance.uploadCatalogFromLocal();
+        if (!cloud.ok) {
+          cloudHint = cloud.error ?? '上传失败';
+        }
+      }
+
+      if (!mounted) return;
+      if (cloudHint != null) {
+        _showSnack('已保存到本机；云端：$cloudHint');
+      } else {
+        _showSnack(widget.isEdit ? '已保存' : '已添加商品');
+      }
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e.toString();
+      if (msg.contains('databaseFactory not initialized')) {
+        _showSnack('本地数据库未就绪，请重启预览或使用手机 APK');
+      } else if (msg.contains('UNIQUE') || msg.contains('unique')) {
+        _showSnack('该货号/品名已存在，请修改后保存');
+      } else {
+        _showSnack('保存失败：$msg');
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-    Navigator.pop(context, true);
+  }
+
+  void _showSnack(String msg) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<void> _savePassword() async {

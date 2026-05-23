@@ -26,7 +26,9 @@ class PrintTemplateSettings {
     this.headerTitle = '',
     this.enlargeHeaderFont = false,
     this.footerText = '',
-    this.showQrPlaceholder = true,
+    this.printPaymentQr = true,
+    this.wechatQrPath,
+    this.alipayQrPath,
   });
 
   final PrintTemplateType template;
@@ -34,7 +36,17 @@ class PrintTemplateSettings {
   final String headerTitle;
   final bool enlargeHeaderFont;
   final String footerText;
-  final bool showQrPlaceholder;
+  /// 是否在小票上打印收款二维码
+  final bool printPaymentQr;
+  /// 微信收款码图片本地路径
+  final String? wechatQrPath;
+  /// 支付宝收款码图片本地路径
+  final String? alipayQrPath;
+
+  bool get hasWechatQr =>
+      wechatQrPath != null && wechatQrPath!.trim().isNotEmpty;
+  bool get hasAlipayQr =>
+      alipayQrPath != null && alipayQrPath!.trim().isNotEmpty;
 
   DateTime get effectiveTime => printTime ?? DateTime.now();
 
@@ -45,7 +57,11 @@ class PrintTemplateSettings {
     String? headerTitle,
     bool? enlargeHeaderFont,
     String? footerText,
-    bool? showQrPlaceholder,
+    bool? printPaymentQr,
+    String? wechatQrPath,
+    String? alipayQrPath,
+    bool clearWechatQr = false,
+    bool clearAlipayQr = false,
   }) =>
       PrintTemplateSettings(
         template: template ?? this.template,
@@ -53,6 +69,10 @@ class PrintTemplateSettings {
         headerTitle: headerTitle ?? this.headerTitle,
         enlargeHeaderFont: enlargeHeaderFont ?? this.enlargeHeaderFont,
         footerText: footerText ?? this.footerText,
-        showQrPlaceholder: showQrPlaceholder ?? this.showQrPlaceholder,
+        printPaymentQr: printPaymentQr ?? this.printPaymentQr,
+        wechatQrPath:
+            clearWechatQr ? null : (wechatQrPath ?? this.wechatQrPath),
+        alipayQrPath:
+            clearAlipayQr ? null : (alipayQrPath ?? this.alipayQrPath),
       );
 }

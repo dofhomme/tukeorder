@@ -6,6 +6,7 @@ import '../services/permission_service.dart';
 import '../services/auth_service.dart';
 import '../services/printer/printer.dart';
 import '../services/shop_settings_service.dart';
+import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
 
 class OrderHistoryScreen extends StatefulWidget {
@@ -18,6 +19,7 @@ class OrderHistoryScreen extends StatefulWidget {
 class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
   List<Order> _orders = [];
   bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -26,17 +28,25 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
     final userId = PermissionService.isTeamMember
         ? await AuthService.instance.userId
         : null;
-    final list = await DatabaseService.instance.recentOrders(
-      limit: 200,
-      creatorUserId: userId,
+    final result = await runDbLoad(
+      () => DatabaseService.instance.recentOrders(
+        limit: 200,
+        creatorUserId: userId,
+      ),
+      fallback: <Order>[],
     );
     if (!mounted) return;
     setState(() {
-      _orders = list;
+      _orders = result.data;
+      _loadError = result.error;
       _loading = false;
     });
   }
@@ -47,11 +57,14 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
       appBar: AppBar(title: Text(PermissionService.orderListTitle)),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _orders.isEmpty
-              ? const Center(
-                  child: Text('暂无订单', style: TextStyle(color: Colors.grey)),
+          : _loadError != null
+              ? _messagePane(
+                  _loadError!,
+                  onRetry: _load,
                 )
-              : RefreshIndicator(
+              : _orders.isEmpty
+                  ? _messagePane('暂无订单')
+                  : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView.separated(
                     itemCount: _orders.length,
@@ -198,6 +211,28 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                 ),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _messagePane(String text, {VoidCallback? onRetry}) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.grey, height: 1.4),
+            ),
+            if (onRetry != null) ...[
+              const SizedBox(height: 16),
+              FilledButton(onPressed: onRetry, child: const Text('重试')),
+            ],
           ],
         ),
       ),

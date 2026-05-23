@@ -16,6 +16,9 @@ class ReceiptTextRenderer {
     int paperWidth = 58,
     DateTime? printTime,
     bool enlargeHeader = false,
+    bool printPaymentQr = false,
+    bool hasWechatQr = false,
+    bool hasAlipayQr = false,
   }) {
     final lineWidth = paperWidth == 80 ? 48 : 32;
     final sb = StringBuffer();
@@ -87,6 +90,11 @@ class ReceiptTextRenderer {
     sb.writeln('');
     if (footer != null && footer.isNotEmpty) {
       sb.writeln(center(footer));
+    }
+    if (printPaymentQr) {
+      sb.writeln('');
+      if (hasWechatQr) sb.writeln(center('[ 微信收款码 ]'));
+      if (hasAlipayQr) sb.writeln(center('[ 支付宝收款码 ]'));
     }
     return sb.toString();
   }

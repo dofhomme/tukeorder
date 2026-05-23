@@ -7,6 +7,7 @@ import 'package:bluetooth_print_v2/bluetooth_print_model.dart' as bp;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/order.dart';
+import '../../models/print_template_settings.dart';
 import '../../utils/formatters.dart';
 import '../../utils/permission_helper.dart';
 import '../advanced_settings_service.dart';
@@ -509,6 +510,9 @@ class BluetoothPrinterService implements PrinterService {
         linefeed: 1,
       ));
     }
+    if (template.printPaymentQr) {
+      _appendPaymentQrImages(list, template);
+    }
     list.add(bp.LineText(linefeed: 1));
     list.add(bp.LineText(linefeed: 1));
     list.add(bp.LineText(linefeed: 1));
@@ -526,6 +530,9 @@ class BluetoothPrinterService implements PrinterService {
         paperWidth: mm,
         printTime: printTime,
         enlargeHeader: template.enlargeHeaderFont,
+        printPaymentQr: template.printPaymentQr,
+        hasWechatQr: template.hasWechatQr,
+        hasAlipayQr: template.hasAlipayQr,
       );
       _lastPreview = PrintPreview(
         order: order,
@@ -540,6 +547,39 @@ class BluetoothPrinterService implements PrinterService {
       print('[Printer] print error: $e');
       return false;
     }
+  }
+
+  void _appendPaymentQrImages(
+    List<bp.LineText> list,
+    PrintTemplateSettings template,
+  ) {
+    void addOne(String? path, String label) {
+      if (path == null || path.isEmpty) return;
+      try {
+        final file = File(path);
+        if (!file.existsSync()) return;
+        final bytes = file.readAsBytesSync();
+        final base64Image = base64Encode(bytes);
+        list.add(bp.LineText(linefeed: 1));
+        list.add(bp.LineText(
+          type: bp.LineText.TYPE_TEXT,
+          content: label,
+          align: bp.LineText.ALIGN_CENTER,
+          linefeed: 1,
+        ));
+        list.add(bp.LineText(
+          type: bp.LineText.TYPE_IMAGE,
+          content: base64Image,
+          align: bp.LineText.ALIGN_CENTER,
+          linefeed: 1,
+        ));
+      } catch (e) {
+        print('[Printer] payment qr error ($label): $e');
+      }
+    }
+
+    addOne(template.wechatQrPath, '微信收款');
+    addOne(template.alipayQrPath, '支付宝收款');
   }
 
   List<bp.LineText> _row(List<int> cols, List<String> values) {

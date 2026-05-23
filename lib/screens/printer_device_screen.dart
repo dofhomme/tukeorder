@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import '../models/print_template_settings.dart';
+import '../widgets/logo_preview_stub.dart'
+    if (dart.library.io) '../widgets/logo_preview_io.dart' as img_preview;
 import '../providers/printer_provider.dart';
 import '../services/print_template_service.dart';
 import '../services/printer/printer.dart';
@@ -409,6 +412,29 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
     });
   }
 
+  Future<void> _pickPaymentQr({required bool wechat}) async {
+    if (_template == null) return;
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 512,
+        maxHeight: 512,
+        imageQuality: 92,
+      );
+      if (picked == null) return;
+      setState(() {
+        _template = wechat
+            ? _template!.copyWith(wechatQrPath: picked.path)
+            : _template!.copyWith(alipayQrPath: picked.path);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('选图失败: $e')),
+      );
+    }
+  }
+
   Future<void> _save() async {
     if (_template == null) return;
     final next = _template!.copyWith(
@@ -543,9 +569,121 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
+                const SizedBox(height: 20),
+                const Text(
+                  '收款二维码',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '上传微信、支付宝收款码图片，保存后打印小票时会印在底部',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('小票上打印收款码'),
+                  value: t.printPaymentQr,
+                  onChanged: (v) =>
+                      setState(() => _template = t.copyWith(printPaymentQr: v)),
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _paymentQrCard(
+                        title: '微信',
+                        accent: const Color(0xFF07C160),
+                        path: t.wechatQrPath,
+                        onPick: () => _pickPaymentQr(wechat: true),
+                        onClear: () => setState(
+                          () => _template = t.copyWith(clearWechatQr: true),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _paymentQrCard(
+                        title: '支付宝',
+                        accent: const Color(0xFF1677FF),
+                        path: t.alipayQrPath,
+                        onPick: () => _pickPaymentQr(wechat: false),
+                        onClear: () => setState(
+                          () => _template = t.copyWith(clearAlipayQr: true),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _paymentQrCard({
+    required String title,
+    required Color accent,
+    required String? path,
+    required VoidCallback onPick,
+    required VoidCallback onClear,
+  }) {
+    final hasImage = path != null && path.isNotEmpty;
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Column(
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontWeight: FontWeight.w600,
+              color: accent,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: 88,
+            height: 88,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: Colors.grey.shade300),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: hasImage
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: img_preview.buildLogoPreview(path),
+                  )
+                : Icon(Icons.qr_code_2, size: 48, color: Colors.grey.shade400),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              onPressed: onPick,
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                visualDensity: VisualDensity.compact,
+              ),
+              child: Text(hasImage ? '更换' : '选择图片'),
+            ),
+          ),
+          if (hasImage)
+            TextButton(
+              onPressed: onClear,
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 28),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: const Text('清除', style: TextStyle(fontSize: 12)),
+            ),
         ],
       ),
     );

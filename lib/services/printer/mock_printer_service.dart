@@ -184,6 +184,9 @@ class MockPrinterService implements PrinterService {
       paperWidth: mm,
       printTime: printTime,
       enlargeHeader: template.enlargeHeaderFont,
+      printPaymentQr: template.printPaymentQr,
+      hasWechatQr: template.hasWechatQr,
+      hasAlipayQr: template.hasAlipayQr,
     );
     _lastPreview = PrintPreview(
       order: order,

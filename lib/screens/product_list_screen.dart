@@ -4,6 +4,7 @@ import '../models/product.dart';
 import '../services/database_service.dart';
 import '../services/product_password_service.dart';
 import '../services/permission_service.dart';
+import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
 import 'category_manage_screen.dart';
 import 'product_edit_screen.dart';
@@ -25,6 +26,7 @@ class _ProductListScreenState extends State<ProductListScreen> {
   final _searchCtrl = TextEditingController();
   List<Product> _products = [];
   bool _loading = false;
+  String? _loadError;
   bool _checkingPassword = true;
   bool _unlocked = false;
 
@@ -103,12 +105,22 @@ class _ProductListScreenState extends State<ProductListScreen> {
 
   Future<void> _search() async {
     if (!_unlocked && widget.onPick == null) return;
-    setState(() => _loading = true);
-    final list = await DatabaseService.instance
-        .searchProducts(_searchCtrl.text, limit: 200);
     if (!mounted) return;
     setState(() {
-      _products = list;
+      _loading = true;
+      _loadError = null;
+    });
+    final result = await runDbLoad(
+      () => DatabaseService.instance.searchProducts(
+        _searchCtrl.text,
+        limit: 200,
+      ),
+      fallback: <Product>[],
+    );
+    if (!mounted) return;
+    setState(() {
+      _products = result.data;
+      _loadError = result.error;
       _loading = false;
     });
   }
@@ -205,35 +217,23 @@ class _ProductListScreenState extends State<ProductListScreen> {
             onSubmitted: (_) => _search(),
           ),
         ),
-        if (_loading) const LinearProgressIndicator(minHeight: 2),
         Expanded(
-          child: _products.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _loadError != null
+                  ? _emptyPane(
+                      _loadError!,
+                      onRetry: _search,
+                    )
+                  : _products.isEmpty
+                      ? _emptyPane(
                           isPicking
                               ? '没有匹配的商品'
-                              : '没有商品数据\n可点右下角添加，或到「获取数据」下载',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.grey),
-                        ),
-                        if (!isPicking && PermissionService.canManageProducts) ...[
-                          const SizedBox(height: 16),
-                          FilledButton.icon(
-                            onPressed: _openAdd,
-                            icon: const Icon(Icons.add),
-                            label: const Text('添加商品'),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                )
-              : ListView.separated(
+                              : '暂无商品\n可点右下角添加，或到「获取数据」同步',
+                          showAdd: !isPicking &&
+                              PermissionService.canManageProducts,
+                        )
+                      : ListView.separated(
                   itemCount: _products.length,
                   separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (_, i) {
@@ -315,6 +315,40 @@ class _ProductListScreenState extends State<ProductListScreen> {
         ],
       ),
       body: list,
+    );
+  }
+
+  Widget _emptyPane(
+    String text, {
+    bool showAdd = false,
+    VoidCallback? onRetry,
+  }) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.grey, height: 1.4),
+            ),
+            if (onRetry != null) ...[
+              const SizedBox(height: 16),
+              FilledButton(onPressed: onRetry, child: const Text('重试')),
+            ],
+            if (showAdd) ...[
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: _openAdd,
+                icon: const Icon(Icons.add),
+                label: const Text('添加商品'),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

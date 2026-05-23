@@ -26,14 +26,10 @@ class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   Future<void> _pickCustomer(BuildContext context, SalesSheetProvider sheet) async {
-    if (!PermissionService.canManageCustomers) {
-      _toast(context, '团队成员不能添加或修改客户');
-      return;
-    }
     final c = await CustomerPickerDialog.show(
       context,
       selected: sheet.selectedCustomer,
-      allowAdd: PermissionService.canManageCustomers,
+      allowManage: PermissionService.profile.isOwner,
     );
     if (context.mounted) sheet.selectCustomer(c);
   }

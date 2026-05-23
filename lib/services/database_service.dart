@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -34,6 +36,8 @@ class DatabaseService {
     _ffiInited = true;
   }
 
+  static const _openTimeout = Duration(seconds: 12);
+
   Future<Database> get database async {
     if (_db != null) return _db!;
     await ensureInitialized();
@@ -43,6 +47,9 @@ class DatabaseService {
       version: _dbVersion,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
+    ).timeout(
+      _openTimeout,
+      onTimeout: () => throw TimeoutException('打开本地数据库超时'),
     );
     return _db!;
   }

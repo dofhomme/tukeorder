@@ -4,6 +4,7 @@ import '../models/product_category.dart';
 import '../services/category_service.dart';
 import '../services/database_service.dart';
 import '../services/permission_service.dart';
+import '../utils/db_load_helper.dart';
 
 /// 管理商品分类：增删改，自动同步云端（老板）
 class CategoryManageScreen extends StatefulWidget {
@@ -16,6 +17,7 @@ class CategoryManageScreen extends StatefulWidget {
 class _CategoryManageScreenState extends State<CategoryManageScreen> {
   bool _loading = true;
   bool _busy = false;
+  String? _loadError;
   List<ProductCategory> _list = [];
 
   @override
@@ -25,15 +27,24 @@ class _CategoryManageScreenState extends State<CategoryManageScreen> {
   }
 
   Future<void> _reload() async {
-    setState(() => _loading = true);
-    await CategoryService.instance.ensureImportedFromProducts();
-    final list = await CategoryService.instance.listLocal();
-    if (mounted) {
-      setState(() {
-        _list = list;
-        _loading = false;
-      });
-    }
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    final result = await runDbLoad(
+      () async {
+        await CategoryService.instance.ensureImportedFromProducts();
+        return CategoryService.instance.listLocal();
+      },
+      fallback: <ProductCategory>[],
+    );
+    if (!mounted) return;
+    setState(() {
+      _list = result.data;
+      _loadError = result.error;
+      _loading = false;
+    });
   }
 
   void _toast(String msg) {
@@ -170,15 +181,33 @@ class _CategoryManageScreenState extends State<CategoryManageScreen> {
           ? const Center(child: CircularProgressIndicator())
           : Stack(
               children: [
-                _list.isEmpty
+                _loadError != null
                     ? Center(
-                        child: Text(
-                          '暂无分类\n点击右下角添加',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.grey.shade600),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _loadError!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.grey.shade600),
+                            ),
+                            const SizedBox(height: 16),
+                            FilledButton(
+                              onPressed: _reload,
+                              child: const Text('重试'),
+                            ),
+                          ],
                         ),
                       )
-                    : ListView.separated(
+                    : _list.isEmpty
+                        ? Center(
+                            child: Text(
+                              '暂无分类\n点击右下角添加',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.grey.shade600),
+                            ),
+                          )
+                        : ListView.separated(
                         padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
                         itemCount: _list.length,
                         separatorBuilder: (_, __) => const Divider(height: 1),

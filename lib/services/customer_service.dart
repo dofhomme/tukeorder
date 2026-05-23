@@ -46,4 +46,35 @@ class CustomerService {
     list.removeWhere((c) => c.id == id);
     await saveAll(list);
   }
+
+  Future<Customer?> update({
+    required String id,
+    required String name,
+    String? phone,
+  }) async {
+    final n = name.trim();
+    if (n.isEmpty) return null;
+    final list = await loadAll();
+    final i = list.indexWhere((c) => c.id == id);
+    if (i < 0) return null;
+    final updated = Customer(
+      id: id,
+      name: n,
+      phone: phone?.trim().isEmpty == true ? null : phone?.trim(),
+    );
+    list[i] = updated;
+    await saveAll(list);
+    return updated;
+  }
+
+  /// 按名称、电话模糊搜索（不区分大小写）
+  List<Customer> filter(List<Customer> source, String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return source;
+    return source.where((c) {
+      if (c.name.toLowerCase().contains(q)) return true;
+      final p = c.phone;
+      return p != null && p.toLowerCase().contains(q);
+    }).toList();
+  }
 }
