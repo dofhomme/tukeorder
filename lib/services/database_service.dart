@@ -42,7 +42,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const _dbVersion = 9;
+  static const _dbVersion = 10;
 
   static const _activeOnly = 'deleted_at IS NULL';
 
@@ -170,6 +170,8 @@ class DatabaseService {
         is_delivered INTEGER NOT NULL DEFAULT 0,
         pickup_photo_path TEXT,
         delivery_photo_path TEXT,
+        ship_mode TEXT,
+        tracking_no TEXT,
         is_return INTEGER NOT NULL DEFAULT 0,
         return_for_date INTEGER
       )
@@ -290,6 +292,10 @@ class DatabaseService {
       await db.execute(
           'ALTER TABLE orders ADD COLUMN is_return INTEGER NOT NULL DEFAULT 0');
       await db.execute('ALTER TABLE orders ADD COLUMN return_for_date INTEGER');
+    }
+    if (oldV < 10) {
+      await db.execute('ALTER TABLE orders ADD COLUMN ship_mode TEXT');
+      await db.execute('ALTER TABLE orders ADD COLUMN tracking_no TEXT');
     }
   }
 
@@ -626,6 +632,49 @@ class DatabaseService {
     });
   }
 
+  Future<int> orderCount() async {
+    final db = await database;
+    final r = await db.rawQuery(
+      'SELECT COUNT(*) AS c FROM orders WHERE $_activeOnly',
+    );
+    return Sqflite.firstIntValue(r) ?? 0;
+  }
+
+  /// 按单号合并云端订单（重装后拉取、多端同步）
+  Future<int> upsertOrderFromCloud(Order order) async {
+    final db = await database;
+    return db.transaction<int>((txn) async {
+      final existing = await txn.query(
+        'orders',
+        where: 'order_no = ? AND deleted_at IS NULL',
+        whereArgs: [order.orderNo],
+        limit: 1,
+      );
+      final map = order.toMap()..remove('id');
+      late final int orderId;
+      if (existing.isEmpty) {
+        orderId = await txn.insert('orders', map);
+      } else {
+        orderId = existing.first['id'] as int;
+        await txn.update('orders', map, where: 'id = ?', whereArgs: [orderId]);
+        await txn.delete(
+          'order_items',
+          where: 'order_id = ?',
+          whereArgs: [orderId],
+        );
+      }
+      final batch = txn.batch();
+      for (final item in order.items) {
+        batch.insert(
+          'order_items',
+          item.toMap()..['order_id'] = orderId..remove('id'),
+        );
+      }
+      await batch.commit(noResult: true);
+      return orderId;
+    });
+  }
+
   Future<List<Order>> recentOrders({int limit = 100, int? creatorUserId}) async {
     final db = await database;
     if (creatorUserId != null) {
@@ -886,22 +935,27 @@ class DatabaseService {
   Future<int> updateOrderFulfillment(
     int id, {
     bool? isPaid,
-    bool? isPickedUp,
-    bool? isDelivered,
-    String? pickupPhotoPath,
+    bool? isShipped,
+    String? shipMode,
+    String? trackingNo,
     String? deliveryPhotoPath,
-    bool clearPickupPhoto = false,
+    bool clearShipMode = false,
+    bool clearTrackingNo = false,
     bool clearDeliveryPhoto = false,
   }) async {
     final db = await database;
     final data = <String, Object?>{};
     if (isPaid != null) data['is_paid'] = isPaid ? 1 : 0;
-    if (isPickedUp != null) data['is_picked_up'] = isPickedUp ? 1 : 0;
-    if (isDelivered != null) data['is_delivered'] = isDelivered ? 1 : 0;
-    if (clearPickupPhoto) {
-      data['pickup_photo_path'] = null;
-    } else if (pickupPhotoPath != null) {
-      data['pickup_photo_path'] = pickupPhotoPath;
+    if (isShipped != null) data['is_delivered'] = isShipped ? 1 : 0;
+    if (clearShipMode) {
+      data['ship_mode'] = null;
+    } else if (shipMode != null) {
+      data['ship_mode'] = shipMode;
+    }
+    if (clearTrackingNo) {
+      data['tracking_no'] = null;
+    } else if (trackingNo != null) {
+      data['tracking_no'] = trackingNo;
     }
     if (clearDeliveryPhoto) {
       data['delivery_photo_path'] = null;

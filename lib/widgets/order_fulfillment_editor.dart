@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../models/order.dart';
+import '../models/ship_mode.dart';
 import '../services/database_service.dart';
-import '../services/order_photo_service.dart';
-import '../widgets/logo_preview_stub.dart'
-    if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
+import 'order_ship_fulfillment_fields.dart';
 
-/// 订单详情内：付款 / 拿货 / 送货 状态编辑
+/// 订单详情内：付款 / 发货 状态编辑
 class OrderFulfillmentEditor extends StatefulWidget {
   const OrderFulfillmentEditor({
     super.key,
@@ -23,9 +22,9 @@ class OrderFulfillmentEditor extends StatefulWidget {
 
 class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
   late bool _paid;
-  late bool _picked;
-  late bool _delivered;
-  String? _pickupPath;
+  late bool _shipped;
+  ShipMode? _shipMode;
+  String? _trackingNo;
   String? _deliveryPath;
   bool _saving = false;
 
@@ -33,9 +32,9 @@ class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
   void initState() {
     super.initState();
     _paid = widget.order.isPaid;
-    _picked = widget.order.isPickedUp;
-    _delivered = widget.order.isDelivered;
-    _pickupPath = widget.order.pickupPhotoPath;
+    _shipped = widget.order.isShipped;
+    _shipMode = widget.order.shipMode;
+    _trackingNo = widget.order.trackingNo;
     _deliveryPath = widget.order.deliveryPhotoPath;
   }
 
@@ -45,11 +44,12 @@ class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
     await DatabaseService.instance.updateOrderFulfillment(
       widget.order.id!,
       isPaid: _paid,
-      isPickedUp: _picked,
-      isDelivered: _delivered,
-      pickupPhotoPath: _pickupPath,
+      isShipped: _shipped,
+      shipMode: _shipMode?.dbValue,
+      trackingNo: _trackingNo,
       deliveryPhotoPath: _deliveryPath,
-      clearPickupPhoto: _pickupPath == null,
+      clearShipMode: !_shipped || _shipMode == null,
+      clearTrackingNo: _trackingNo == null,
       clearDeliveryPhoto: _deliveryPath == null,
     );
     if (mounted) {
@@ -58,16 +58,9 @@ class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
     }
   }
 
-  Future<void> _pickPhoto({required bool pickup, required bool camera}) async {
-    final path = await OrderPhotoService.instance.pickAndSave(fromCamera: camera);
-    if (path == null) return;
-    setState(() {
-      if (pickup) {
-        _pickupPath = path;
-      } else {
-        _deliveryPath = path;
-      }
-    });
+  Future<void> _patch(Future<void> Function() action) async {
+    if (_saving) return;
+    await action();
     await _save();
   }
 
@@ -80,87 +73,57 @@ class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
         children: [
           const Text('履约状态', style: TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              FilterChip(
-                label: const Text('已付款'),
-                selected: _paid,
-                onSelected: _saving
-                    ? null
-                    : (v) async {
-                        setState(() => _paid = v);
-                        await _save();
-                      },
-              ),
-              FilterChip(
-                label: const Text('已拿货'),
-                selected: _picked,
-                onSelected: _saving
-                    ? null
-                    : (v) async {
-                        setState(() => _picked = v);
-                        await _save();
-                      },
-              ),
-              FilterChip(
-                label: const Text('已送货'),
-                selected: _delivered,
-                onSelected: _saving
-                    ? null
-                    : (v) async {
-                        setState(() => _delivered = v);
-                        await _save();
-                      },
-              ),
-            ],
+          OrderShipFulfillmentFields(
+            isPaid: _paid,
+            isShipped: _shipped,
+            shipMode: _shipMode,
+            trackingNo: _trackingNo,
+            deliveryPhotoPath: _deliveryPath,
+            enabled: !_saving,
+            onPaidChanged: (v) => _patch(() async {
+              setState(() => _paid = v);
+            }),
+            onShippedChanged: (v) => _patch(() async {
+              setState(() {
+                _shipped = v;
+                if (!v) {
+                  _shipMode = null;
+                  _trackingNo = null;
+                  _deliveryPath = null;
+                } else {
+                  _shipMode ??= ShipMode.transport;
+                }
+              });
+            }),
+            onShipModeChanged: (m) => _patch(() async {
+              setState(() {
+                _shipMode = m;
+                if (m == ShipMode.transport) {
+                  _deliveryPath = null;
+                } else {
+                  _trackingNo = null;
+                }
+              });
+            }),
+            onTrackingNoChanged: (no) => _patch(() async {
+              setState(() {
+                _trackingNo = no;
+                if (no != null) {
+                  _deliveryPath = null;
+                  _shipMode ??= ShipMode.transport;
+                }
+              });
+            }),
+            onDeliveryPhotoChanged: (path) => _patch(() async {
+              setState(() {
+                _deliveryPath = path;
+                if (path != null) {
+                  _trackingNo = null;
+                  _shipMode ??= ShipMode.sent;
+                }
+              });
+            }),
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              TextButton.icon(
-                onPressed: _saving
-                    ? null
-                    : () => _pickPhoto(pickup: true, camera: true),
-                icon: const Icon(Icons.camera_alt, size: 18),
-                label: const Text('拿货照'),
-              ),
-              TextButton.icon(
-                onPressed: _saving
-                    ? null
-                    : () => _pickPhoto(pickup: false, camera: true),
-                icon: const Icon(Icons.local_shipping, size: 18),
-                label: const Text('送货照'),
-              ),
-            ],
-          ),
-          if (_pickupPath != null || _deliveryPath != null)
-            Row(
-              children: [
-                if (_pickupPath != null) _photoThumb(_pickupPath!, '拿货'),
-                if (_deliveryPath != null) _photoThumb(_deliveryPath!, '送货'),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _photoThumb(String path, String label) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 12),
-      child: Column(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: SizedBox(
-              width: 64,
-              height: 64,
-              child: logo_preview.buildLogoPreview(path),
-            ),
-          ),
-          Text(label, style: const TextStyle(fontSize: 11)),
         ],
       ),
     );
@@ -182,8 +145,7 @@ class OrderStatusChips extends StatelessWidget {
           _chip('已付', Colors.green)
         else
           _chip('未付', Colors.orange),
-        if (order.isPickedUp) _chip('已拿货', Colors.blue),
-        if (order.isDelivered) _chip('已送', Colors.teal),
+        if (order.isShipped) _chip(order.shipStatusLabel, Colors.teal),
       ],
     );
   }

@@ -11,6 +11,7 @@ import '../services/demo_data_service.dart';
 import '../services/stall_apply_service.dart';
 import '../services/sync_service.dart';
 import '../utils/formatters.dart';
+import '../widgets/cloud_sync_action.dart';
 
 /// 获取数据：用户提交档口 → 管理员采集审核 → 通过后下载
 class SyncSettingsScreen extends StatefulWidget {
@@ -208,6 +209,34 @@ class _SyncSettingsScreenState extends State<SyncSettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          Card(
+            color: Colors.indigo.shade50,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    '团队云端数据',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    '登录后同步商品、分类、店铺设置、订单到云端 MySQL，'
+                    '重装 App 后登录可恢复。',
+                    style: TextStyle(fontSize: 12, height: 1.45),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    onPressed: _busy ? null : () => runCloudSync(context),
+                    icon: const Icon(Icons.cloud_sync_outlined),
+                    label: const Text('同步云端数据'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
           const Card(
             color: Color(0xFFE8F5E9),
             child: Padding(

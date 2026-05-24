@@ -23,6 +23,7 @@ class AuthProvider extends ChangeNotifier {
   Future<void> refresh() async {
     _loggedIn = await AuthService.instance.isLoggedIn;
     if (_loggedIn) {
+      await TeamService.instance.restoreCachedProfile();
       await TeamService.instance.refreshProfile();
     } else {
       PermissionService.clear();

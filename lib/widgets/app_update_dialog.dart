@@ -8,10 +8,11 @@ import '../services/app_update_service.dart';
 class AppUpdateDialog {
   AppUpdateDialog._();
 
-  /// 自动或手动检查更新；[manual] 为 true 时始终请求云端并给出「已是最新」提示
+  /// [manual] 手动检查；[onStartup] App 冷启动自动检查
   static Future<void> showIfNeeded(
     BuildContext context, {
     bool manual = false,
+    bool onStartup = false,
   }) async {
     final service = AppUpdateService.instance;
     if (!service.isSupported) {
@@ -40,7 +41,10 @@ class AppUpdateDialog {
       );
     }
 
-    final info = await service.checkForUpdate(manual: manual);
+    final info = await service.checkForUpdate(
+      manual: manual,
+      onStartup: onStartup,
+    );
 
     if (manual && context.mounted) {
       Navigator.of(context, rootNavigator: true).pop();

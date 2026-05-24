@@ -97,7 +97,9 @@ class CategoryService {
     return (ok: true, error: null, productCount: count);
   }
 
-  Future<({bool ok, String? error, int count})> uploadToCloud() async {
+  Future<({bool ok, String? error, int count})> uploadToCloud({
+    bool pullAfterUpload = true,
+  }) async {
     if (!await AuthService.instance.isLoggedIn) {
       return (ok: false, error: '请先登录', count: 0);
     }
@@ -127,7 +129,7 @@ class CategoryService {
       final count = body?['count'] is int
           ? body!['count'] as int
           : int.tryParse('${body?['count']}') ?? categories.length;
-      if (parsed.ok) {
+      if (parsed.ok && pullAfterUpload) {
         await pullFromCloud();
       }
       return (ok: parsed.ok, error: parsed.ok ? null : parsed.message, count: count);

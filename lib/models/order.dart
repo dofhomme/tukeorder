@@ -1,4 +1,5 @@
 import 'order_item.dart';
+import 'ship_mode.dart';
 
 /// 订单（单据）
 class Order {
@@ -15,9 +16,9 @@ class Order {
   final String? createdByPhone;
   final String? createdByName;
   final bool isPaid;
-  final bool isPickedUp;
-  final bool isDelivered;
-  final String? pickupPhotoPath;
+  final bool isShipped;
+  final ShipMode? shipMode;
+  final String? trackingNo;
   final String? deliveryPhotoPath;
   final bool isReturn;
   final DateTime? returnForDate;
@@ -36,9 +37,9 @@ class Order {
     this.createdByPhone,
     this.createdByName,
     this.isPaid = false,
-    this.isPickedUp = false,
-    this.isDelivered = false,
-    this.pickupPhotoPath,
+    this.isShipped = false,
+    this.shipMode,
+    this.trackingNo,
     this.deliveryPhotoPath,
     this.isReturn = false,
     this.returnForDate,
@@ -46,6 +47,18 @@ class Order {
 
   /// 小票标题：退单 / 销售单
   String get receiptDocTitle => isReturn ? '退  单' : '销售单';
+
+  String get shipStatusLabel {
+    if (!isShipped) return '未发货';
+    final mode = shipMode?.label ?? '';
+    if (trackingNo != null && trackingNo!.isNotEmpty) {
+      return mode.isEmpty ? '已发货·单号$trackingNo' : '$mode·$trackingNo';
+    }
+    if (deliveryPhotoPath != null && deliveryPhotoPath!.isNotEmpty) {
+      return mode.isEmpty ? '已发货·有送货照' : '$mode·有送货照';
+    }
+    return mode.isEmpty ? '已发货' : '已发货·$mode';
+  }
 
   Map<String, dynamic> toMap() => {
         'id': id,
@@ -60,9 +73,11 @@ class Order {
         'created_by_phone': createdByPhone,
         'created_by_name': createdByName,
         'is_paid': isPaid ? 1 : 0,
-        'is_picked_up': isPickedUp ? 1 : 0,
-        'is_delivered': isDelivered ? 1 : 0,
-        'pickup_photo_path': pickupPhotoPath,
+        'is_picked_up': 0,
+        'is_delivered': isShipped ? 1 : 0,
+        'pickup_photo_path': null,
+        'ship_mode': shipMode?.dbValue,
+        'tracking_no': trackingNo,
         'delivery_photo_path': deliveryPhotoPath,
         'is_return': isReturn ? 1 : 0,
         'return_for_date': returnForDate?.millisecondsSinceEpoch,
@@ -84,9 +99,9 @@ class Order {
         createdByPhone: map['created_by_phone'] as String?,
         createdByName: map['created_by_name'] as String?,
         isPaid: (map['is_paid'] as int? ?? 0) == 1,
-        isPickedUp: (map['is_picked_up'] as int? ?? 0) == 1,
-        isDelivered: (map['is_delivered'] as int? ?? 0) == 1,
-        pickupPhotoPath: map['pickup_photo_path'] as String?,
+        isShipped: (map['is_delivered'] as int? ?? 0) == 1,
+        shipMode: ShipMode.fromDb(map['ship_mode'] as String?),
+        trackingNo: map['tracking_no'] as String?,
         deliveryPhotoPath: map['delivery_photo_path'] as String?,
         isReturn: (map['is_return'] as int? ?? 0) == 1,
         returnForDate: map['return_for_date'] != null
@@ -109,13 +124,14 @@ class Order {
     String? createdByPhone,
     String? createdByName,
     bool? isPaid,
-    bool? isPickedUp,
-    bool? isDelivered,
-    String? pickupPhotoPath,
+    bool? isShipped,
+    ShipMode? shipMode,
+    String? trackingNo,
     String? deliveryPhotoPath,
     bool? isReturn,
     DateTime? returnForDate,
-    bool clearPickupPhoto = false,
+    bool clearShipMode = false,
+    bool clearTrackingNo = false,
     bool clearDeliveryPhoto = false,
   }) =>
       Order(
@@ -132,10 +148,10 @@ class Order {
         createdByPhone: createdByPhone ?? this.createdByPhone,
         createdByName: createdByName ?? this.createdByName,
         isPaid: isPaid ?? this.isPaid,
-        isPickedUp: isPickedUp ?? this.isPickedUp,
-        isDelivered: isDelivered ?? this.isDelivered,
-        pickupPhotoPath:
-            clearPickupPhoto ? null : (pickupPhotoPath ?? this.pickupPhotoPath),
+        isShipped: isShipped ?? this.isShipped,
+        shipMode: clearShipMode ? null : (shipMode ?? this.shipMode),
+        trackingNo:
+            clearTrackingNo ? null : (trackingNo ?? this.trackingNo),
         deliveryPhotoPath: clearDeliveryPhoto
             ? null
             : (deliveryPhotoPath ?? this.deliveryPhotoPath),

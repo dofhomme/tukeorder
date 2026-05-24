@@ -5,7 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-/// 订单拿货/送货照片持久化
+/// 订单送货照片持久化
 class OrderPhotoService {
   OrderPhotoService._();
   static final OrderPhotoService instance = OrderPhotoService._();

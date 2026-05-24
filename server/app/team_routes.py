@@ -508,10 +508,38 @@ def register_team_routes(app, ok, fail):
             conn.close()
         return ok({'orderNo': order_no}, '订单已同步')
 
+    def _team_order_row(r, full=False):
+        payload = {
+            'id': r['id'],
+            'orderNo': r['order_no'],
+            'creatorUserId': r['creator_user_id'],
+            'creatorPhone': r.get('creator_phone'),
+            'creatorName': r.get('creator_name'),
+            'customerName': r.get('customer_name'),
+            'customerPhone': r.get('customer_phone'),
+            'remark': r.get('remark'),
+            'totalAmount': float(r['total_amount']),
+            'totalQuantity': r['total_quantity'],
+            'createdAt': r['created_at'].isoformat() if r.get('created_at') else None,
+        }
+        if full:
+            raw = r.get('items_json')
+            if isinstance(raw, str):
+                try:
+                    payload['items'] = json.loads(raw) if raw else []
+                except json.JSONDecodeError:
+                    payload['items'] = []
+            elif isinstance(raw, (list, dict)):
+                payload['items'] = raw if isinstance(raw, list) else []
+            else:
+                payload['items'] = []
+        return payload
+
     @app.route('/api/v1/team/orders')
     @_require_client_user
     def team_orders_list(user, ctx, client_id):
         owner_id = ctx['ownerUserId']
+        full = (request.args.get('full') or '').strip() in ('1', 'true', 'yes')
         conn = get_conn()
         try:
             with conn.cursor() as cur:
@@ -531,20 +559,7 @@ def register_team_routes(app, ok, fail):
                 rows = cur.fetchall()
         finally:
             conn.close()
-        return ok([
-            {
-                'id': r['id'],
-                'orderNo': r['order_no'],
-                'creatorUserId': r['creator_user_id'],
-                'creatorPhone': r.get('creator_phone'),
-                'creatorName': r.get('creator_name'),
-                'customerName': r.get('customer_name'),
-                'totalAmount': float(r['total_amount']),
-                'totalQuantity': r['total_quantity'],
-                'createdAt': r['created_at'].isoformat() if r.get('created_at') else None,
-            }
-            for r in rows
-        ])
+        return ok([_team_order_row(r, full=full) for r in rows])
 
     @app.route('/api/v1/team/orders/<int:order_id>', methods=['DELETE'])
     @_require_client_user

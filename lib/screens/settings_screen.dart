@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../config/app_config.dart';
+import '../widgets/cloud_sync_action.dart';
 import 'about_screen.dart';
 import 'advanced_settings_screen.dart';
 import 'order_history_screen.dart';
@@ -9,7 +10,7 @@ import 'product_list_screen.dart';
 import 'shop_settings_screen.dart';
 import 'sync_settings_screen.dart';
 
-/// 设置中心：资料、拉取数据、打印、订单历史等
+/// 设置中心：店铺资料、云端同步、打印、订单历史等
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -24,15 +25,32 @@ class SettingsScreen extends StatelessWidget {
             context,
             icon: Icons.store_outlined,
             title: '店铺 / 个人资料',
-            subtitle: '店名、地址、电话、Logo、小票底部文字',
+            subtitle: '店名、地址、电话、Logo、小票底部文字（保存后同步云端）',
             page: const ShopSettingsScreen(),
+          ),
+          const _SectionTitle('云端数据'),
+          ListTile(
+            leading: Icon(
+              Icons.cloud_sync_outlined,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            title: const Text(
+              '同步云端数据',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: const Text(
+              '商品、分类、店铺、订单与本地双向同步',
+              style: TextStyle(fontSize: 12),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => runCloudSync(context),
           ),
           const _SectionTitle('数据'),
           _tile(
             context,
             icon: Icons.cloud_download_outlined,
-            title: '获取数据',
-            subtitle: '提交档口，管理员审核后下载商品',
+            title: '网商园档口数据',
+            subtitle: '提交档口，管理员审核后下载商品（可选）',
             page: const SyncSettingsScreen(),
           ),
           _tile(

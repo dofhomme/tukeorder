@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/customer.dart';
 import '../models/order.dart';
 import '../models/order_item.dart';
+import '../models/ship_mode.dart';
 import '../models/product.dart';
 import '../services/database_service.dart';
 import '../services/user_price_memory_service.dart';
@@ -110,9 +111,9 @@ class SalesSheetProvider extends ChangeNotifier {
   DateTime sheetDate = DateTime.now();
 
   bool isPaid = false;
-  bool isPickedUp = false;
-  bool isDelivered = false;
-  String? pickupPhotoPath;
+  bool isShipped = false;
+  ShipMode? shipMode;
+  String? trackingNo;
   String? deliveryPhotoPath;
 
   bool isReturnMode = false;
@@ -171,23 +172,44 @@ class SalesSheetProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setIsPickedUp(bool v) {
-    isPickedUp = v;
+  void setIsShipped(bool v) {
+    isShipped = v;
+    if (!v) {
+      shipMode = null;
+      trackingNo = null;
+      deliveryPhotoPath = null;
+    } else {
+      shipMode ??= ShipMode.transport;
+    }
     notifyListeners();
   }
 
-  void setIsDelivered(bool v) {
-    isDelivered = v;
+  void setShipMode(ShipMode mode) {
+    shipMode = mode;
+    if (mode == ShipMode.transport) {
+      deliveryPhotoPath = null;
+    } else {
+      trackingNo = null;
+    }
     notifyListeners();
   }
 
-  void setPickupPhotoPath(String? path) {
-    pickupPhotoPath = path;
+  void setTrackingNo(String? no) {
+    final v = no?.trim();
+    trackingNo = (v == null || v.isEmpty) ? null : v;
+    if (trackingNo != null) {
+      deliveryPhotoPath = null;
+      shipMode ??= ShipMode.transport;
+    }
     notifyListeners();
   }
 
   void setDeliveryPhotoPath(String? path) {
     deliveryPhotoPath = path;
+    if (path != null) {
+      trackingNo = null;
+      shipMode ??= ShipMode.sent;
+    }
     notifyListeners();
   }
 
@@ -257,9 +279,9 @@ class SalesSheetProvider extends ChangeNotifier {
     selectedCustomer = null;
     remark = null;
     isPaid = false;
-    isPickedUp = false;
-    isDelivered = false;
-    pickupPhotoPath = null;
+    isShipped = false;
+    shipMode = null;
+    trackingNo = null;
     deliveryPhotoPath = null;
     isReturnMode = false;
     returnForDate = null;
@@ -325,9 +347,9 @@ class SalesSheetProvider extends ChangeNotifier {
       createdAt: Formatters.combineDateWithNow(sheetDate),
       items: items,
       isPaid: isPaid,
-      isPickedUp: isPickedUp,
-      isDelivered: isDelivered,
-      pickupPhotoPath: pickupPhotoPath,
+      isShipped: isShipped,
+      shipMode: shipMode,
+      trackingNo: trackingNo,
       deliveryPhotoPath: deliveryPhotoPath,
       isReturn: isReturnMode,
       returnForDate: isReturnMode ? returnForDate : null,

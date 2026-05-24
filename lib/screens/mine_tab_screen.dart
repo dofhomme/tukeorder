@@ -10,6 +10,7 @@ import '../providers/sales_sheet_provider.dart';
 import '../services/app_update_service.dart';
 import '../services/auth_service.dart';
 import '../widgets/app_update_dialog.dart';
+import '../widgets/cloud_sync_action.dart';
 import '../services/local_data_reset_service.dart';
 import '../services/client_id_service.dart';
 import '../services/database_service.dart';
@@ -25,6 +26,7 @@ import 'order_analytics_screen.dart';
 import 'printer_settings_screen.dart';
 import 'shop_settings_screen.dart';
 import 'recycle_bin_screen.dart';
+import 'settings_screen.dart';
 import 'stock_movement_screen.dart';
 import 'team_screen.dart';
 
@@ -235,6 +237,13 @@ class _MineTabScreenState extends State<MineTabScreen> {
               ),
               const SizedBox(height: 4),
               _MenuTile(
+                icon: Icons.cloud_sync_outlined,
+                iconBg: const Color(0xFFE8EAF6),
+                iconColor: const Color(0xFF5C6BC0),
+                title: '同步云端数据',
+                onTap: () => runCloudSync(context),
+              ),
+              _MenuTile(
                 icon: Icons.receipt_long,
                 iconBg: const Color(0xFFFFF3E0),
                 iconColor: const Color(0xFFFF9800),
@@ -275,6 +284,13 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 iconColor: const Color(0xFF03A9F4),
                 title: '回收站',
                 onTap: () => _open(const RecycleBinScreen()),
+              ),
+              _MenuTile(
+                icon: Icons.tune_outlined,
+                iconBg: const Color(0xFFEDE7F6),
+                iconColor: const Color(0xFF673AB7),
+                title: '设置中心',
+                onTap: () => _open(const SettingsScreen()),
               ),
               _MenuTile(
                 icon: Icons.settings_outlined,
@@ -413,7 +429,8 @@ class _MineTabScreenState extends State<MineTabScreen> {
           '将清除本机全部本地业务数据并恢复默认设置，包括：\n'
           '· 商品、订单、客户、出入库记录、个人价表\n'
           '· 打印模版、高级设置、店铺资料等\n\n'
-          '不会退出登录。清除后会自动从云端同步商品与店铺信息；'
+          '不会退出登录。清除后会自动从云端同步商品、店铺与订单；'
+          '也可在「店铺设置」保存后或「同步云端数据」手动同步。',
           '打印、高级等其它设置需您重新配置。\n\n'
           '此操作不可撤销，确定继续？',
         ),

@@ -17,16 +17,21 @@ class AppUpdateService {
 
   static const _kSkippedBuild = 'app_update.skipped_build';
   static const _kLastCheckMs = 'app_update.last_check_ms';
+  /// 非启动场景的自动检查间隔（「我的」手动检查不受限）
   static const _autoCheckInterval = Duration(hours: 6);
 
   final Dio _dio = PlatformApi.dio();
 
   bool get isSupported => !kIsWeb && detect.isAndroid;
 
-  Future<AppUpdateInfo?> checkForUpdate({bool manual = false}) async {
+  /// [manual] 手动检查；[onStartup] 每次冷启动检查（不受 6 小时节流）
+  Future<AppUpdateInfo?> checkForUpdate({
+    bool manual = false,
+    bool onStartup = false,
+  }) async {
     if (!isSupported) return null;
 
-    if (!manual) {
+    if (!manual && !onStartup) {
       final prefs = await SharedPreferences.getInstance();
       final last = prefs.getInt(_kLastCheckMs);
       if (last != null) {

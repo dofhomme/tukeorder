@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../services/permission_service.dart';
 import '../services/shop_settings_service.dart';
+import '../services/team_service.dart';
 import '../widgets/app_page_ui.dart';
 import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
@@ -90,9 +91,24 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
       footer: _footerCtrl.text.trim(),
       logoPath: _logoPath,
     ));
+    if (PermissionService.profile.isOwner) {
+      final cloud = await TeamService.instance.uploadShopFromLocal();
+      if (!mounted) return;
+      if (!cloud.ok) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已保存本地，云端同步失败：${cloud.error ?? "未知错误"}')),
+        );
+        Navigator.pop(context, true);
+        return;
+      }
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已保存')),
+      SnackBar(
+        content: Text(
+          PermissionService.profile.isOwner ? '已保存并同步到云端' : '已保存',
+        ),
+      ),
     );
     Navigator.pop(context, true);
   }

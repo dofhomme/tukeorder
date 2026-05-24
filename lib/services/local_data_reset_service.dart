@@ -2,7 +2,6 @@ import 'package:flutter/painting.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'auth_service.dart';
-import 'category_service.dart';
 import 'database_service.dart';
 import 'permission_service.dart';
 import 'sync_service.dart';
@@ -43,7 +42,7 @@ class LocalDataResetService {
     PaintingBinding.instance.imageCache.clear();
   }
 
-  /// 按当前账号角色从云端同步商品、分类、店铺信息
+  /// 按当前账号角色从云端同步商品、分类、店铺、订单
   Future<({bool ok, String? error, String? message})> syncBusinessDataFromCloud() async {
     if (!await AuthService.instance.isLoggedIn) {
       return (ok: false, error: '请先登录账号', message: null);
@@ -51,31 +50,10 @@ class LocalDataResetService {
 
     final profile = PermissionService.profile;
 
-    if (profile.isMember) {
-      final r = await TeamService.instance.syncFromBoss();
+    if (profile.isMember || profile.isOwner) {
+      final r = await TeamService.instance.pullAllFromCloud();
       if (!r.ok) return (ok: false, error: r.error, message: null);
-      return (
-        ok: true,
-        error: null,
-        message: '已同步老板的商品、分类与店铺信息',
-      );
-    }
-
-    if (profile.isOwner) {
-      final cat = await TeamService.instance.pullCatalogToLocal();
-      if (!cat.ok) {
-        return (ok: false, error: cat.error ?? '商品同步失败', message: null);
-      }
-      await CategoryService.instance.pullFromCloud();
-      final shop = await TeamService.instance.pullShopToLocal();
-      if (!shop.ok) {
-        return (ok: false, error: shop.error ?? '店铺信息同步失败', message: null);
-      }
-      return (
-        ok: true,
-        error: null,
-        message: '已从云端同步 ${cat.count} 个商品及店铺信息',
-      );
+      return (ok: true, error: null, message: r.summary);
     }
 
     final sync = await SyncService.instance.pullProducts();

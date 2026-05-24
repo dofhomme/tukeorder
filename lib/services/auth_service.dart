@@ -6,7 +6,6 @@ import 'client_id_service.dart';
 import 'platform_api.dart';
 import 'stall_apply_service.dart';
 import 'team_service.dart';
-import 'permission_service.dart';
 
 /// 平台账号：注册 / 登录（绑定本机 clientId）
 class AuthService {
@@ -121,6 +120,13 @@ class AuthService {
       if (map?['team'] == null) {
         await TeamService.instance.refreshProfile();
       }
+      final sync = await TeamService.instance.syncAfterLogin();
+      if (!sync.ok) {
+        return (
+          ok: true,
+          error: '已注册，但云端同步失败：${sync.error ?? "未知错误"}',
+        );
+      }
       return (ok: true, error: null);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e));
@@ -173,15 +179,12 @@ class AuthService {
       if (map?['team'] == null) {
         await TeamService.instance.refreshProfile();
       }
-      final profile = PermissionService.profile;
-      if (profile.isMember) {
-        final sync = await TeamService.instance.syncFromBoss();
-        if (!sync.ok) {
-          return (
-            ok: true,
-            error: '已登录，但拉取老板数据失败：${sync.error ?? "未知错误"}',
-          );
-        }
+      final sync = await TeamService.instance.syncAfterLogin();
+      if (!sync.ok) {
+        return (
+          ok: true,
+          error: '已登录，但云端同步失败：${sync.error ?? "未知错误"}',
+        );
       }
       return (ok: true, error: null);
     } catch (e) {
