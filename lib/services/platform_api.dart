@@ -7,10 +7,47 @@ class PlatformApi {
   static const defaultBaseUrl = 'https://api.imageok.cn';
 
   static Dio dio() => Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 12),
-        receiveTimeout: const Duration(seconds: 30),
-        headers: {'Accept': 'application/json', 'Content-Type': 'application/json'},
+        connectTimeout: const Duration(seconds: 25),
+        sendTimeout: const Duration(seconds: 25),
+        receiveTimeout: const Duration(seconds: 45),
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+        },
       ));
+
+  static String errorMessage(Object e, {String? baseUrl}) {
+    if (e is DioException) {
+      switch (e.type) {
+        case DioExceptionType.connectionTimeout:
+        case DioExceptionType.sendTimeout:
+          final host = baseUrl ?? defaultBaseUrl;
+          return '连接服务器超时，请检查手机网络或平台地址是否正确\n当前：$host';
+        case DioExceptionType.receiveTimeout:
+          return '服务器响应超时，请稍后重试';
+        case DioExceptionType.connectionError:
+          final host = baseUrl ?? defaultBaseUrl;
+          return '无法连接服务器，请确认手机已联网\n当前平台：$host';
+        case DioExceptionType.badCertificate:
+          return '服务器证书异常，请检查平台地址是否使用 https';
+        default:
+          break;
+      }
+      final status = e.response?.statusCode;
+      if (status == 404) {
+        return '云端接口未部署（404），请更新服务器并执行 schema_team.sql';
+      }
+      if (status == 429) {
+        return '请求过于频繁，请稍后再试';
+      }
+      final d = e.response?.data;
+      if (d is Map && d['message'] != null) {
+        return d['message'].toString();
+      }
+      return e.message ?? e.type.name;
+    }
+    return e.toString();
+  }
 
   /// 解析 `{ code, message, data }`；`data` 可为 Map、List 或 null。
   static ({bool ok, String? message, dynamic data}) parse(
@@ -47,21 +84,7 @@ class PlatformApi {
     return const [];
   }
 
-  static String errorMessage(Object e) {
-    if (e is DioException) {
-      final status = e.response?.statusCode;
-      if (status == 404) {
-        return '云端接口未部署（404），请更新服务器并执行 schema_team.sql';
-      }
-      if (status == 429) {
-        return '请求过于频繁，请稍后再试';
-      }
-      final d = e.response?.data;
-      if (d is Map && d['message'] != null) {
-        return d['message'].toString();
-      }
-      return e.message ?? e.type.name;
-    }
-    return e.toString();
-  }
-}
+  static bool shouldRetryRequest(DioException e) =>
+      e.type == DioExceptionType.connectionTimeout ||
+      e.type == DioExceptionType.connectionError ||
+      e.type == DioExceptionType.sendTimeout;

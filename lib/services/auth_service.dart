@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -66,13 +68,21 @@ class AuthService {
     await TeamService.instance.clearOnLogout();
   }
 
-  Future<String?> _baseUrl() async {
-    var base = await StallApplyService.instance.getPlatformBaseUrl();
-    if (base == null || base.isEmpty) {
-      base = PlatformApi.defaultBaseUrl;
-      await StallApplyService.instance.setPlatformBaseUrl(base);
+  Future<String> _baseUrl() =>
+      StallApplyService.instance.ensurePlatformBaseUrl();
+
+  Future<Response<Map<String, dynamic>>> _postAuth(
+    String path,
+    Map<String, dynamic> data,
+  ) async {
+    final base = await _baseUrl();
+    try {
+      return await _dio.post<Map<String, dynamic>>('$base$path', data: data);
+    } on DioException catch (e) {
+      if (!PlatformApi.shouldRetryRequest(e)) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      return await _dio.post<Map<String, dynamic>>('$base$path', data: data);
     }
-    return base;
   }
 
   /// 商铺注册并自动视为已登录（成员账号只能由老板在团队页创建）
@@ -89,15 +99,11 @@ class AuthService {
     }
 
     final base = await _baseUrl();
-    if (base == null) {
-      return (ok: false, error: '请先配置平台服务地址');
-    }
-
     final clientId = await ClientIdService.instance.getOrCreate();
     try {
-      final resp = await _dio.post<Map<String, dynamic>>(
-        '$base/api/v1/auth/register',
-        data: {
+      final resp = await _postAuth(
+        '/api/v1/auth/register',
+        {
           'phone': p,
           'password': password,
           'clientId': clientId,
@@ -116,11 +122,11 @@ class AuthService {
       await _saveSession(phone: p, userId: userId, isAdmin: isAdmin);
       _applyTeamFromAuth(map, isAdmin: isAdmin);
       if (map?['team'] == null) {
-        await TeamService.instance.refreshProfile();
+        unawaited(TeamService.instance.refreshProfile());
       }
       return (ok: true, error: null);
     } catch (e) {
-      return (ok: false, error: PlatformApi.errorMessage(e));
+      return (ok: false, error: PlatformApi.errorMessage(e, baseUrl: base));
     }
   }
 
@@ -146,15 +152,11 @@ class AuthService {
     }
 
     final base = await _baseUrl();
-    if (base == null) {
-      return (ok: false, error: '请先配置平台服务地址');
-    }
-
     final clientId = await ClientIdService.instance.getOrCreate();
     try {
-      final resp = await _dio.post<Map<String, dynamic>>(
-        '$base/api/v1/auth/login',
-        data: {'phone': p, 'password': password, 'clientId': clientId},
+      final resp = await _postAuth(
+        '/api/v1/auth/login',
+        {'phone': p, 'password': password, 'clientId': clientId},
       );
       final parsed = PlatformApi.parse(resp.data);
       if (!parsed.ok) {
@@ -168,11 +170,11 @@ class AuthService {
       await _saveSession(phone: p, userId: userId, isAdmin: isAdmin);
       _applyTeamFromAuth(map, isAdmin: isAdmin);
       if (map?['team'] == null) {
-        await TeamService.instance.refreshProfile();
+        unawaited(TeamService.instance.refreshProfile());
       }
       return (ok: true, error: null);
     } catch (e) {
-      return (ok: false, error: PlatformApi.errorMessage(e));
+      return (ok: false, error: PlatformApi.errorMessage(e, baseUrl: base));
     }
   }
 }

@@ -48,13 +48,22 @@ class StallApplyService {
     );
   }
 
-  /// 首次无配置时使用生产 API 地址
+  /// 首次无配置时使用生产 API 地址；非法地址回退默认域名
   Future<String> ensurePlatformBaseUrl() async {
     var base = await getPlatformBaseUrl();
     if (base == null || base.isEmpty) {
       base = AppConfig.defaultPlatformApiUrl;
-      await setPlatformBaseUrl(base);
+    } else {
+      base = base.trim().replaceAll(RegExp(r'/+$'), '');
+      final uri = Uri.tryParse(base);
+      if (uri == null ||
+          !uri.hasScheme ||
+          (uri.scheme != 'http' && uri.scheme != 'https') ||
+          uri.host.isEmpty) {
+        base = AppConfig.defaultPlatformApiUrl;
+      }
     }
+    await setPlatformBaseUrl(base);
     return base;
   }
 
