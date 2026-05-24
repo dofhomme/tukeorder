@@ -58,7 +58,13 @@ Write-Host "版本变更： $oldVersion (build $oldBuild)  →  $newVersion (bui
 
 # ---------- 3. 更新 pubspec.yaml ----------
 $newPubspec = $pubspec -replace '(?m)^version:\s*\d+\.\d+\.\d+\+\d+', "version: $versionLine"
-Set-Content -Path $pubspecPath -Value $newPubspec -NoNewline
+# 写入 UTF-8（无 BOM），避免 Set-Content 破坏中文
+function Write-Utf8NoBom([string]$Path, [string]$Content) {
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($Path, $Content, $utf8)
+}
+
+Write-Utf8NoBom -Path $pubspecPath -Content $newPubspec
 Write-Host '  ✔ pubspec.yaml'
 
 # ---------- 4. 更新 app_config.dart ----------
@@ -67,7 +73,7 @@ if (Test-Path $configPath) {
     $c = Get-Content $configPath -Raw
     $c = $c -replace "static const String appVersion = '[^']*';", "static const String appVersion = '$newVersion';"
     $c = $c -replace 'static const int buildNumber = \d+;', "static const int buildNumber = $newBuild;"
-    Set-Content -Path $configPath -Value $c -NoNewline
+    Write-Utf8NoBom -Path $configPath -Content $c
     Write-Host '  ✔ lib/config/app_config.dart'
 }
 
@@ -83,7 +89,7 @@ $appVersionJson = @"
   "notes": ""
 }
 "@
-Set-Content -Path $appVersionPath -Value $appVersionJson -NoNewline
+Write-Utf8NoBom -Path $appVersionPath -Content $appVersionJson
 Write-Host '  ✔ server/app_version.json'
 
 # ---------- 5. 更新 CHANGELOG.md ----------
