@@ -155,25 +155,29 @@ jobs:
         if: |
           github.event_name == 'push' &&
           (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
-          secrets.DEPLOY_SSH_HOST != '' &&
-          secrets.DEPLOY_SSH_KEY != '' &&
-          (github.event.inputs.build_mode != 'debug')
+          (github.event_name != 'workflow_dispatch' || github.event.inputs.build_mode != 'debug')
         env:
           SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
-          SSH_USER: ${{ secrets.DEPLOY_SSH_USER || 'root' }}
-          SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT || '22' }}
+          SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
+          if [ -z "${SSH_HOST:-}" ] || [ -z "${SSH_KEY:-}" ]; then
+            echo "跳过部署：请在仓库 Secrets 中配置 DEPLOY_SSH_HOST 与 DEPLOY_SSH_KEY"
+            exit 0
+          fi
           set -e
+          SSH_USER="${SSH_USER:-root}"
+          SSH_PORT="${SSH_PORT:-22}"
           mkdir -p ~/.ssh
           echo "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          SSH_OPTS="-i ~/.ssh/deploy_key -o StrictHostKeyChecking=no -p $SSH_PORT"
+          SSH_OPTS="-i ~/.ssh/deploy_key -o StrictHostKeyChecking=no -p ${SSH_PORT}"
           REMOTE="/www/wwwroot/tukorder"
-          ssh $SSH_OPTS ${SSH_USER}@${SSH_HOST} "mkdir -p ${REMOTE}/downloads && chown -R www:www ${REMOTE}/downloads"
-          scp $SSH_OPTS release/tukorder.apk ${SSH_USER}@${SSH_HOST}:${REMOTE}/downloads/tukorder.apk
-          scp $SSH_OPTS server/app_version.json ${SSH_USER}@${SSH_HOST}:${REMOTE}/app_version.json
-          ssh $SSH_OPTS ${SSH_USER}@${SSH_HOST} "chown www:www ${REMOTE}/downloads/tukorder.apk ${REMOTE}/app_version.json"
+          ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "mkdir -p ${REMOTE}/downloads && chown -R www:www ${REMOTE}/downloads"
+          scp $SSH_OPTS release/tukorder.apk "${SSH_USER}@${SSH_HOST}:${REMOTE}/downloads/tukorder.apk"
+          scp $SSH_OPTS server/app_version.json "${SSH_USER}@${SSH_HOST}:${REMOTE}/app_version.json"
+          ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "chown www:www ${REMOTE}/downloads/tukorder.apk ${REMOTE}/app_version.json"
           curl -sf "https://api.imageok.cn/api/v1/app/version"
           echo ""
           curl -sfI "https://api.imageok.cn/downloads/tukorder.apk" | head -n 3
