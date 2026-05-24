@@ -103,7 +103,7 @@ class PaymentQrService {
     );
     final qrImage = QrImage(qrCode);
     final moduleCount = qrImage.moduleCount;
-    const targetSize = 512;
+    const targetSize = 256;
     final pixelPerModule = (targetSize / moduleCount).ceil().clamp(1, 32);
     final size = pixelPerModule * moduleCount;
 

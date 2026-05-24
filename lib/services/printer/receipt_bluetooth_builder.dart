@@ -116,9 +116,6 @@ class ReceiptBluetoothBuilder {
   }) {
     final list = <bp.LineText>[];
     final lw = _lineWidth(paperWidthMm);
-    final cols = paperWidthMm == 80
-        ? const [0, 140, 220, 300, 380, 460]
-        : const [0, 80, 130, 180, 230, 290];
 
     _appendHeaderBlock(
       list,
@@ -135,31 +132,14 @@ class ReceiptBluetoothBuilder {
       list.add(_text('★ 退 单 ★', center: true, bold: true, zoom: 2));
     }
     list.add(_divider(lw));
-    list.addAll(_row(cols, ['商品', '产地', '数量', '单价', '金额']));
+    list.add(_text('商品    产地  数量  单价  金额'));
     list.add(_divider(lw));
 
     for (var i = 0; i < order.items.length; i++) {
       final it = order.items[i];
       var name = it.productName;
       if (opts.printLineNumber) name = '${i + 1}.$name';
-      if (name.length > 6) {
-        list.add(_text(name));
-        list.addAll(_row(cols, [
-          '',
-          ReceiptItemHelper.originOrDash(it),
-          '${Formatters.qty(it.quantity)}${it.unit ?? ''}',
-          Formatters.money(it.price),
-          Formatters.money(it.subtotal),
-        ]));
-      } else {
-        list.addAll(_row(cols, [
-          name,
-          ReceiptItemHelper.originOrDash(it),
-          '${Formatters.qty(it.quantity)}${it.unit ?? ''}',
-          Formatters.money(it.price),
-          Formatters.money(it.subtotal),
-        ]));
-      }
+      list.add(_text(_verticalItemLine(it, name, lw)));
     }
 
     list.add(_divider(lw));
@@ -169,14 +149,20 @@ class ReceiptBluetoothBuilder {
     list.add(_text(
       '收款额: ¥${Formatters.printTotalMoney(order.totalAmount)}',
       bold: true,
-      zoom: 2,
-      alignRight: true,
     ));
     if ((order.remark ?? '').isNotEmpty) {
       list.add(_text('备注: ${order.remark}'));
     }
     _appendFooter(list, displayFooter, template);
     return list;
+  }
+
+  static String _verticalItemLine(OrderItem it, String name, int lw) {
+    final line =
+        '$name  ${ReceiptItemHelper.originOrDash(it)}  '
+        '${Formatters.qty(it.quantity)}${it.unit ?? ''}  '
+        '${Formatters.money(it.price)}  ${Formatters.money(it.subtotal)}';
+    return line.length > lw ? line.substring(0, lw) : line;
   }
 
   static List<bp.LineText> _horizontalTable({
@@ -302,8 +288,6 @@ class ReceiptBluetoothBuilder {
     list.add(_text(
       '收款额: ¥${Formatters.printTotalMoney(order.totalAmount)}',
       bold: true,
-      zoom: 2,
-      alignRight: true,
     ));
   }
 
@@ -353,18 +337,4 @@ class ReceiptBluetoothBuilder {
         linefeed: 1,
       );
 
-  static List<bp.LineText> _row(List<int> cols, List<String> values) {
-    final out = <bp.LineText>[];
-    for (var i = 0; i < values.length; i++) {
-      out.add(bp.LineText(
-        type: bp.LineText.TYPE_TEXT,
-        content: values[i],
-        align: bp.LineText.ALIGN_LEFT,
-        absolutePos: cols[i],
-        relativePos: 0,
-        linefeed: i == values.length - 1 ? 1 : 0,
-      ));
-    }
-    return out;
-  }
 }

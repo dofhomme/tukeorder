@@ -386,6 +386,20 @@ def register_team_routes(app, ok, fail):
                     (owner_id,),
                 )
                 rows = cur.fetchall()
+                if not rows:
+                    cur.execute(
+                        'SELECT code, price FROM user_products WHERE user_id=%s ORDER BY code',
+                        (owner_id,),
+                    )
+                    up_rows = cur.fetchall()
+                    return ok([
+                        {
+                            'code': r['code'],
+                            'name': r['code'],
+                            'price': float(r['price']),
+                        }
+                        for r in up_rows
+                    ])
         finally:
             conn.close()
         return ok([
@@ -652,6 +666,56 @@ def register_team_routes(app, ok, fail):
         finally:
             conn.close()
         return ok({'id': order_id}, '已删除')
+
+    @app.route('/api/v1/team/prefs', methods=['GET'])
+    @_require_client_user
+    def team_prefs_pull(user, ctx, client_id):
+        owner_id = ctx['ownerUserId']
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    'SELECT prefs_json FROM team_app_prefs WHERE owner_user_id=%s',
+                    (owner_id,),
+                )
+                row = cur.fetchone()
+        finally:
+            conn.close()
+        if not row or not row.get('prefs_json'):
+            return ok({'hasPrefs': False, 'prefs': {}})
+        try:
+            prefs = json.loads(row['prefs_json'])
+            if not isinstance(prefs, dict):
+                prefs = {}
+        except Exception:
+            prefs = {}
+        return ok({'hasPrefs': bool(prefs), 'prefs': prefs})
+
+    @app.route('/api/v1/team/prefs', methods=['POST'])
+    @_require_client_user
+    def team_prefs_upload(user, ctx, client_id):
+        err = _owner_only(ctx, fail)
+        if err:
+            return err
+        body = request.get_json(force=True, silent=True) or {}
+        prefs = body.get('prefs')
+        if not isinstance(prefs, dict):
+            return fail('需要 prefs 对象')
+        raw = json.dumps(prefs, ensure_ascii=False)
+        if len(raw) > 2_000_000:
+            return fail('设置数据过大')
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    '''INSERT INTO team_app_prefs (owner_user_id, prefs_json)
+                       VALUES (%s,%s)
+                       ON DUPLICATE KEY UPDATE prefs_json=VALUES(prefs_json), updated_at=NOW()''',
+                    (user['id'], raw),
+                )
+        finally:
+            conn.close()
+        return ok({'saved': True}, '设置已备份到云端')
 
 
 def team_payload_for_login(user):

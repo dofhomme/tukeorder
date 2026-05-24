@@ -28,6 +28,7 @@ class CustomerService {
 
   static const _key = 'customers.list';
   static const _recentUsedKey = 'customers.recent_used';
+  static const _hiddenRecentKey = 'customers.hidden_recent';
 
   Future<List<Customer>> _loadRaw() async {
     final prefs = await SharedPreferences.getInstance();
@@ -97,6 +98,73 @@ class CustomerService {
     final list = await _loadRaw();
     list.removeWhere((c) => c.isDeleted);
     await saveAll(list);
+  }
+
+  Future<Set<String>> _loadHiddenRecentKeys() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_hiddenRecentKey);
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return {};
+      return decoded.map((e) => e.toString()).toSet();
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _saveHiddenRecentKeys(Set<String> keys) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_hiddenRecentKey, jsonEncode(keys.toList()));
+  }
+
+  /// 从「最近客户」隐藏（仅来自历史订单、未入库的客户）
+  Future<void> hideFromRecentLists({
+    required String name,
+    String? phone,
+  }) async {
+    final hidden = await _loadHiddenRecentKeys();
+    hidden.add(_customerKey(name, phone));
+    await _saveHiddenRecentKeys(hidden);
+    await removeFromRecentUsed(name: name, phone: phone);
+  }
+
+  /// 从「最近选用」记录
+  Future<void> removeFromRecentUsed({
+    required String name,
+    String? phone,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_recentUsedKey);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      final list = <Map<String, dynamic>>[];
+      for (final e in decoded) {
+        if (e is! Map) continue;
+        final m = Map<String, dynamic>.from(e);
+        if (_customerKey('${m['name'] ?? ''}', m['phone'] as String?) ==
+            _customerKey(name, phone)) {
+          continue;
+        }
+        list.add(m);
+      }
+      await prefs.setString(_recentUsedKey, jsonEncode(list));
+    } catch (_) {}
+  }
+
+  /// 将历史订单临时客户保存到客户库
+  Future<Customer> ensureInLibrary(Customer c) async {
+    if (!c.id.startsWith('recent:')) return c;
+    final all = await loadAll();
+    for (final existing in all) {
+      if (existing.name == c.name &&
+          (existing.phone ?? '') == (c.phone ?? '')) {
+        return existing;
+      }
+    }
+    return add(name: c.name, phone: c.phone);
   }
 
   Future<Customer?> update({
@@ -253,7 +321,9 @@ class CustomerService {
     }
 
     final used = await _recentUsedEntries(limit: limit);
+    final hidden = await _loadHiddenRecentKeys();
     for (final u in used) {
+      if (hidden.contains(_customerKey(u.name, u.phone))) continue;
       add(
         _resolveRecentEntry(
           name: u.name,
@@ -268,6 +338,7 @@ class CustomerService {
 
     final fromOrders = await recentFromOrders(limit: limit);
     for (final info in fromOrders) {
+      if (hidden.contains(_customerKey(info.name, info.phone))) continue;
       add(
         resolveFromOrderInfo(info, all),
         _formatRecentLabel(info.lastOrderAt, prefix: '最近开单'),

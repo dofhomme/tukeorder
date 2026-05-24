@@ -10,6 +10,7 @@ import '../../models/order.dart';
 import '../../models/print_template_settings.dart';
 import '../../utils/formatters.dart';
 import '../../utils/permission_helper.dart';
+import '../../utils/thermal_image_utils.dart';
 import '../advanced_settings_service.dart';
 import '../print_options_service.dart';
 import '../print_template_service.dart';
@@ -308,8 +309,22 @@ class BluetoothPrinterService implements PrinterService {
       ),
       bp.LineText(linefeed: 3),
     ];
-    await _printer.printReceipt(<String, dynamic>{}, list);
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await _printLines(list);
+  }
+
+  /// 分批发送 ESC/POS，避免蓝牙缓冲溢出导致只打出部分内容
+  Future<void> _printLines(List<bp.LineText> lines) async {
+    if (lines.isEmpty) return;
+    const config = <String, dynamic>{};
+    const chunkSize = 28;
+    for (var i = 0; i < lines.length; i += chunkSize) {
+      final end = i + chunkSize < lines.length ? i + chunkSize : lines.length;
+      await _printer.printReceipt(config, lines.sublist(i, end));
+      if (end < lines.length) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 500));
   }
 
   @override
@@ -364,7 +379,7 @@ class BluetoothPrinterService implements PrinterService {
     list.add(bp.LineText(linefeed: 2));
 
     try {
-      await _printer.printReceipt(<String, dynamic>{}, list);
+      await _printLines(list);
       final mm = await paperWidth();
       _lastPreview = PrintPreview(
         order: Order(orderNo: 'CUSTOM', totalAmount: 0, totalQuantity: 0),
@@ -422,12 +437,17 @@ class BluetoothPrinterService implements PrinterService {
       phone: phone,
     );
 
-    if (template.printPaymentQr) {
-      _appendPaymentQrImages(list, template);
-    }
-
     try {
-      await _printer.printReceipt(<String, dynamic>{}, list);
+      await _printLines(list);
+
+      if (template.printPaymentQr) {
+        final qrLines = await _buildPaymentQrLines(template, mm);
+        if (qrLines.isNotEmpty) {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          await _printLines(qrLines);
+        }
+      }
+
       final text = ReceiptTextRenderer.render(
         order,
         template: template.template,
@@ -457,17 +477,23 @@ class BluetoothPrinterService implements PrinterService {
     }
   }
 
-  void _appendPaymentQrImages(
-    List<bp.LineText> list,
+  Future<List<bp.LineText>> _buildPaymentQrLines(
     PrintTemplateSettings template,
-  ) {
-    void addOne(String? path, String label) {
+    int paperWidthMm,
+  ) async {
+    final list = <bp.LineText>[];
+
+    Future<void> addOne(String? path, String label) async {
       if (path == null || path.isEmpty) return;
       try {
         final file = File(path);
         if (!file.existsSync()) return;
-        final bytes = file.readAsBytesSync();
-        final base64Image = base64Encode(bytes);
+        final raw = file.readAsBytesSync();
+        final prepared = ThermalImageUtils.prepareQrForPrint(
+          raw,
+          paperWidthMm: paperWidthMm,
+        );
+        if (prepared == null || prepared.isEmpty) return;
         list.add(bp.LineText(linefeed: 1));
         list.add(bp.LineText(
           type: bp.LineText.TYPE_TEXT,
@@ -477,16 +503,20 @@ class BluetoothPrinterService implements PrinterService {
         ));
         list.add(bp.LineText(
           type: bp.LineText.TYPE_IMAGE,
-          content: base64Image,
+          content: base64Encode(prepared),
           align: bp.LineText.ALIGN_CENTER,
-          linefeed: 1,
+          linefeed: 2,
         ));
       } catch (e) {
         print('[Printer] payment qr error ($label): $e');
       }
     }
 
-    addOne(template.wechatQrPath, '微信收款');
-    addOne(template.alipayQrPath, '支付宝收款');
+    await addOne(template.wechatQrPath, '微信收款');
+    await addOne(template.alipayQrPath, '支付宝收款');
+    if (list.isNotEmpty) {
+      list.add(bp.LineText(linefeed: 2));
+    }
+    return list;
   }
 }

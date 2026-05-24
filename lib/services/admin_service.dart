@@ -92,7 +92,18 @@ class AdminService {
     try {
       final base = await _base();
       final items = products
-          .map((p) => {'code': p.code, 'price': p.price})
+          .map((p) => {
+                'code': p.code,
+                'name': p.name,
+                'spec': p.spec,
+                'unit': p.unit,
+                'price': p.price,
+                'cost': p.cost,
+                'category': p.category,
+                'stock': p.stock,
+                'barcode': p.barcode,
+                'remark': p.remark,
+              })
           .toList();
       final resp = await _dio.post<Map<String, dynamic>>(
         '$base/api/v1/app/admin/products/upload',

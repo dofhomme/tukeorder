@@ -91,18 +91,49 @@ def _upload_products_for_user(client_id, items):
             price = float(str(price_raw).replace(',', ''))
         except ValueError:
             price = 0
-        dedup[code] = price
+        dedup[code] = {
+            'price': price,
+            'name': (it.get('name') or it.get('品名') or code).strip(),
+            'spec': it.get('spec') or it.get('规格'),
+            'unit': it.get('unit') or it.get('单位'),
+            'cost': it.get('cost'),
+            'category': it.get('category') or it.get('分类'),
+            'stock': it.get('stock') or it.get('库存'),
+            'barcode': it.get('barcode'),
+            'remark': it.get('remark') or it.get('备注'),
+        }
     if not dedup:
         return None, '没有有效货号'
     conn = get_conn()
     try:
         with conn.cursor() as cur:
-            for code, price in dedup.items():
+            for code, meta in dedup.items():
+                price = meta['price']
                 cur.execute(
                     '''INSERT INTO user_products (user_id, code, price)
                        VALUES (%s,%s,%s)
                        ON DUPLICATE KEY UPDATE price=VALUES(price), updated_at=NOW()''',
                     (user['id'], code, price),
+                )
+                cost_raw = meta.get('cost')
+                cost = float(cost_raw) if cost_raw is not None else None
+                stock_raw = meta.get('stock')
+                stock = int(stock_raw) if stock_raw is not None else None
+                cur.execute(
+                    '''INSERT INTO team_products
+                       (owner_user_id, code, name, spec, unit, price, cost, category, stock, barcode, remark)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       ON DUPLICATE KEY UPDATE
+                         name=VALUES(name), spec=VALUES(spec), unit=VALUES(unit),
+                         price=VALUES(price), cost=VALUES(cost), category=VALUES(category),
+                         stock=VALUES(stock), barcode=VALUES(barcode), remark=VALUES(remark),
+                         updated_at=NOW()''',
+                    (
+                        user['id'], code, meta['name'],
+                        meta.get('spec'), meta.get('unit'), price, cost,
+                        meta.get('category'), stock,
+                        meta.get('barcode'), meta.get('remark'),
+                    ),
                 )
             cur.execute(
                 '''UPDATE stall_applications
@@ -280,6 +311,7 @@ _TEAM_TABLES = (
     'team_shop_settings',
     'team_product_categories',
     'team_orders',
+    'team_app_prefs',
 )
 
 
@@ -445,13 +477,39 @@ def products():
     try:
         with conn.cursor() as cur:
             cur.execute(
-                'SELECT code, price FROM user_products WHERE user_id=%s ORDER BY code',
+                '''SELECT code, name, spec, unit, price, cost, category, stock, barcode, remark
+                   FROM team_products WHERE owner_user_id=%s ORDER BY code''',
                 (user['id'],),
             )
             rows = cur.fetchall()
+            if not rows:
+                cur.execute(
+                    'SELECT code, price FROM user_products WHERE user_id=%s ORDER BY code',
+                    (user['id'],),
+                )
+                up_rows = cur.fetchall()
+                data = [
+                    {'code': r['code'], 'name': r['code'], 'price': float(r['price'])}
+                    for r in up_rows
+                ]
+                return ok(data)
     finally:
         conn.close()
-    data = [{'code': r['code'], 'price': float(r['price'])} for r in rows]
+    data = [
+        {
+            'code': r['code'],
+            'name': r.get('name') or r['code'],
+            'spec': r.get('spec'),
+            'unit': r.get('unit'),
+            'price': float(r['price']),
+            'cost': float(r['cost']) if r.get('cost') is not None else None,
+            'category': r.get('category'),
+            'stock': r.get('stock'),
+            'barcode': r.get('barcode'),
+            'remark': r.get('remark'),
+        }
+        for r in rows
+    ]
     return ok(data)
 
 

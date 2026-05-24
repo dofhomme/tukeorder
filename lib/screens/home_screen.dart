@@ -35,7 +35,7 @@ class HomeScreen extends StatelessWidget {
     final c = await CustomerPickerDialog.show(
       context,
       selected: sheet.selectedCustomer,
-      allowManage: PermissionService.profile.isOwner,
+      allowManage: PermissionService.canManageCustomers,
     );
     if (context.mounted) sheet.selectCustomer(c);
   }

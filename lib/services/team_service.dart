@@ -16,6 +16,7 @@ import 'platform_api.dart';
 import 'shop_logo_storage.dart';
 import 'shop_settings_service.dart';
 import 'stall_apply_service.dart';
+import 'app_prefs_sync_service.dart';
 
 /// 团队：成员管理、云端同步商品/店铺/订单。
 class TeamService {
@@ -59,6 +60,32 @@ class TeamService {
 
   Future<void> loadCachedProfile() async {
     await restoreCachedProfile();
+  }
+
+  /// 登录后同步前确保团队角色（网络失败时按老板处理）
+  Future<void> ensureProfileForSync() async {
+    await restoreCachedProfile();
+    final refresh = await refreshProfile();
+    if (PermissionService.profile.role != TeamRole.none) return;
+
+    if (!await AuthService.instance.isLoggedIn) return;
+
+    final userId = await AuthService.instance.userId;
+    final phone = await AuthService.instance.loggedInPhone;
+    if (userId == null) return;
+
+    await _saveProfile(TeamProfile(
+      role: TeamRole.owner,
+      userId: userId,
+      phone: phone,
+      displayName: phone ?? '',
+      ownerUserId: userId,
+      ownerPhone: phone,
+      isAdmin: await AuthService.instance.isAdmin,
+    ));
+    if (refresh.error != null) {
+      print('[Team] refreshProfile failed, fallback owner: ${refresh.error}');
+    }
   }
 
   Future<({bool ok, String? error})> refreshProfile() async {
@@ -497,6 +524,13 @@ class TeamService {
       warnings.add(orders.error ?? '订单同步失败');
     }
 
+    final appPrefs = await AppPrefsSyncService.instance.pullFromCloud();
+    if (appPrefs.ok && appPrefs.applied) {
+      parts.add('个人设置');
+    } else if (!appPrefs.ok && appPrefs.error != null) {
+      warnings.add('设置恢复失败：${appPrefs.error}');
+    }
+
     if (parts.isEmpty && warnings.isNotEmpty) {
       return (ok: false, error: warnings.join('；'), summary: '');
     }
@@ -553,6 +587,12 @@ class TeamService {
     if (orders.count > 0) {
       parts.add('${orders.count} 笔订单');
     }
+    final prefsUp = await AppPrefsSyncService.instance.pushToCloud();
+    if (prefsUp.ok) {
+      parts.add('个人设置');
+    } else if (prefsUp.error != null) {
+      return (ok: false, error: prefsUp.error ?? '设置备份失败', summary: '');
+    }
     return (
       ok: true,
       error: null,
@@ -565,13 +605,12 @@ class TeamService {
     if (!await AuthService.instance.isLoggedIn) {
       return (ok: false, error: '未登录', message: null);
     }
-    await restoreCachedProfile();
-    final profileResult = await refreshProfile();
+    await ensureProfileForSync();
     final profile = PermissionService.profile;
     if (profile.role == TeamRole.none) {
       return (
         ok: false,
-        error: profileResult.error ?? '未加入团队，无法同步',
+        error: '无法识别账号角色，请检查网络后重试',
         message: null,
       );
     }

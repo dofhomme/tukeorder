@@ -18,8 +18,8 @@ class PermissionService {
   /// 老板或未加入团队的用户
   static bool get isBossOrStandalone => !_profile.isMember;
 
-  static bool get canManageProducts => isBossOrStandalone;
-  static bool get canManageCustomers => isBossOrStandalone;
+  static bool get canManageProducts => isBossOrStandalone || _profile.isAdmin;
+  static bool get canManageCustomers => isBossOrStandalone || _profile.isAdmin;
   static bool get canViewAllOrders => isBossOrStandalone;
   static bool get canEditShopSettings => isBossOrStandalone;
   static bool get canManageTeam => _profile.isOwner;

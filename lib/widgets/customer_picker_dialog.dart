@@ -46,7 +46,7 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
   String? _loadError;
 
   bool get _canManage =>
-      widget.allowManage && PermissionService.profile.isOwner;
+      widget.allowManage && PermissionService.canManageCustomers;
 
   @override
   void initState() {
@@ -153,25 +153,78 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
   }
 
   Future<void> _editCustomer(Customer c) async {
+    final target = c.id.startsWith('recent:')
+        ? await CustomerService.instance.ensureInLibrary(c)
+        : c;
     final data = await _editForm(
-      title: '修改客户',
-      initialName: c.name,
-      initialPhone: c.phone ?? '',
+      title: c.id.startsWith('recent:') ? '保存并修改客户' : '修改客户',
+      initialName: target.name,
+      initialPhone: target.phone ?? '',
     );
     if (data == null) return;
     final updated = await CustomerService.instance.update(
-      id: c.id,
+      id: target.id,
       name: data.name,
       phone: data.phone,
     );
+    if (c.id.startsWith('recent:')) {
+      await CustomerService.instance.hideFromRecentLists(
+        name: c.name,
+        phone: c.phone,
+      );
+    }
     await _load();
     if (!mounted || updated == null) return;
-    if (widget.selected?.id == c.id) {
+    if (widget.selected?.id == c.id || widget.selected?.id == target.id) {
       Navigator.pop(context, updated);
     }
   }
 
+  Future<void> _saveRecentToLibrary(Customer c) async {
+    final saved = await CustomerService.instance.ensureInLibrary(c);
+    await CustomerService.instance.hideFromRecentLists(
+      name: c.name,
+      phone: c.phone,
+    );
+    await CustomerService.instance.markRecentUsed(saved);
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已保存客户「${saved.name}」')),
+    );
+  }
+
   Future<void> _deleteCustomer(Customer c) async {
+    if (c.id.startsWith('recent:')) {
+      final del = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('移除最近客户？'),
+          content: Text(
+            '「${c.name}」来自历史开单记录，尚未加入客户库。\n'
+            '移除后不会再出现在最近列表（历史订单不受影响）。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('移除', style: TextStyle(color: Colors.red)),
+            ),
+          ],
+        ),
+      );
+      if (del != true) return;
+      await CustomerService.instance.hideFromRecentLists(
+        name: c.name,
+        phone: c.phone,
+      );
+      await _load();
+      return;
+    }
+
     final del = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -327,7 +380,6 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
               _buildCustomerTile(
                 c,
                 subtitleSuffix: entry.subtitle,
-                showManageActions: !c.id.startsWith('recent:'),
               ),
               const Divider(height: 1),
             ],
@@ -348,15 +400,18 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
   Widget _buildCustomerTile(
     Customer c, {
     String? subtitleSuffix,
-    bool showManageActions = true,
   }) {
     final svc = CustomerService.instance;
     final selected = svc.isSameCustomer(widget.selected, c);
-    final canManage = _canManage && showManageActions && !c.id.startsWith('recent:');
+    final isRecent = c.id.startsWith('recent:');
+    final canManage = _canManage;
 
     String? subtitle;
     if (c.phone != null && c.phone!.isNotEmpty) {
       subtitle = c.phone;
+    }
+    if (isRecent) {
+      subtitle = subtitle == null ? '来自历史开单' : '$subtitle · 来自历史开单';
     }
     if (subtitleSuffix != null) {
       subtitle = subtitle == null
@@ -383,9 +438,15 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (canManage) ...[
+            if (isRecent)
+              IconButton(
+                icon: const Icon(Icons.person_add_alt_1_outlined, size: 20),
+                tooltip: '保存到客户库',
+                onPressed: () => _saveRecentToLibrary(c),
+              ),
             IconButton(
               icon: const Icon(Icons.edit_outlined, size: 20),
-              tooltip: '修改',
+              tooltip: isRecent ? '保存并修改' : '修改',
               onPressed: () => _editCustomer(c),
             ),
             IconButton(
@@ -394,7 +455,7 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
                 size: 20,
                 color: Colors.red,
               ),
-              tooltip: '删除',
+              tooltip: isRecent ? '从最近列表移除' : '删除',
               onPressed: () => _deleteCustomer(c),
             ),
           ],
