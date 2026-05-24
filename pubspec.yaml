@@ -31,6 +31,10 @@ dependencies:
   qr: ^4.0.0
   image: ^4.8.0
 
+  # Windows 桌面端蓝牙热敏打印（仅在 Windows 构建时编译 native，
+  # Android/iOS 构建会跳过其 Win32 SPP 部分）。
+  flutter_thermal_printer_windows: ^0.0.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

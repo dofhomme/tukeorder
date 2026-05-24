@@ -1,0 +1,205 @@
+name: 构建 Windows 安装包
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'lib/**'
+      - 'windows/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'tool/installer/**'
+      - '.github/workflows/build-windows.yml'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: '构建模式'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debug
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: 编译 Windows 安装包
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v6
+
+      - name: 安装 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.44.0'
+          cache: true
+
+      - name: 显示版本信息
+        shell: pwsh
+        run: |
+          flutter --version
+          Write-Host "---"
+          dotnet --info | Select-Object -First 5
+
+      - name: 拉取依赖
+        run: flutter pub get
+
+      - name: 校验关键 import
+        shell: pwsh
+        run: |
+          if (!(Select-String -Path lib/services/printer/windows_bluetooth_printer_service.dart -Pattern 'flutter_thermal_printer_windows' -Quiet)) {
+            Write-Error 'WindowsBluetoothPrinterService 缺少 flutter_thermal_printer_windows 引用'
+            exit 1
+          }
+          Write-Host 'Windows printer service import OK'
+
+      - name: 静态检查
+        run: flutter analyze lib test --no-fatal-infos
+
+      - name: 读取版本号
+        id: version
+        shell: pwsh
+        run: |
+          $line = Get-Content pubspec.yaml | Where-Object { $_ -match '^version:' } | Select-Object -First 1
+          $value = ($line -replace 'version:', '').Trim()
+          $parts = $value -split '\+'
+          $vname = $parts[0]
+          $build = if ($parts.Length -gt 1) { $parts[1] } else { '0' }
+          "version=$value"            | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version_name=$vname"       | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "build=$build"              | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "构建版本: $value (display: V$vname, build $build)"
+
+      - name: 构建 Windows (release)
+        if: ${{ github.event.inputs.build_mode != 'debug' }}
+        run: flutter build windows --release
+
+      - name: 构建 Windows (debug)
+        if: ${{ github.event.inputs.build_mode == 'debug' }}
+        run: flutter build windows --debug
+
+      - name: 安装 Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          # 把 iscc 加到 PATH，后续步骤可直接调用
+          $iscc = "C:\Program Files (x86)\Inno Setup 6"
+          if (!(Test-Path "$iscc\ISCC.exe")) {
+            Write-Error "ISCC.exe 未找到，安装失败"
+            exit 1
+          }
+          "$iscc" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: 打包 .exe 安装器
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          # 注意：debug 构建的产物目录不一样，Inno 脚本默认指向 Release 目录
+          if ('${{ github.event.inputs.build_mode }}' -eq 'debug') {
+            (Get-Content tool/installer/tukorder.iss) `
+              -replace 'build\\windows\\x64\\runner\\Release\\\*', 'build\windows\x64\runner\Debug\*' `
+              | Set-Content tool/installer/tukorder.iss
+          }
+          iscc /Q tool/installer/tukorder.iss
+          if (!(Test-Path release/tukorder-setup.exe)) {
+            Write-Error "未生成 release/tukorder-setup.exe"
+            exit 1
+          }
+          $size = (Get-Item release/tukorder-setup.exe).Length / 1MB
+          Write-Host ("安装包大小: {0:N1} MB" -f $size)
+
+      - name: 生成 Windows 版本元数据
+        shell: pwsh
+        run: |
+          $vname = '${{ steps.version.outputs.version_name }}'
+          $build = '${{ steps.version.outputs.build }}'
+          $payload = @{
+            windowsVersion       = $vname
+            windowsBuild         = [int]$build
+            windowsDownloadUrl   = 'https://api.imageok.cn/downloads/tukorder-setup.exe'
+            windowsReleaseNotes  = "GitHub Actions Windows 构建于 ${{ github.sha }}"
+          } | ConvertTo-Json
+          $payload | Set-Content release/windows_version.json -Encoding UTF8
+          Get-Content release/windows_version.json
+
+      - name: 上传产物到 Workflow
+        uses: actions/upload-artifact@v5
+        with:
+          name: tukorder-windows
+          path: |
+            release/tukorder-setup.exe
+            release/windows_version.json
+          retention-days: 30
+
+      - name: 部署到服务器
+        if: |
+          github.event_name == 'push' &&
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
+          github.event.inputs.build_mode != 'debug'
+        env:
+          SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        shell: bash
+        run: |
+          if [ -z "${SSH_HOST:-}" ] || [ -z "${SSH_KEY:-}" ]; then
+            echo "跳过部署：未配置 DEPLOY_SSH_HOST / DEPLOY_SSH_KEY"
+            exit 0
+          fi
+          set -e
+          SSH_USER="${SSH_USER:-root}"
+          SSH_PORT="${SSH_PORT:-61257}"
+          echo "部署目标: ${SSH_USER}@${SSH_HOST}:${SSH_PORT}"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          if echo "$SSH_KEY" | grep -q 'BEGIN'; then
+            printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          else
+            echo "$SSH_KEY" | tr -d '\r\n ' | base64 -d > ~/.ssh/deploy_key
+          fi
+          chmod 600 ~/.ssh/deploy_key
+          if ! ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null 2>&1; then
+            echo "错误: DEPLOY_SSH_KEY 无效"
+            exit 1
+          fi
+          ssh-keyscan -p "${SSH_PORT}" "${SSH_HOST}" >> ~/.ssh/known_hosts 2>/dev/null || true
+          SSH_BASE="-i ~/.ssh/deploy_key -o StrictHostKeyChecking=no -o UserKnownHostsFile=~/.ssh/known_hosts"
+          SSH_OPTS="$SSH_BASE -p ${SSH_PORT}"
+          SCP_OPTS="$SSH_BASE -P ${SSH_PORT}"
+          REMOTE="/www/wwwroot/tukorder"
+          echo "==> 部署 Windows 安装包"
+          test -f release/tukorder-setup.exe || (echo "缺少 release/tukorder-setup.exe" && exit 1)
+          test -f release/windows_version.json || (echo "缺少 release/windows_version.json" && exit 1)
+          ls -lh release/tukorder-setup.exe release/windows_version.json
+          ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "mkdir -p ${REMOTE}/downloads && chown -R www:www ${REMOTE}/downloads"
+          scp $SCP_OPTS release/tukorder-setup.exe "${SSH_USER}@${SSH_HOST}:${REMOTE}/downloads/tukorder-setup.exe"
+          scp $SCP_OPTS release/windows_version.json "${SSH_USER}@${SSH_HOST}:${REMOTE}/windows_version.json"
+          ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "chown www:www ${REMOTE}/downloads/tukorder-setup.exe ${REMOTE}/windows_version.json && ls -lh ${REMOTE}/downloads/tukorder-setup.exe"
+          echo "==> 触发后端合并版本信息"
+          ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "systemctl restart tukorder-api.service && sleep 2"
+          curl -sf "https://api.imageok.cn/api/v1/app/version"
+          echo ""
+          curl -sfI "https://api.imageok.cn/downloads/tukorder-setup.exe" | head -n 3
+          echo "Windows 包部署完成"
+
+      - name: 推 tag 时附加到 Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/tukorder-setup.exe
+            release/windows_version.json
+          draft: false
+          prerelease: false

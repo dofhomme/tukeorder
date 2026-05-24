@@ -43,4 +43,8 @@ class AppConfig {
   /// 默认 APK 直链（API 服务器托管，App 内下载）
   static const String defaultApkDownloadUrl =
       'https://api.imageok.cn/downloads/tukorder.apk';
+
+  /// 默认 Windows 安装包直链（Inno Setup 生成的 .exe）
+  static const String defaultWindowsDownloadUrl =
+      'https://api.imageok.cn/downloads/tukorder-setup.exe';
 }

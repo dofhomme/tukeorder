@@ -232,6 +232,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_thermal_printer_windows:
+    dependency: "direct main"
+    description:
+      name: flutter_thermal_printer_windows
+      sha256: "78cb55ff09bafa957cc22207a893cd78bdfffd38a4c8af44cae1b2f681ff71fe"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "0.0.1"
   flutter_web_plugins:
     dependency: transitive
     description: flutter

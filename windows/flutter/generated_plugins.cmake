@@ -4,6 +4,7 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   file_selector_windows
+  flutter_thermal_printer_windows
   permission_handler_windows
   print_bluetooth_thermal
   url_launcher_windows

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/print_template_settings.dart';
 import '../widgets/logo_preview_stub.dart'
@@ -118,42 +119,32 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: Text(
-                '便携开单机请先在手机「设置→蓝牙」配对（PIN 常见 0000），再在本页刷新。',
+                PlatformHelper.isWindows
+                    ? '请先在 Windows 设置 → 蓝牙 中配对打印机（PIN 常见 0000），再在本页刷新。'
+                    : '便携开单机请先在手机「设置→蓝牙」配对（PIN 常见 0000），再在本页刷新。',
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
               ),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            child: Row(
+            child: Wrap(
+              spacing: 4,
               children: [
-                TextButton.icon(
-                  onPressed: openAppSettings,
-                  icon: const Icon(Icons.settings, size: 18),
-                  label: const Text('应用权限'),
-                ),
+                if (!PlatformHelper.isWindows)
+                  TextButton.icon(
+                    onPressed: openAppSettings,
+                    icon: const Icon(Icons.settings, size: 18),
+                    label: const Text('应用权限'),
+                  ),
+                if (PlatformHelper.isWindows)
+                  TextButton.icon(
+                    onPressed: _openWindowsBluetoothSettings,
+                    icon: const Icon(Icons.settings_bluetooth, size: 18),
+                    label: const Text('打开 Windows 蓝牙设置'),
+                  ),
                 if (!PlatformHelper.isDemoMode)
                   TextButton.icon(
-                    onPressed: () {
-                      showDialog<void>(
-                        context: context,
-                        builder: (ctx) => AlertDialog(
-                          title: const Text('如何配对打印机'),
-                          content: const Text(
-                            '1. 打开手机的「设置 → 蓝牙」\n'
-                            '2. 打印机开机并进入配对模式\n'
-                            '3. 在系统蓝牙列表里点你的打印机\n'
-                            '4. 输入 PIN（常见 0000 或 1234）\n'
-                            '5. 配对成功后回到本 App，点右上角刷新',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(ctx),
-                              child: const Text('知道了'),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
+                    onPressed: _showPairingHelp,
                     icon: const Icon(Icons.bluetooth, size: 18),
                     label: const Text('如何配对'),
                   ),
@@ -186,11 +177,17 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
                           const SizedBox(height: 12),
                           Text(
                             PlatformHelper.isDemoMode
-                                ? '电脑预览无法扫描真机打印机\n请安装 Android APK 后测试'
-                                : '1. 打印机开机、进入配对模式\n'
-                                    '2. 手机「设置→蓝牙」搜索并配对（PIN: 0000 或 1234）\n'
-                                    '3. 回到本页点右上角刷新\n'
-                                    '4. 选中设备后点「连接」',
+                                ? '当前平台无真实打印通道\n请使用 Android APK 或 Windows 安装包'
+                                : (PlatformHelper.isWindows
+                                    ? '1. 打印机开机、进入配对模式\n'
+                                        '2. Windows「设置→蓝牙」中点「添加设备」并配对\n'
+                                        '   （PIN: 0000 或 1234）\n'
+                                        '3. 回到本页点右上角刷新\n'
+                                        '4. 选中设备后点「连接」'
+                                    : '1. 打印机开机、进入配对模式\n'
+                                        '2. 手机「设置→蓝牙」搜索并配对（PIN: 0000 或 1234）\n'
+                                        '3. 回到本页点右上角刷新\n'
+                                        '4. 选中设备后点「连接」'),
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: Colors.grey.shade700,
@@ -355,6 +352,49 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
               await _service.setPaperWidth(80);
               setState(() => _paperWidth = 80);
             },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openWindowsBluetoothSettings() async {
+    final uri = Uri.parse('ms-settings:bluetooth');
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok && mounted) {
+        _toast('打开蓝牙设置失败，请手动从「开始 → 设置 → 蓝牙」进入');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _toast('打开失败: $e');
+    }
+  }
+
+  void _showPairingHelp() {
+    final isWin = PlatformHelper.isWindows;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('如何配对打印机'),
+        content: Text(
+          isWin
+              ? '1. 打印机开机并进入配对模式\n'
+                  '2. Windows：开始 → 设置 → 蓝牙和其它设备\n'
+                  '3. 点「添加蓝牙或其它设备」→ 选择「蓝牙」\n'
+                  '4. 在列表中点你的打印机型号\n'
+                  '5. 如需 PIN，常见 0000 或 1234\n'
+                  '6. 配对成功后，回到本 App 点右上角刷新'
+              : '1. 打开手机的「设置 → 蓝牙」\n'
+                  '2. 打印机开机并进入配对模式\n'
+                  '3. 在系统蓝牙列表里点你的打印机\n'
+                  '4. 输入 PIN（常见 0000 或 1234）\n'
+                  '5. 配对成功后回到本 App，点右上角刷新',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('知道了'),
           ),
         ],
       ),

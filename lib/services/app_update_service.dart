@@ -14,7 +14,9 @@ import '../utils/platform_detect_stub.dart'
 import 'platform_api.dart';
 import 'platform_config_service.dart';
 
-/// 检查云端 APK 版本；支持从 API 服务器 App 内下载并安装
+/// 检查云端版本；支持从 API 服务器 App 内下载并安装：
+/// - Android：直链 APK，下载后调起系统安装器
+/// - Windows：直链 .exe（Inno Setup 安装包），下载后启动安装器
 class AppUpdateService {
   AppUpdateService._();
   static final AppUpdateService instance = AppUpdateService._();
@@ -25,12 +27,22 @@ class AppUpdateService {
 
   final Dio _dio = PlatformApi.dio();
 
-  bool get isSupported => !kIsWeb && detect.isAndroid;
+  bool get isSupported {
+    if (kIsWeb) return false;
+    return detect.isAndroid || detect.isWindows;
+  }
 
-  /// 解析最终 APK 地址（相对路径补全为平台域名）
+  bool get _isWindows => !kIsWeb && detect.isWindows;
+
+  /// 解析最终下载地址（相对路径补全为平台域名）
   static String resolveApkUrl(String? url) {
     final trimmed = (url ?? '').trim();
-    if (trimmed.isEmpty) return AppConfig.defaultApkDownloadUrl;
+    if (trimmed.isEmpty) {
+      if (!kIsWeb && detect.isWindows) {
+        return AppConfig.defaultWindowsDownloadUrl;
+      }
+      return AppConfig.defaultApkDownloadUrl;
+    }
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       return trimmed;
     }
@@ -40,11 +52,13 @@ class AppUpdateService {
     return trimmed;
   }
 
-  /// 是否走 App 内下载（.apk 直链或 API 下载路径）
+  /// 是否走 App 内下载（.apk / .exe 直链或 API 下载路径）
   static bool shouldDownloadInApp(String? url) {
     final u = resolveApkUrl(url).toLowerCase();
-    if (u.endsWith('.apk')) return true;
-    return u.contains('/downloads/') || u.contains('/api/v1/app/apk');
+    if (u.endsWith('.apk') || u.endsWith('.exe')) return true;
+    return u.contains('/downloads/') ||
+        u.contains('/api/v1/app/apk') ||
+        u.contains('/api/v1/app/windows');
   }
 
   Future<AppUpdateInfo?> checkForUpdate({
@@ -76,7 +90,7 @@ class AppUpdateService {
       final map = PlatformApi.asMap(parsed.data);
       if (map == null) return null;
 
-      final info = AppUpdateInfo.fromJson(map);
+      final info = AppUpdateInfo.fromJson(map, windows: _isWindows);
       if (info.build <= 0 || info.version.isEmpty) return null;
 
       final prefs = await SharedPreferences.getInstance();
@@ -115,12 +129,20 @@ class AppUpdateService {
     }
   }
 
-  /// App 内下载 APK 并调起系统安装器
+  /// App 内下载安装包并启动安装器。
+  ///
+  /// 方法名保持向后兼容；内部按平台分支：
+  /// - Android → 下载 .apk，FileProvider 调起系统安装器
+  /// - Windows → 下载 .exe（Inno Setup），用 `start <setup>` 启动安装器，
+  ///   安装器会要求关闭当前 App 后写入新版本。
   Future<String?> downloadAndInstallApk(
     String url, {
     void Function(double progress)? onProgress,
   }) async {
-    if (!isSupported) return '仅 Android 支持应用内更新';
+    if (!isSupported) return '当前平台不支持应用内更新';
+    if (_isWindows) {
+      return _downloadAndRunWindowsSetup(url, onProgress: onProgress);
+    }
 
     final target = resolveApkUrl(url);
     if (!shouldDownloadInApp(target)) {
@@ -206,6 +228,89 @@ class AppUpdateService {
       return result.message.isNotEmpty
           ? result.message
           : '安装程序未响应，请重试';
+    } catch (e) {
+      return PlatformApi.errorMessage(e);
+    }
+  }
+
+  /// Windows 桌面端：下载 .exe 安装包并启动 Inno Setup 安装器。
+  Future<String?> _downloadAndRunWindowsSetup(
+    String url, {
+    void Function(double progress)? onProgress,
+  }) async {
+    final target = resolveApkUrl(url);
+    if (!shouldDownloadInApp(target)) {
+      return await openDownload(target);
+    }
+
+    final dir = await getTemporaryDirectory();
+    final setupDir = Directory('${dir.path}/tukorder_update');
+    if (!await setupDir.exists()) {
+      await setupDir.create(recursive: true);
+    }
+    final file = File('${setupDir.path}/tukorder-setup.exe');
+    if (await file.exists()) {
+      try {
+        await file.delete();
+      } catch (_) {}
+    }
+
+    Future<void> cleanupBroken() async {
+      try {
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+    }
+
+    try {
+      await _dio.download(
+        target,
+        file.path,
+        options: Options(
+          followRedirects: true,
+          receiveTimeout: const Duration(minutes: 30),
+          validateStatus: (code) => code != null && code >= 200 && code < 400,
+        ),
+        onReceiveProgress: (received, total) {
+          if (total > 0) {
+            onProgress?.call(received / total);
+          } else {
+            onProgress?.call(0);
+          }
+        },
+      );
+    } catch (e) {
+      await cleanupBroken();
+      return '下载失败：${PlatformApi.errorMessage(e)}';
+    }
+
+    if (!await file.exists()) return '下载失败，未找到安装包';
+    final size = await file.length();
+    if (size < 1024 * 1024) {
+      await cleanupBroken();
+      return '下载失败，安装包不完整（${(size / 1024).toStringAsFixed(0)} KB）';
+    }
+    // PE/MZ 魔数校验（Windows 可执行 = 0x4D 0x5A）
+    try {
+      final head = await file.openRead(0, 2).first;
+      if (head.length < 2 || head[0] != 0x4D || head[1] != 0x5A) {
+        await cleanupBroken();
+        return '下载文件不是有效的 Windows 安装程序';
+      }
+    } catch (_) {
+      await cleanupBroken();
+      return '校验安装包失败，请重试';
+    }
+
+    onProgress?.call(1.0);
+
+    try {
+      // OpenFilex 在 Windows 上等同于 ShellExecute "open"，会启动安装器。
+      // 由 Inno Setup 的 CloseApplications=yes 自动关闭当前进程并替换。
+      final result = await OpenFilex.open(file.path);
+      if (result.type == ResultType.done) return null;
+      return result.message.isNotEmpty
+          ? result.message
+          : '无法启动安装程序，请双击：${file.path}';
     } catch (e) {
       return PlatformApi.errorMessage(e);
     }

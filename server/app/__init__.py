@@ -95,16 +95,30 @@ def ensure_user(client_id, phone=None, password=None):
 
 
 def _app_version_config():
-    """App 版本检查配置：优先环境变量，其次 server/app_version.json。"""
+    """App 版本检查配置：优先环境变量，其次 server/app_version.json，
+    最后合并 server/windows_version.json（由 build-windows.yml 部署生成）。
+
+    返回字段：
+    - Android: version / build / forceUpdate / downloadUrl / notes
+    - Windows: windowsVersion / windowsBuild / windowsDownloadUrl /
+              windowsReleaseNotes（缺失时客户端按平台回退默认值）
+    """
     defaults = {
         'version': '1.0.0',
         'build': 1,
         'forceUpdate': False,
         'downloadUrl': 'https://api.imageok.cn/downloads/tukorder.apk',
         'notes': '',
+        'windowsVersion': '1.0.0',
+        'windowsBuild': 1,
+        'windowsDownloadUrl': 'https://api.imageok.cn/downloads/tukorder-setup.exe',
+        'windowsReleaseNotes': '',
     }
-    path = os.path.join(os.path.dirname(__file__), '..', 'app_version.json')
-    if os.path.isfile(path):
+    base_dir = os.path.join(os.path.dirname(__file__), '..')
+    for fname in ('app_version.json', 'windows_version.json'):
+        path = os.path.join(base_dir, fname)
+        if not os.path.isfile(path):
+            continue
         try:
             with open(path, encoding='utf-8') as f:
                 file_cfg = json.load(f)
@@ -135,12 +149,30 @@ def _app_version_config():
     if env_notes is not None:
         defaults['notes'] = env_notes.strip()
 
+    env_win_url = (os.environ.get('APP_WINDOWS_DOWNLOAD_URL') or '').strip()
+    if env_win_url:
+        defaults['windowsDownloadUrl'] = env_win_url
+
+    env_win_build = (os.environ.get('APP_WINDOWS_BUILD') or '').strip()
+    if env_win_build.isdigit():
+        defaults['windowsBuild'] = int(env_win_build)
+
+    env_win_version = (os.environ.get('APP_WINDOWS_VERSION') or '').strip()
+    if env_win_version:
+        defaults['windowsVersion'] = env_win_version
+
     return defaults
 
 
 def _apk_file_path():
     return os.path.normpath(
         os.path.join(os.path.dirname(__file__), '..', 'downloads', 'tukorder.apk')
+    )
+
+
+def _windows_setup_path():
+    return os.path.normpath(
+        os.path.join(os.path.dirname(__file__), '..', 'downloads', 'tukorder-setup.exe')
     )
 
 
@@ -160,9 +192,25 @@ def app_apk_download():
     )
 
 
+@app.route('/downloads/tukorder-setup.exe')
+@app.route('/api/v1/app/windows')
+def app_windows_setup_download():
+    """Windows 桌面版直链下载（Inno Setup 安装包）。"""
+    path = _windows_setup_path()
+    if not os.path.isfile(path):
+        return fail('Windows 安装包尚未上传，请稍后再试', http_status=404)
+    return send_file(
+        path,
+        mimetype='application/octet-stream',
+        as_attachment=True,
+        download_name='tukorder-setup.exe',
+        conditional=True,
+    )
+
+
 @app.route('/api/v1/app/version')
 def app_version():
-    """返回最新 APK 版本信息，供客户端比对 build 号。"""
+    """返回最新 Android + Windows 版本信息，供客户端按平台比对 build 号。"""
     return ok(_app_version_config())
 
 
