@@ -591,7 +591,8 @@ class TeamService {
     if (prefsUp.ok) {
       parts.add('个人设置');
     } else if (prefsUp.error != null) {
-      return (ok: false, error: prefsUp.error ?? '设置备份失败', summary: '');
+      // 设置备份失败不阻断商品/订单上传（旧版 API 可能未部署 prefs）
+      parts.add('设置备份跳过：${prefsUp.error}');
     }
     return (
       ok: true,

@@ -12,10 +12,13 @@ Get-ChildItem $pubCache -Recurse -Filter 'build.gradle' -ErrorAction SilentlyCon
     }
 
 $py = Join-Path $PSScriptRoot 'patch_bluetooth_bonded.py'
+$pyCn = Join-Path $PSScriptRoot 'patch_print_content_chinese.py'
 if (Get-Command python -ErrorAction SilentlyContinue) {
     python $py $pubCache
+    python $pyCn $pubCache
 } elseif (Get-Command python3 -ErrorAction SilentlyContinue) {
     python3 $py $pubCache
+    python3 $pyCn $pubCache
 }
 
 Write-Host 'Android plugin patch done.' -ForegroundColor Green

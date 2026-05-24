@@ -242,6 +242,51 @@ class BluetoothPrinterService implements PrinterService {
 
   // ============== 打印 ==============
 
+  int _lineWidthForPaper(int mm) => mm == 80 ? 48 : 32;
+
+  /// 按纸宽折行，避免单行过长导致热敏机乱码或不换行
+  Iterable<String> _wrapTextLines(String text, int lineWidth) sync* {
+    for (final raw in text.split('\n')) {
+      final line = raw.replaceAll('\r', '');
+      if (line.isEmpty) {
+        yield '';
+        continue;
+      }
+      var i = 0;
+      while (i < line.length) {
+        final end = i + lineWidth < line.length ? i + lineWidth : line.length;
+        yield line.substring(i, end);
+        i = end;
+      }
+    }
+  }
+
+  bp.LineText _textLine(
+    String content, {
+    bool center = false,
+    bool bold = false,
+    int zoom = 1,
+    int linefeed = 1,
+  }) =>
+      bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: content,
+        weight: bold ? 1 : 0,
+        fontZoom: zoom,
+        align: center ? bp.LineText.ALIGN_CENTER : bp.LineText.ALIGN_LEFT,
+        linefeed: linefeed,
+      );
+
+  /// 单次 printReceipt（插件每次调用都会初始化+切纸，不可分批）
+  Future<void> _printReceiptOnce(List<bp.LineText> lines) async {
+    if (lines.isEmpty) return;
+    const config = <String, dynamic>{};
+    await _printer.printReceipt(config, lines);
+    // 插件 fire-and-forget，按行数等待 native 线程发完数据
+    final waitMs = (900 + lines.length * 120).clamp(1200, 15000);
+    await Future<void>.delayed(Duration(milliseconds: waitMs));
+  }
+
   Future<void> _ensureReadyToPrint() async {
     final pluginConnected = await _printer.isConnected;
     if (pluginConnected == true) {
@@ -265,66 +310,20 @@ class BluetoothPrinterService implements PrinterService {
   Future<void> printSelfTest() async {
     await _ensureReadyToPrint();
     final mm = await paperWidth();
-    final lineWidth = mm == 80 ? 48 : 32;
+    final lineWidth = _lineWidthForPaper(mm);
     final now = Formatters.dateTime(DateTime.now());
+
     final list = <bp.LineText>[
-      bp.LineText(
-        type: bp.LineText.TYPE_TEXT,
-        content: '图可开单打印',
-        weight: 1,
-        fontZoom: 2,
-        align: bp.LineText.ALIGN_CENTER,
-        linefeed: 1,
-      ),
-      bp.LineText(
-        type: bp.LineText.TYPE_TEXT,
-        content: '打印机测试页',
-        weight: 1,
-        align: bp.LineText.ALIGN_CENTER,
-        linefeed: 1,
-      ),
-      bp.LineText(
-        type: bp.LineText.TYPE_TEXT,
-        content: '-' * lineWidth,
-        align: bp.LineText.ALIGN_CENTER,
-        linefeed: 1,
-      ),
-      bp.LineText(
-        type: bp.LineText.TYPE_TEXT,
-        content: now,
-        align: bp.LineText.ALIGN_CENTER,
-        linefeed: 1,
-      ),
-      bp.LineText(
-        type: bp.LineText.TYPE_TEXT,
-        content: '纸宽: ${mm}mm',
-        align: bp.LineText.ALIGN_CENTER,
-        linefeed: 1,
-      ),
-      bp.LineText(
-        type: bp.LineText.TYPE_TEXT,
-        content: '若看到此行，说明打印正常',
-        align: bp.LineText.ALIGN_CENTER,
-        linefeed: 1,
-      ),
+      _textLine('图可开单打印', center: true, bold: true, zoom: 2),
+      _textLine('打印机测试页', center: true, bold: true),
+      _textLine('-' * lineWidth, center: true),
+      _textLine(now, center: true),
+      _textLine('纸宽: ${mm}mm', center: true),
+      _textLine('若看到此行，说明中文打印正常', center: true),
+      _textLine('ABCDEFG 1234567890', center: true),
       bp.LineText(linefeed: 3),
     ];
-    await _printLines(list);
-  }
-
-  /// 分批发送 ESC/POS，避免蓝牙缓冲溢出导致只打出部分内容
-  Future<void> _printLines(List<bp.LineText> lines) async {
-    if (lines.isEmpty) return;
-    const config = <String, dynamic>{};
-    const chunkSize = 28;
-    for (var i = 0; i < lines.length; i += chunkSize) {
-      final end = i + chunkSize < lines.length ? i + chunkSize : lines.length;
-      await _printer.printReceipt(config, lines.sublist(i, end));
-      if (end < lines.length) {
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-      }
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 500));
+    await _printReceiptOnce(list);
   }
 
   @override
@@ -332,55 +331,34 @@ class BluetoothPrinterService implements PrinterService {
     if (text.trim().isEmpty) return false;
     await _ensureReadyToPrint();
     final template = await PrintTemplateService.instance.loadWithDefaults();
+    final mm = await paperWidth();
+    final lineWidth = _lineWidthForPaper(mm);
     final list = <bp.LineText>[];
 
     if (template.headerTitle.isNotEmpty) {
-      list.add(bp.LineText(
-        type: bp.LineText.TYPE_TEXT,
-        content: template.headerTitle,
-        weight: 1,
-        fontZoom: template.enlargeHeaderFont ? 2 : 1,
-        align: bp.LineText.ALIGN_CENTER,
-        linefeed: 1,
+      list.add(_textLine(
+        template.headerTitle,
+        center: true,
+        bold: true,
+        zoom: template.enlargeHeaderFont ? 2 : 1,
       ));
     }
-  final timeStr = Formatters.dateTime(template.effectiveTime);
-    list.add(bp.LineText(
-      type: bp.LineText.TYPE_TEXT,
-      content: timeStr,
-      align: bp.LineText.ALIGN_CENTER,
-      linefeed: 1,
-    ));
-    list.add(bp.LineText(
-      type: bp.LineText.TYPE_TEXT,
-      content: '-' * ((await paperWidth()) == 80 ? 48 : 32),
-      align: bp.LineText.ALIGN_CENTER,
-      linefeed: 1,
-    ));
+    final timeStr = Formatters.dateTime(template.effectiveTime);
+    list.add(_textLine(timeStr, center: true));
+    list.add(_textLine('-' * lineWidth, center: true));
 
-    for (final line in text.split('\n')) {
-      list.add(bp.LineText(
-        type: bp.LineText.TYPE_TEXT,
-        content: line,
-        align: bp.LineText.ALIGN_LEFT,
-        linefeed: 1,
-      ));
+    for (final line in _wrapTextLines(text, lineWidth)) {
+      list.add(_textLine(line));
     }
 
     if (template.footerText.isNotEmpty) {
       list.add(bp.LineText(linefeed: 1));
-      list.add(bp.LineText(
-        type: bp.LineText.TYPE_TEXT,
-        content: template.footerText,
-        align: bp.LineText.ALIGN_CENTER,
-        linefeed: 1,
-      ));
+      list.add(_textLine(template.footerText, center: true));
     }
     list.add(bp.LineText(linefeed: 2));
 
     try {
-      await _printLines(list);
-      final mm = await paperWidth();
+      await _printReceiptOnce(list);
       _lastPreview = PrintPreview(
         order: Order(orderNo: 'CUSTOM', totalAmount: 0, totalQuantity: 0),
         shopName: template.headerTitle,
@@ -438,13 +416,13 @@ class BluetoothPrinterService implements PrinterService {
     );
 
     try {
-      await _printLines(list);
+      await _printReceiptOnce(list);
 
       if (template.printPaymentQr) {
         final qrLines = await _buildPaymentQrLines(template, mm);
         if (qrLines.isNotEmpty) {
-          await Future<void>.delayed(const Duration(milliseconds: 600));
-          await _printLines(qrLines);
+          await Future<void>.delayed(const Duration(milliseconds: 800));
+          await _printReceiptOnce(qrLines);
         }
       }
 

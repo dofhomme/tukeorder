@@ -11,5 +11,6 @@ find "${PUB_CACHE:-$HOME/.pub-cache}" -path '*/bluetooth_print_v2-*/android/buil
 done
 
 python3 "$ROOT/tool/patch_bluetooth_bonded.py" "${PUB_CACHE:-$HOME/.pub-cache}" || python "$ROOT/tool/patch_bluetooth_bonded.py" "${PUB_CACHE:-$HOME/.pub-cache}"
+python3 "$ROOT/tool/patch_print_content_chinese.py" "${PUB_CACHE:-$HOME/.pub-cache}" || python "$ROOT/tool/patch_print_content_chinese.py" "${PUB_CACHE:-$HOME/.pub-cache}"
 
 echo "Android plugin patch done."

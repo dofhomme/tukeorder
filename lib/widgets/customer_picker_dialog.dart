@@ -253,11 +253,14 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final screenW = MediaQuery.sizeOf(context).width;
+    final screenH = MediaQuery.sizeOf(context).height;
     return AlertDialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       title: const Text('选择客户'),
       content: SizedBox(
-        width: 400,
-        height: 440,
+        width: screenW > 480 ? 400 : screenW - 40,
+        height: (screenH * 0.55).clamp(320.0, 440.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -406,67 +409,124 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
     final isRecent = c.id.startsWith('recent:');
     final canManage = _canManage;
 
-    String? subtitle;
-    if (c.phone != null && c.phone!.isNotEmpty) {
-      subtitle = c.phone;
-    }
-    if (isRecent) {
-      subtitle = subtitle == null ? '来自历史开单' : '$subtitle · 来自历史开单';
-    }
-    if (subtitleSuffix != null) {
-      subtitle = subtitle == null
-          ? subtitleSuffix
-          : '$subtitle · $subtitleSuffix';
-    }
+    final phone = (c.phone != null && c.phone!.isNotEmpty) ? c.phone! : null;
+    final metaParts = <String>[
+      if (phone != null) phone,
+      if (isRecent) '历史开单',
+    ];
 
-    return ListTile(
-      dense: true,
-      leading: CircleAvatar(
-        radius: 18,
-        backgroundColor: AppColors.toolbarBlue.withValues(alpha: 0.12),
-        child: Text(
-          c.name.isNotEmpty ? c.name.substring(0, 1) : '?',
-          style: const TextStyle(
-            color: AppColors.toolbarBlue,
-            fontWeight: FontWeight.bold,
-          ),
+    return InkWell(
+      onTap: () => _selectCustomer(c),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            CircleAvatar(
+              radius: 18,
+              backgroundColor: AppColors.toolbarBlue.withValues(alpha: 0.12),
+              child: Text(
+                c.name.isNotEmpty ? c.name.substring(0, 1) : '?',
+                style: const TextStyle(
+                  color: AppColors.toolbarBlue,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (metaParts.isNotEmpty || subtitleSuffix != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Row(
+                        children: [
+                          if (metaParts.isNotEmpty)
+                            Expanded(
+                              child: Text(
+                                metaParts.join(' · '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey.shade600,
+                                ),
+                              ),
+                            ),
+                          if (subtitleSuffix != null) ...[
+                            if (metaParts.isNotEmpty) const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                subtitleSuffix,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.grey.shade500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (canManage)
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert, size: 20),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                onSelected: (action) {
+                  switch (action) {
+                    case 'save':
+                      _saveRecentToLibrary(c);
+                    case 'edit':
+                      _editCustomer(c);
+                    case 'delete':
+                      _deleteCustomer(c);
+                  }
+                },
+                itemBuilder: (ctx) => [
+                  if (isRecent)
+                    const PopupMenuItem(
+                      value: 'save',
+                      child: Text('保存到客户库'),
+                    ),
+                  PopupMenuItem(
+                    value: 'edit',
+                    child: Text(isRecent ? '保存并修改' : '修改'),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Text('删除', style: TextStyle(color: Colors.red)),
+                  ),
+                ],
+              )
+            else if (selected)
+              const Icon(Icons.check, color: Colors.green, size: 22),
+            if (canManage && selected)
+              const Padding(
+                padding: EdgeInsets.only(left: 2),
+                child: Icon(Icons.check, color: Colors.green, size: 20),
+              ),
+          ],
         ),
       ),
-      title: Text(c.name),
-      subtitle: subtitle != null ? Text(subtitle) : null,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (canManage) ...[
-            if (isRecent)
-              IconButton(
-                icon: const Icon(Icons.person_add_alt_1_outlined, size: 20),
-                tooltip: '保存到客户库',
-                onPressed: () => _saveRecentToLibrary(c),
-              ),
-            IconButton(
-              icon: const Icon(Icons.edit_outlined, size: 20),
-              tooltip: isRecent ? '保存并修改' : '修改',
-              onPressed: () => _editCustomer(c),
-            ),
-            IconButton(
-              icon: const Icon(
-                Icons.delete_outline,
-                size: 20,
-                color: Colors.red,
-              ),
-              tooltip: isRecent ? '从最近列表移除' : '删除',
-              onPressed: () => _deleteCustomer(c),
-            ),
-          ],
-          if (selected)
-            const Padding(
-              padding: EdgeInsets.only(left: 4),
-              child: Icon(Icons.check, color: Colors.green, size: 22),
-            ),
-        ],
-      ),
-      onTap: () => _selectCustomer(c),
     );
   }
 }

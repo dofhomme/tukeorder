@@ -1,5 +1,5 @@
 #!/bin/bash
-# 在服务器 /www/wwwroot/tukorder 执行：导入团队表 + 重启 API + 自检
+# 在服务器 /www/wwwroot/tukorder 执行：导入团队表 + 迁移 + 重启 API + 自检
 set -euo pipefail
 APP=/www/wwwroot/tukorder
 cd "$APP"
@@ -17,6 +17,13 @@ set +a
 echo "==> MySQL: import schema_team.sql"
 mysql -h"${DB_HOST:-127.0.0.1}" -P"${DB_PORT:-3306}" -u"$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" < schema_team.sql
 
+for mig in migrations/013_team_shop_logo.sql migrations/014_team_app_prefs.sql; do
+  if [[ -f "$mig" ]]; then
+    echo "==> MySQL: $mig"
+    mysql -h"${DB_HOST:-127.0.0.1}" -P"${DB_PORT:-3306}" -u"$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" < "$mig"
+  fi
+done
+
 echo "==> Restart API"
 systemctl restart tukorder-api.service
 sleep 2
@@ -31,5 +38,7 @@ echo "==> Public health"
 curl -sf "https://api.imageok.cn/api/v1/health/team" && echo ""
 curl -sf -o /dev/null -w "team/me HTTP %{http_code}\n" \
   "https://api.imageok.cn/api/v1/team/me?clientId=00000000-0000-0000-0000-000000000001"
+curl -sf -o /dev/null -w "team/prefs HTTP %{http_code}\n" \
+  "https://api.imageok.cn/api/v1/team/prefs?clientId=00000000-0000-0000-0000-000000000001"
 
 echo "TEAM_DEPLOY_OK"
