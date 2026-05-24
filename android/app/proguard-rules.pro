@@ -17,3 +17,9 @@
 
 # 保留注解与泛型签名，避免 R8 误删
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+
+# ML Kit / CameraX（mobile_scanner 扫码）
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**

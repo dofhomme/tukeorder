@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../services/auth_service.dart';
 import '../services/permission_service.dart';
 import '../services/shop_logo_storage.dart';
 import '../services/shop_settings_service.dart';
@@ -24,6 +25,8 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
 
   String? _logoPath;
   bool _loading = true;
+  bool _loggedIn = false;
+  String? _syncHint;
 
   @override
   void initState() {
@@ -32,6 +35,18 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
   }
 
   Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _syncHint = null;
+    });
+    _loggedIn = await AuthService.instance.isLoggedIn;
+    if (_loggedIn) {
+      final cloud = await TeamService.instance.pullShopToLocal();
+      if (!mounted) return;
+      if (!cloud.ok) {
+        _syncHint = '云端同步失败：${cloud.error ?? "未知错误"}，已显示本地数据';
+      }
+    }
     final s = await ShopSettingsService.instance.load();
     if (!mounted) return;
     setState(() {
@@ -42,6 +57,27 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
       _logoPath = s.logoPath;
       _loading = false;
     });
+  }
+
+  Future<void> _refreshFromCloud() async {
+    if (!await AuthService.instance.isLoggedIn) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请先登录后再同步')),
+      );
+      return;
+    }
+    setState(() => _loading = true);
+    final cloud = await TeamService.instance.pullShopToLocal();
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          cloud.ok ? '已从云端刷新店铺资料' : '同步失败：${cloud.error ?? "未知错误"}',
+        ),
+      ),
+    );
   }
 
   @override
@@ -134,6 +170,12 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
       appBar: AppBar(
         title: Text(readOnly ? '店铺资料（只读）' : '店铺 / 个人资料'),
         actions: [
+          if (_loggedIn)
+            IconButton(
+              icon: const Icon(Icons.cloud_download_outlined),
+              tooltip: '从云端刷新',
+              onPressed: _loading ? null : _refreshFromCloud,
+            ),
           if (!readOnly)
             TextButton(
               onPressed: _save,
@@ -150,6 +192,14 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+          if (_syncHint != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Text(
+                _syncHint!,
+                style: const TextStyle(color: Colors.orange, fontSize: 13),
+              ),
+            ),
           if (readOnly)
             const Padding(
               padding: EdgeInsets.only(bottom: 16),

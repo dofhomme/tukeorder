@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -10,6 +12,7 @@ class ShopLogoStorage {
 
   static const _dirName = 'shop_logo';
   static const _fileName = 'logo.jpg';
+  static const _maxUploadBytes = 512 * 1024;
 
   Future<File> get _logoFile async {
     final dir = await getApplicationDocumentsDirectory();
@@ -37,6 +40,44 @@ class ShopLogoStorage {
     final file = await _logoFile;
     if (await file.exists()) {
       await file.delete();
+    }
+  }
+
+  Future<Uint8List?> readBytes() async {
+    final file = await _logoFile;
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
+
+  /// 读取本地 Logo 并编码为 Base64（供云端上传）
+  Future<String?> toBase64FromPath(String? path) async {
+    File? file;
+    if (path != null && path.isNotEmpty) {
+      final candidate = File(path);
+      if (await candidate.exists()) {
+        file = candidate;
+      }
+    }
+    file ??= await _logoFile;
+    if (!await file.exists()) return null;
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty || bytes.length > _maxUploadBytes) return null;
+    return base64Encode(bytes);
+  }
+
+  /// 将云端 Base64 Logo 写入文档目录
+  Future<String?> saveFromBase64(String base64) async {
+    final raw = base64.trim();
+    if (raw.isEmpty) return null;
+    try {
+      final bytes = base64Decode(raw);
+      if (bytes.isEmpty || bytes.length > _maxUploadBytes) return null;
+      final dest = await _logoFile;
+      await dest.parent.create(recursive: true);
+      await dest.writeAsBytes(bytes, flush: true);
+      return dest.path;
+    } catch (_) {
+      return null;
     }
   }
 

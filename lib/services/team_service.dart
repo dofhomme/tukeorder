@@ -13,6 +13,7 @@ import 'category_service.dart';
 import 'database_service.dart';
 import 'permission_service.dart';
 import 'platform_api.dart';
+import 'shop_logo_storage.dart';
 import 'shop_settings_service.dart';
 import 'stall_apply_service.dart';
 
@@ -227,6 +228,15 @@ class TeamService {
     final shop = await ShopSettingsService.instance.load();
     final base = await _baseUrl();
     final clientId = await ClientIdService.instance.getOrCreate();
+    final clearLogo = shop.logoPath == null || shop.logoPath!.isEmpty;
+    String? logoBase64;
+    if (!clearLogo) {
+      logoBase64 =
+          await ShopLogoStorage.instance.toBase64FromPath(shop.logoPath);
+      if (logoBase64 == null) {
+        return (ok: false, error: 'Logo 读取失败，请重新选择图片');
+      }
+    }
     try {
       final resp = await _dio.post<Map<String, dynamic>>(
         '$base/api/v1/team/shop/upload',
@@ -236,6 +246,8 @@ class TeamService {
           'address': shop.address,
           'phone': shop.phone,
           'footer': shop.footer,
+          if (clearLogo) 'clearLogo': true,
+          if (logoBase64 != null) 'logoBase64': logoBase64,
         },
       );
       final parsed = PlatformApi.parse(resp.data);
@@ -256,18 +268,44 @@ class TeamService {
       final parsed = PlatformApi.parse(resp.data);
       if (!parsed.ok) return (ok: false, error: parsed.message);
       final d = PlatformApi.asMap(parsed.data) ?? {};
+      if (d['hasShop'] != true) {
+        return (ok: true, error: null);
+      }
       final cur = await ShopSettingsService.instance.load();
+      final shopName = (d['shopName'] as String?)?.trim();
+      final hasLogo = d['hasLogo'] == true;
+      String? logoPath;
+      var clearLogo = false;
+      if (hasLogo) {
+        final b64 = (d['logoBase64'] as String?)?.trim();
+        if (b64 != null && b64.isNotEmpty) {
+          final savedPath = await ShopLogoStorage.instance.saveFromBase64(b64);
+          logoPath = savedPath ?? cur.logoPath;
+        }
+      } else {
+        clearLogo = true;
+        logoPath = null;
+      }
       await ShopSettingsService.instance.save(cur.copyWith(
-        name: d['shopName'] as String? ?? cur.name,
-        address: d['address'] as String?,
-        phone: d['phone'] as String?,
-        footer: d['footer'] as String? ?? cur.footer,
-        logoPath: cur.logoPath,
+        name: (shopName != null && shopName.isNotEmpty) ? shopName : cur.name,
+        address: _nullableText(d['address']),
+        phone: _nullableText(d['phone']),
+        footer: (d['footer'] as String?)?.trim().isNotEmpty == true
+            ? (d['footer'] as String).trim()
+            : cur.footer,
+        logoPath: logoPath,
+        clearLogo: clearLogo,
       ));
       return (ok: true, error: null);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e));
     }
+  }
+
+  String? _nullableText(dynamic raw) {
+    if (raw == null) return null;
+    final s = raw.toString().trim();
+    return s.isEmpty ? null : s;
   }
 
   Future<({bool ok, String? error})> uploadOrder(Order order) async {
@@ -373,14 +411,19 @@ class TeamService {
         return (ok: false, error: parsed.message, count: 0);
       }
       var count = 0;
+      String? lastItemError;
       for (final item in PlatformApi.asList(parsed.data)) {
         if (item is! Map) continue;
-        final order = _orderFromCloudJson(Map<String, dynamic>.from(item));
-        if (order == null) continue;
-        await DatabaseService.instance.upsertOrderFromCloud(order);
-        count++;
+        try {
+          final order = _orderFromCloudJson(Map<String, dynamic>.from(item));
+          if (order == null) continue;
+          await DatabaseService.instance.upsertOrderFromCloud(order);
+          count++;
+        } catch (e) {
+          lastItemError = PlatformApi.errorMessage(e);
+        }
       }
-      return (ok: true, error: null, count: count);
+      return (ok: true, error: lastItemError, count: count);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e), count: 0);
     }
@@ -392,17 +435,22 @@ class TeamService {
     }
     final orders = await DatabaseService.instance.recentOrders(limit: 10000);
     var count = 0;
+    var attempted = 0;
     String? lastError;
     for (final brief in orders) {
       if (brief.id == null) continue;
       final order = await DatabaseService.instance.getOrderWithItems(brief.id!);
       if (order == null) continue;
+      attempted++;
       final r = await uploadOrder(order);
       if (r.ok) {
         count++;
       } else {
         lastError = r.error;
       }
+    }
+    if (attempted == 0) {
+      return (ok: true, error: null, count: 0);
     }
     if (count == 0 && lastError != null) {
       return (ok: false, error: lastError, count: 0);
@@ -415,23 +463,52 @@ class TeamService {
     if (!await AuthService.instance.isLoggedIn) {
       return (ok: false, error: '请先登录', summary: '');
     }
+    final parts = <String>[];
+    final warnings = <String>[];
+
     final cat = await pullCatalogToLocal();
-    if (!cat.ok) {
-      return (ok: false, error: cat.error ?? '商品同步失败', summary: '');
+    if (cat.ok) {
+      if (cat.count > 0) parts.add('${cat.count} 个商品');
+    } else {
+      warnings.add(cat.error ?? '商品同步失败');
     }
-    await CategoryService.instance.pullFromCloud();
+
+    final categories = await CategoryService.instance.pullFromCloud();
+    if (categories.ok) {
+      if (categories.count > 0) parts.add('${categories.count} 个分类');
+    } else {
+      warnings.add(categories.error ?? '分类同步失败');
+    }
+
     final shop = await pullShopToLocal();
-    if (!shop.ok) {
-      return (ok: false, error: shop.error ?? '店铺同步失败', summary: '');
+    if (shop.ok) {
+      parts.add('店铺信息');
+    } else {
+      warnings.add(shop.error ?? '店铺同步失败');
     }
+
     final orders = await pullOrdersToLocal();
-    if (!orders.ok) {
-      return (ok: false, error: orders.error ?? '订单同步失败', summary: '');
+    if (orders.ok) {
+      if (orders.count > 0) parts.add('${orders.count} 笔订单');
+      if (orders.error != null && orders.error!.isNotEmpty) {
+        warnings.add('部分订单未写入：${orders.error}');
+      }
+    } else {
+      warnings.add(orders.error ?? '订单同步失败');
+    }
+
+    if (parts.isEmpty && warnings.isNotEmpty) {
+      return (ok: false, error: warnings.join('；'), summary: '');
+    }
+
+    var summary = parts.isEmpty ? '云端数据已同步' : '已同步 ${parts.join('、')}';
+    if (warnings.isNotEmpty) {
+      summary = '$summary（${warnings.join('；')}）';
     }
     return (
       ok: true,
-      error: null,
-      summary: '已同步 ${cat.count} 个商品、${orders.count} 笔订单及店铺信息',
+      error: warnings.isEmpty ? null : warnings.join('；'),
+      summary: summary,
     );
   }
 
@@ -488,8 +565,16 @@ class TeamService {
     if (!await AuthService.instance.isLoggedIn) {
       return (ok: false, error: '未登录', message: null);
     }
-    await refreshProfile();
+    await restoreCachedProfile();
+    final profileResult = await refreshProfile();
     final profile = PermissionService.profile;
+    if (profile.role == TeamRole.none) {
+      return (
+        ok: false,
+        error: profileResult.error ?? '未加入团队，无法同步',
+        message: null,
+      );
+    }
     final parts = <String>[];
 
     if (profile.isOwner) {
@@ -501,17 +586,20 @@ class TeamService {
       }
     } else if (profile.isMember) {
       final orders = await uploadAllLocalOrders();
-      if (!orders.ok && orders.error != null) {
-        return (ok: false, error: orders.error, message: null);
-      }
       if (orders.count > 0) {
         parts.add('已上传 ${orders.count} 笔订单');
+      } else if (!orders.ok && orders.error != null) {
+        parts.add('订单上传失败：${orders.error}');
       }
     }
 
     final pull = await pullAllFromCloud();
     if (!pull.ok) {
-      return (ok: false, error: pull.error, message: null);
+      return (
+        ok: false,
+        error: pull.error,
+        message: parts.isEmpty ? null : parts.join('；'),
+      );
     }
     parts.add(pull.summary);
 

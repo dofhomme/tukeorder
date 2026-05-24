@@ -81,7 +81,9 @@ class Product {
         category: (json['category'] ?? json['分类'])?.toString(),
         stock: json['stock'] is int
             ? json['stock'] as int
-            : int.tryParse((json['stock'] ?? json['库存'] ?? '').toString()),
+            : json['stock'] is num
+                ? (json['stock'] as num).round()
+                : int.tryParse((json['stock'] ?? json['库存'] ?? '').toString()),
         barcode: (json['barcode'] ?? json['条码'])?.toString(),
         remark: (json['remark'] ?? json['备注'])?.toString(),
       );

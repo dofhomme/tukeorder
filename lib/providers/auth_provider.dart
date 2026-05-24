@@ -1,11 +1,11 @@
-import 'package:flutter/foundation.dart';
+import 'dart:async';
 
-import 'sales_sheet_provider.dart';
+import 'package:flutter/foundation.dart';
 import '../services/auth_service.dart';
 import '../services/permission_service.dart';
 import '../services/team_service.dart';
 import '../widgets/cloud_sync_action.dart';
-
+import 'sales_sheet_provider.dart';
 /// 全局登录状态：未登录时 App 仅显示登录页，禁止所有业务操作。
 class AuthProvider extends ChangeNotifier {
   bool _checked = false;
@@ -25,7 +25,7 @@ class AuthProvider extends ChangeNotifier {
     _loggedIn = await AuthService.instance.isLoggedIn;
     if (_loggedIn) {
       await TeamService.instance.restoreCachedProfile();
-      await TeamService.instance.refreshProfile();
+      unawaited(TeamService.instance.refreshProfile());
     } else {
       PermissionService.clear();
     }

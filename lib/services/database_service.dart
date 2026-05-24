@@ -47,7 +47,22 @@ class DatabaseService {
 
   static const _activeOnly = 'deleted_at IS NULL';
 
-  /// 分类/货号在库中是否已存在（含回收站软删记录，按展示名比对）
+  Future<int?> _findTrashedCategoryId(DatabaseExecutor db, String name) async {
+    final target = name.trim();
+    if (target.isEmpty) return null;
+    final rows = await db.query(
+      'product_categories',
+      columns: ['id', 'name'],
+      where: 'deleted_at IS NOT NULL',
+    );
+    for (final r in rows) {
+      final stored = r['name'] as String;
+      final display = TrashKeyHelper.decode(stored) ?? stored;
+      if (display == target) return r['id'] as int;
+    }
+    return null;
+  }
+
   Future<bool> _categoryDisplayNameExists(
     DatabaseExecutor db,
     String name,
@@ -486,20 +501,46 @@ class DatabaseService {
   Future<void> replaceCategoriesFromCloud(List<ProductCategory> cloud) async {
     final db = await database;
     await db.transaction((txn) async {
-      // 仅替换未删除分类，保留回收站记录
       await txn.delete('product_categories', where: _activeOnly);
       var order = 0;
       final now = DateTime.now().millisecondsSinceEpoch;
       for (final c in cloud) {
         final name = c.name.trim();
         if (name.isEmpty) continue;
-        if (await _categoryDisplayNameExists(txn, name)) continue;
-        await txn.insert('product_categories', {
-          'name': name,
-          'sort_order': c.sortOrder != 0 ? c.sortOrder : order,
-          'server_id': c.serverId,
-          'updated_at': now,
-        });
+        final sortOrder = c.sortOrder != 0 ? c.sortOrder : order;
+        final trashId = await _findTrashedCategoryId(txn, name);
+        if (trashId != null) {
+          await txn.update(
+            'product_categories',
+            {
+              'name': name,
+              'sort_order': sortOrder,
+              'server_id': c.serverId,
+              'updated_at': now,
+              'deleted_at': null,
+            },
+            where: 'id = ?',
+            whereArgs: [trashId],
+          );
+        } else if (!await _categoryDisplayNameExists(txn, name)) {
+          await txn.insert('product_categories', {
+            'name': name,
+            'sort_order': sortOrder,
+            'server_id': c.serverId,
+            'updated_at': now,
+          });
+        } else {
+          await txn.update(
+            'product_categories',
+            {
+              'sort_order': sortOrder,
+              'server_id': c.serverId,
+              'updated_at': now,
+            },
+            where: 'name = ? AND deleted_at IS NULL',
+            whereArgs: [name],
+          );
+        }
         order++;
       }
     });

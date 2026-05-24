@@ -9,6 +9,56 @@ from werkzeug.security import generate_password_hash
 
 from .db import get_conn
 
+_shop_logo_column_ready = False
+
+
+def _ensure_shop_logo_column():
+    """线上库自动补 logo_base64 列（兼容旧表结构）。"""
+    global _shop_logo_column_ready
+    if _shop_logo_column_ready:
+        return
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                '''SELECT COUNT(*) AS c FROM information_schema.columns
+                   WHERE table_schema = DATABASE()
+                     AND table_name = 'team_shop_settings'
+                     AND column_name = 'logo_base64' ''',
+            )
+            if not cur.fetchone()['c']:
+                cur.execute(
+                    '''ALTER TABLE team_shop_settings
+                       ADD COLUMN logo_base64 MEDIUMTEXT NULL
+                       COMMENT '店铺 Logo Base64' AFTER footer''',
+                )
+    finally:
+        conn.close()
+    _shop_logo_column_ready = True
+
+
+def _shop_payload_from_row(row):
+    if not row:
+        return {
+            'hasShop': False,
+            'shopName': '',
+            'address': '',
+            'phone': '',
+            'footer': '',
+            'hasLogo': False,
+            'logoBase64': '',
+        }
+    logo = row.get('logo_base64') or ''
+    return {
+        'hasShop': True,
+        'shopName': row['shop_name'],
+        'address': row.get('address') or '',
+        'phone': row.get('phone') or '',
+        'footer': row.get('footer') or '',
+        'hasLogo': bool(logo),
+        'logoBase64': logo,
+    }
+
 
 def _is_admin_phone(phone):
     import os
@@ -424,15 +474,22 @@ def register_team_routes(app, ok, fail):
         err = _owner_only(ctx, fail)
         if err:
             return err
+        _ensure_shop_logo_column()
         body = request.get_json(force=True, silent=True) or {}
         shop_name = (body.get('shopName') or body.get('name') or '').strip()
         if not shop_name:
             return fail('店铺名不能为空')
+        clear_logo = body.get('clearLogo') is True
+        logo_base64 = body.get('logoBase64')
+        update_logo = clear_logo or (
+            logo_base64 is not None and str(logo_base64).strip()
+        )
         conn = get_conn()
         try:
             with conn.cursor() as cur:
                 cur.execute(
-                    '''INSERT INTO team_shop_settings (owner_user_id, shop_name, address, phone, footer)
+                    '''INSERT INTO team_shop_settings
+                       (owner_user_id, shop_name, address, phone, footer)
                        VALUES (%s,%s,%s,%s,%s)
                        ON DUPLICATE KEY UPDATE
                          shop_name=VALUES(shop_name),
@@ -444,13 +501,36 @@ def register_team_routes(app, ok, fail):
                         body.get('address'), body.get('phone'), body.get('footer'),
                     ),
                 )
+                if update_logo:
+                    logo_val = None if clear_logo else str(logo_base64).strip()
+                    cur.execute(
+                        '''UPDATE team_shop_settings
+                           SET logo_base64=%s WHERE owner_user_id=%s''',
+                        (logo_val, user['id']),
+                    )
         finally:
             conn.close()
-        return ok({'shopName': shop_name}, '店铺设置已上传')
+        has_logo = False
+        if not clear_logo and logo_base64:
+            has_logo = True
+        elif not update_logo:
+            conn2 = get_conn()
+            try:
+                with conn2.cursor() as cur:
+                    cur.execute(
+                        'SELECT logo_base64 FROM team_shop_settings WHERE owner_user_id=%s',
+                        (user['id'],),
+                    )
+                    row = cur.fetchone()
+                    has_logo = bool((row or {}).get('logo_base64'))
+            finally:
+                conn2.close()
+        return ok({'shopName': shop_name, 'hasLogo': has_logo}, '店铺设置已上传')
 
     @app.route('/api/v1/team/shop')
     @_require_client_user
     def team_shop_pull(user, ctx, client_id):
+        _ensure_shop_logo_column()
         owner_id = ctx['ownerUserId']
         conn = get_conn()
         try:
@@ -462,14 +542,7 @@ def register_team_routes(app, ok, fail):
                 row = cur.fetchone()
         finally:
             conn.close()
-        if not row:
-            return ok({'shopName': '', 'address': '', 'phone': '', 'footer': ''})
-        return ok({
-            'shopName': row['shop_name'],
-            'address': row.get('address') or '',
-            'phone': row.get('phone') or '',
-            'footer': row.get('footer') or '',
-        })
+        return ok(_shop_payload_from_row(row))
 
     @app.route('/api/v1/team/orders', methods=['POST'])
     @_require_client_user

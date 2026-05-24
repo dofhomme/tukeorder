@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS team_shop_settings (
   address       VARCHAR(255) NULL,
   phone         VARCHAR(32)  NULL,
   footer        VARCHAR(255) NULL,
+  logo_base64   MEDIUMTEXT   NULL COMMENT '店铺 Logo Base64',
   updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_team_shop_owner FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB COMMENT='店铺设置（老板维护，成员只读）';
