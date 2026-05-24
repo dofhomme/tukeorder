@@ -76,7 +76,9 @@ class HomeScreen extends StatelessWidget {
     final order = await _attachCreator(raw);
     if (!alsoPrint) {
       await DatabaseService.instance.saveOrder(order);
-      await _maybeAutoStockAdjust(context, order);
+      if (context.mounted) {
+        await _maybeAutoStockAdjust(context, order);
+      }
       final cloud = await TeamService.instance.uploadOrder(order);
       if (context.mounted) {
         _toast(
@@ -114,7 +116,9 @@ class HomeScreen extends StatelessWidget {
     );
     if (ok && opts.autoSaveOrderAfterPrint) {
       await DatabaseService.instance.saveOrder(order);
-      await _maybeAutoStockAdjust(context, order);
+      if (context.mounted) {
+        await _maybeAutoStockAdjust(context, order);
+      }
       final cloud = await TeamService.instance.uploadOrder(order);
       if (context.mounted && !cloud.ok) {
         _toast(context, '已保存到本机；云端：${cloud.error ?? "上传失败"}');
@@ -133,6 +137,7 @@ class HomeScreen extends StatelessWidget {
 
   Future<void> _exportImage(BuildContext context, SalesSheetProvider sheet) async {
     final order = await sheet.buildOrder();
+    if (!context.mounted) return;
     if (order == null) {
       _toast(context, '当前无内容可导出');
       return;
@@ -208,6 +213,7 @@ class HomeScreen extends StatelessWidget {
       }
       return;
     }
+    if (!context.mounted) return;
     await _saveOrder(context, sheet, alsoPrint: true);
   }
 

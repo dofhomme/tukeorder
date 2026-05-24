@@ -234,9 +234,9 @@ class _MineTabScreenState extends State<MineTabScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              const Row(
                 children: [
-                  const AppSectionTitle('常用功能'),
+                  AppSectionTitle('常用功能'),
                 ],
               ),
               const SizedBox(height: 4),

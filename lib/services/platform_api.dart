@@ -88,3 +88,4 @@ class PlatformApi {
       e.type == DioExceptionType.connectionTimeout ||
       e.type == DioExceptionType.connectionError ||
       e.type == DioExceptionType.sendTimeout;
+}

@@ -65,7 +65,7 @@ class _LoginScreenState extends State<LoginScreen> {
       backgroundColor: AppColors.pageBg,
       body: Column(
         children: [
-          AppBrandHeader(
+          const AppBrandHeader(
             title: AppConfig.appName,
             subtitle: '商铺请先注册或登录；团队成员请使用老板分配的账号登录\n（成员不能自助注册）',
           ),

@@ -1,4 +1,4 @@
-/// 店铺 Logo 存根（不支持文件系统的平台）
+// 店铺 Logo 存根（不支持文件系统的平台）
 import 'dart:typed_data';
 
 class ShopLogoStorage {
