@@ -172,14 +172,22 @@ jobs:
           echo "部署目标: ${SSH_USER}@${SSH_HOST}:${SSH_PORT}"
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
-          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          if echo "$SSH_KEY" | grep -q 'BEGIN'; then
+            printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          else
+            echo "$SSH_KEY" | tr -d '\r\n ' | base64 -d > ~/.ssh/deploy_key
+          fi
           chmod 600 ~/.ssh/deploy_key
           if ! ssh-keygen -y -f ~/.ssh/deploy_key >/dev/null 2>&1; then
-            echo "错误: DEPLOY_SSH_KEY 私钥格式无效（请完整复制 BEGIN/END 行，勿有多余空格）"
+            echo "错误: DEPLOY_SSH_KEY 无效。请运行 tool/setup_github_deploy_secret.ps1 复制 Base64 单行私钥"
             exit 1
           fi
           echo "私钥校验通过，指纹:"
           ssh-keygen -lf ~/.ssh/deploy_key
+          FPR="$(ssh-keygen -lf ~/.ssh/deploy_key | awk '{print $2}')"
+          if [ "$FPR" = "SHA256:2U8/Q1d7WUPo6TsiQLttv+rYJxL7+DpE+MhcTDawsIw" ]; then
+            echo "警告: 仍在使用旧 RSA 私钥，请改用 tool/github_deploy_key 的 Base64（运行 setup_github_deploy_secret.ps1）"
+          fi
           ssh-keyscan -p "${SSH_PORT}" "${SSH_HOST}" >> ~/.ssh/known_hosts 2>/dev/null || true
           SSH_OPTS="-i ~/.ssh/deploy_key -o StrictHostKeyChecking=no -o UserKnownHostsFile=~/.ssh/known_hosts -p ${SSH_PORT}"
           REMOTE="/www/wwwroot/tukorder"
