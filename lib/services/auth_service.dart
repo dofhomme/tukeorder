@@ -6,8 +6,6 @@ import 'client_id_service.dart';
 import 'platform_api.dart';
 import 'stall_apply_service.dart';
 import 'team_service.dart';
-
-/// 平台账号：注册 / 登录（绑定本机 clientId）
 class AuthService {
   AuthService._();
   static final AuthService instance = AuthService._();
@@ -120,13 +118,6 @@ class AuthService {
       if (map?['team'] == null) {
         await TeamService.instance.refreshProfile();
       }
-      final sync = await TeamService.instance.syncAfterLogin();
-      if (!sync.ok) {
-        return (
-          ok: true,
-          error: '已注册，但云端同步失败：${sync.error ?? "未知错误"}',
-        );
-      }
       return (ok: true, error: null);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e));
@@ -178,13 +169,6 @@ class AuthService {
       _applyTeamFromAuth(map, isAdmin: isAdmin);
       if (map?['team'] == null) {
         await TeamService.instance.refreshProfile();
-      }
-      final sync = await TeamService.instance.syncAfterLogin();
-      if (!sync.ok) {
-        return (
-          ok: true,
-          error: '已登录，但云端同步失败：${sync.error ?? "未知错误"}',
-        );
       }
       return (ok: true, error: null);
     } catch (e) {

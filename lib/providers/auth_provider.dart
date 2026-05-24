@@ -4,6 +4,7 @@ import 'sales_sheet_provider.dart';
 import '../services/auth_service.dart';
 import '../services/permission_service.dart';
 import '../services/team_service.dart';
+import '../widgets/cloud_sync_action.dart';
 
 /// 全局登录状态：未登录时 App 仅显示登录页，禁止所有业务操作。
 class AuthProvider extends ChangeNotifier {
@@ -41,6 +42,7 @@ class AuthProvider extends ChangeNotifier {
       _clearSalesSheet();
       _loggedIn = true;
       notifyListeners();
+      scheduleCloudSyncAfterLogin();
     }
     return r;
   }
@@ -55,6 +57,7 @@ class AuthProvider extends ChangeNotifier {
       _clearSalesSheet();
       _loggedIn = true;
       notifyListeners();
+      scheduleCloudSyncAfterLogin();
     }
     return r;
   }

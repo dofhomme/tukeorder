@@ -14,9 +14,10 @@ import 'screens/login_screen.dart';
 import 'screens/main_shell_screen.dart';
 import 'services/app_update_service.dart';
 import 'services/auth_service.dart';
+import 'services/cloud_sync_coordinator.dart';
 import 'services/database_service.dart';
 import 'services/printer/printer.dart';
-import 'services/team_service.dart';
+import 'utils/app_messenger.dart';
 import 'widgets/app_update_dialog.dart';
 
 Future<void> main() async {
@@ -48,6 +49,7 @@ class TukeApp extends StatelessWidget {
           return MaterialApp(
             title: AppConfig.appName,
             debugShowCheckedModeBanner: false,
+            scaffoldMessengerKey: rootScaffoldMessengerKey,
             theme: AppTheme.light(),
             locale: const Locale('zh', 'CN'),
             supportedLocales: const [
@@ -107,11 +109,7 @@ class _BootstrapState extends State<_Bootstrap> {
 
   Future<void> _syncCloudInBackground() async {
     if (!await AuthService.instance.isLoggedIn) return;
-    try {
-      await TeamService.instance.syncCloudData();
-    } catch (_) {
-      // 启动同步失败不阻断使用，可在「同步云端数据」重试
-    }
+    CloudSyncCoordinator.runInBackground();
   }
 
   @override
