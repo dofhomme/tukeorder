@@ -33,6 +33,7 @@ class LocalDataResetService {
     'onboarding.',
     'platform.stall_application',
     'admin.wsy_cookie',
+    'shop.',
   ];
 
   /// 清空 SQLite 业务表 + 用户设置类 SharedPreferences（保留登录等）

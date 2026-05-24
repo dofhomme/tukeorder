@@ -52,8 +52,8 @@ class AboutScreen extends StatelessWidget {
           ),
           const Divider(height: 1),
           const ListTile(
-            leading: Icon(Icons.person_outline),
-            title: Text('作者'),
+            leading: Icon(Icons.copyright_outlined),
+            title: Text('版权所有'),
             trailing: Text(AppConfig.author),
           ),
           ListTile(
@@ -85,8 +85,7 @@ class AboutScreen extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(16),
             child: Text(
-              '© ${DateTime.now().year} ${AppConfig.author}\n'
-              'All rights reserved.',
+              '© ${DateTime.now().year} ${AppConfig.author} 版权所有',
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.grey, fontSize: 12),
             ),

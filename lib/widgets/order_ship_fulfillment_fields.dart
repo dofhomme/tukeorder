@@ -5,7 +5,10 @@ import '../services/order_photo_service.dart';
 import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
 
-/// 首页履约：已付款 / 已发货 / 已送货；已发货仅送货照；已发扫描多单号
+/// 首页履约：已付款 / 已发货 / 已送货
+/// - 已付款：勾选表示已收款
+/// - 已发货：点击打开快递单号扫描（可连续扫多个）
+/// - 已送货：点击拍照或从相册选择送货凭证
 class OrderShipFulfillmentFields extends StatelessWidget {
   const OrderShipFulfillmentFields({
     super.key,
@@ -34,7 +37,7 @@ class OrderShipFulfillmentFields extends StatelessWidget {
   final ValueChanged<String?> onDeliveryPhotoChanged;
   final bool enabled;
 
-  Future<void> _pickDeliveryPhoto(BuildContext context) async {
+  Future<String?> _pickDeliveryPhoto(BuildContext context) async {
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -62,30 +65,49 @@ class OrderShipFulfillmentFields extends StatelessWidget {
         ),
       ),
     );
-    if (!context.mounted || action == null) return;
+    if (!context.mounted || action == null) return null;
     switch (action) {
       case 'camera':
-        final path =
-            await OrderPhotoService.instance.pickAndSave(fromCamera: true);
-        if (path != null) onDeliveryPhotoChanged(path);
+        return OrderPhotoService.instance.pickAndSave(fromCamera: true);
       case 'gallery':
-        final path =
-            await OrderPhotoService.instance.pickAndSave(fromCamera: false);
-        if (path != null) onDeliveryPhotoChanged(path);
+        return OrderPhotoService.instance.pickAndSave(fromCamera: false);
       case 'clear':
         onDeliveryPhotoChanged(null);
+        onDeliveredChanged(false);
+        return null;
+      default:
+        return null;
     }
   }
 
-  Future<void> _openScan(BuildContext context) async {
+  Future<void> _onShippedTap(BuildContext context) async {
+    if (!enabled) return;
+    final wasShipped = isShipped;
+    final prevNos = List<String>.from(trackingNos);
     final result = await Navigator.push<List<String>>(
       context,
       MaterialPageRoute(
         builder: (_) => TrackingScanScreen(initial: trackingNos),
       ),
     );
-    if (result != null) {
-      onTrackingNosChanged(result);
+    if (result == null) {
+      if (!wasShipped && prevNos.isEmpty) onShippedChanged(false);
+      return;
+    }
+    onTrackingNosChanged(result);
+    onShippedChanged(result.isNotEmpty || wasShipped);
+  }
+
+  Future<void> _onDeliveredTap(BuildContext context) async {
+    if (!enabled) return;
+    final hadPhoto =
+        deliveryPhotoPath != null && deliveryPhotoPath!.isNotEmpty;
+    final path = await _pickDeliveryPhoto(context);
+    if (path != null) {
+      onDeliveryPhotoChanged(path);
+      onDeliveredChanged(true);
+    } else if (hadPhoto) {
+      onDeliveredChanged(true);
     }
   }
 
@@ -93,6 +115,9 @@ class OrderShipFulfillmentFields extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasPhoto =
         deliveryPhotoPath != null && deliveryPhotoPath!.isNotEmpty;
+    final shippedLabel = trackingNos.isEmpty
+        ? '已发货'
+        : '已发货(${trackingNos.length})';
 
     return Wrap(
       spacing: 6,
@@ -105,44 +130,31 @@ class OrderShipFulfillmentFields extends StatelessWidget {
           onSelected: enabled ? onPaidChanged : null,
           selectedColor: Colors.green.shade100,
         ),
-        FilterChip(
-          label: const Text('已发货'),
-          selected: isShipped,
-          onSelected: enabled ? onShippedChanged : null,
-          selectedColor: Colors.orange.shade100,
-        ),
-        FilterChip(
-          label: const Text('已送货'),
-          selected: isDelivered,
-          onSelected: enabled ? onDeliveredChanged : null,
-          selectedColor: Colors.teal.shade100,
+        ActionChip(
+          avatar: Icon(
+            isShipped || trackingNos.isNotEmpty
+                ? Icons.check_circle
+                : Icons.local_shipping_outlined,
+            size: 18,
+            color: isShipped || trackingNos.isNotEmpty
+                ? Colors.orange.shade800
+                : null,
+          ),
+          label: Text(shippedLabel),
+          backgroundColor: isShipped ? Colors.orange.shade100 : null,
+          onPressed: enabled ? () => _onShippedTap(context) : null,
         ),
         ActionChip(
           avatar: Icon(
-            trackingNos.isNotEmpty
-                ? Icons.check_circle
-                : Icons.qr_code_scanner,
+            hasPhoto ? Icons.check_circle : Icons.fact_check_outlined,
             size: 18,
-            color: trackingNos.isNotEmpty ? Colors.green : null,
+            color: hasPhoto ? Colors.teal.shade800 : null,
           ),
-          label: Text(
-            trackingNos.isEmpty ? '已发' : '已发(${trackingNos.length})',
-          ),
-          onPressed: !enabled ? null : () => _openScan(context),
+          label: const Text('已送货'),
+          backgroundColor: isDelivered ? Colors.teal.shade100 : null,
+          onPressed: enabled ? () => _onDeliveredTap(context) : null,
         ),
-        if (isShipped) ...[
-          ActionChip(
-            avatar: Icon(
-              hasPhoto ? Icons.check_circle : Icons.local_shipping_outlined,
-              size: 18,
-              color: hasPhoto ? Colors.green : null,
-            ),
-            label: const Text('送货照'),
-            onPressed:
-                !enabled ? null : () => _pickDeliveryPhoto(context),
-          ),
-          if (hasPhoto) _thumb(deliveryPhotoPath!),
-        ],
+        if (hasPhoto) _thumb(deliveryPhotoPath!),
         ...trackingNos.map(
           (no) => InputChip(
             label: Text(no, style: const TextStyle(fontSize: 12)),
@@ -150,6 +162,7 @@ class OrderShipFulfillmentFields extends StatelessWidget {
                 ? () {
                     final next = List<String>.from(trackingNos)..remove(no);
                     onTrackingNosChanged(next);
+                    if (next.isEmpty) onShippedChanged(false);
                   }
                 : null,
           ),
@@ -164,7 +177,7 @@ class OrderShipFulfillmentFields extends StatelessWidget {
       child: SizedBox(
         width: 36,
         height: 36,
-        child: logo_preview.buildLogoPreview(path),
+        child: logo_preview.buildLogoPreview(path, width: 36, height: 36),
       ),
     );
   }

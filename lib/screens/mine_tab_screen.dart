@@ -136,7 +136,11 @@ class _MineTabScreenState extends State<MineTabScreen> {
                         ? SizedBox(
                             width: 56,
                             height: 56,
-                            child: logo_preview.buildLogoPreview(_logoPath!),
+                            child: logo_preview.buildLogoPreview(
+                              _logoPath!,
+                              width: 56,
+                              height: 56,
+                            ),
                           )
                         : const Icon(Icons.person, color: Colors.white, size: 32),
                   ),

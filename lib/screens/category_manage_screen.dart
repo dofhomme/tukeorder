@@ -6,7 +6,7 @@ import '../services/database_service.dart';
 import '../services/permission_service.dart';
 import '../utils/db_load_helper.dart';
 
-/// 管理商品分类：增删改，自动同步云端（老板）
+/// 管理商品分类：增删改（云端由启动/后台同步自动拉取，增删改后老板自动上传）
 class CategoryManageScreen extends StatefulWidget {
   const CategoryManageScreen({super.key});
 
@@ -144,43 +144,11 @@ class _CategoryManageScreenState extends State<CategoryManageScreen> {
     return result;
   }
 
-  Future<void> _syncPull() async {
-    setState(() => _busy = true);
-    final r = await CategoryService.instance.pullFromCloud();
-    if (!mounted) return;
-    setState(() => _busy = false);
-    _toast(r.ok ? '已同步 ${r.count} 个分类' : (r.error ?? '失败'));
-    if (r.ok) await _reload();
-  }
-
-  Future<void> _syncUpload() async {
-    setState(() => _busy = true);
-    final r = await CategoryService.instance.uploadToCloud();
-    if (!mounted) return;
-    setState(() => _busy = false);
-    _toast(r.ok ? '已上传 ${r.count} 个分类' : (r.error ?? '失败'));
-    if (r.ok) await _reload();
-  }
-
   @override
   Widget build(BuildContext context) {
-    final isOwner = PermissionService.profile.isOwner;
     return Scaffold(
       appBar: AppBar(
         title: const Text('分类管理'),
-        actions: [
-          if (isOwner)
-            IconButton(
-              icon: const Icon(Icons.cloud_upload_outlined),
-              tooltip: '上传到云端',
-              onPressed: _busy ? null : _syncUpload,
-            ),
-          IconButton(
-            icon: const Icon(Icons.cloud_download_outlined),
-            tooltip: '从云端拉取',
-            onPressed: _busy ? null : _syncPull,
-          ),
-        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())

@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../providers/sales_sheet_provider.dart';
 import 'order_ship_fulfillment_fields.dart';
 
-/// 开单页：付款 / 发货 / 送货 / 已发扫描
+/// 开单页：已付款 / 已发货 / 已送货
 class OrderFulfillmentBar extends StatelessWidget {
   const OrderFulfillmentBar({super.key});
 

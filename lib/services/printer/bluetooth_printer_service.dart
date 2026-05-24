@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/order.dart';
 import '../../models/print_template_settings.dart';
 import '../../utils/formatters.dart';
+import '../../utils/logo_image_utils.dart';
 import '../../utils/permission_helper.dart';
 import '../advanced_settings_service.dart';
 import '../print_options_service.dart';
@@ -363,7 +364,7 @@ class BluetoothPrinterService implements PrinterService {
 
     final list = <bp.LineText>[];
 
-    await _appendLogo(list, logoPath);
+    await _appendLogo(list, logoPath, paperWidthMm: mm);
 
     if (displayShop.isNotEmpty) {
       list.add(bp.LineText(
@@ -568,15 +569,23 @@ class BluetoothPrinterService implements PrinterService {
     }
   }
 
-  Future<void> _appendLogo(List<bp.LineText> list, String? logoPath) async {
+  Future<void> _appendLogo(
+    List<bp.LineText> list,
+    String? logoPath, {
+    required int paperWidthMm,
+  }) async {
     if (logoPath == null || logoPath.isEmpty) return;
     try {
       final file = File(logoPath);
       if (await file.exists()) {
         final bytes = await file.readAsBytes();
+        final prepared = await LogoImageUtils.prepareForThermalPrint(
+          bytes,
+          paperWidthMm: paperWidthMm,
+        );
         list.add(bp.LineText(
           type: bp.LineText.TYPE_IMAGE,
-          content: base64Encode(bytes),
+          content: base64Encode(prepared ?? bytes),
           align: bp.LineText.ALIGN_CENTER,
           linefeed: 1,
         ));
@@ -601,7 +610,7 @@ class BluetoothPrinterService implements PrinterService {
     final lineWidth = paperWidth == 80 ? 48 : 32;
     final list = <bp.LineText>[];
 
-    await _appendLogo(list, logoPath);
+    await _appendLogo(list, logoPath, paperWidthMm: paperWidth);
 
     if (displayShop.isNotEmpty) {
       list.add(bp.LineText(

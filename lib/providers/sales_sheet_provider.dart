@@ -200,13 +200,16 @@ class SalesSheetProvider extends ChangeNotifier {
   void setIsShipped(bool v) {
     isShipped = v;
     if (!v) {
-      deliveryPhotoPath = null;
+      trackingNos = [];
     }
     notifyListeners();
   }
 
   void setIsDelivered(bool v) {
     isDelivered = v;
+    if (!v) {
+      deliveryPhotoPath = null;
+    }
     notifyListeners();
   }
 

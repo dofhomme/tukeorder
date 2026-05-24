@@ -86,11 +86,14 @@ class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
             onShippedChanged: (v) => _patch(() async {
               setState(() {
                 _shipped = v;
-                if (!v) _deliveryPath = null;
+                if (!v) _trackingNos = [];
               });
             }),
             onDeliveredChanged: (v) => _patch(() async {
-              setState(() => _delivered = v);
+              setState(() {
+                _delivered = v;
+                if (!v) _deliveryPath = null;
+              });
             }),
             onTrackingNosChanged: (nos) => _patch(() async {
               setState(() => _trackingNos = List<String>.from(nos));

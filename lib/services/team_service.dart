@@ -262,6 +262,7 @@ class TeamService {
         address: d['address'] as String?,
         phone: d['phone'] as String?,
         footer: d['footer'] as String? ?? cur.footer,
+        logoPath: cur.logoPath,
       ));
       return (ok: true, error: null);
     } catch (e) {

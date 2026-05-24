@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../services/permission_service.dart';
+import '../services/shop_logo_storage.dart';
 import '../services/shop_settings_service.dart';
 import '../services/team_service.dart';
 import '../widgets/app_page_ui.dart';
@@ -62,7 +63,16 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
         imageQuality: 90,
       );
       if (picked == null) return;
-      setState(() => _logoPath = picked.path);
+      final persisted =
+          await ShopLogoStorage.instance.persistFrom(picked.path);
+      if (!mounted) return;
+      if (persisted == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Logo 保存失败，请重试')),
+        );
+        return;
+      }
+      setState(() => _logoPath = persisted);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -170,7 +180,11 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
                           size: 48, color: Colors.grey)
                       : ClipRRect(
                           borderRadius: BorderRadius.circular(8),
-                          child: logo_preview.buildLogoPreview(_logoPath!),
+                          child: logo_preview.buildLogoPreview(
+                            _logoPath!,
+                            width: 140,
+                            height: 140,
+                          ),
                         ),
                 ),
                 if (_logoPath != null)

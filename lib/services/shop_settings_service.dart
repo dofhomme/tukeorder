@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_config.dart';
+import 'shop_logo_storage.dart';
 
 /// 店铺信息（打印小票时使用）
 class ShopSettings {
@@ -49,12 +50,21 @@ class ShopSettingsService {
 
   Future<ShopSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
+    final rawLogo = prefs.getString(_kLogo);
+    final logoPath = await ShopLogoStorage.instance.resolvePath(rawLogo);
+    if (logoPath != rawLogo) {
+      if (logoPath == null || logoPath.isEmpty) {
+        await prefs.remove(_kLogo);
+      } else {
+        await prefs.setString(_kLogo, logoPath);
+      }
+    }
     return ShopSettings(
       name: prefs.getString(_kName) ?? AppConfig.defaultShopName,
       address: prefs.getString(_kAddress),
       phone: prefs.getString(_kPhone),
       footer: prefs.getString(_kFooter) ?? AppConfig.defaultFooter,
-      logoPath: prefs.getString(_kLogo),
+      logoPath: logoPath,
     );
   }
 
@@ -72,10 +82,15 @@ class ShopSettingsService {
       await prefs.setString(_kPhone, s.phone!);
     }
     await prefs.setString(_kFooter, s.footer);
-    if (s.logoPath == null || s.logoPath!.isEmpty) {
+
+    String? logoPath = s.logoPath;
+    if (logoPath == null || logoPath.isEmpty) {
+      await ShopLogoStorage.instance.delete();
       await prefs.remove(_kLogo);
     } else {
-      await prefs.setString(_kLogo, s.logoPath!);
+      logoPath =
+          await ShopLogoStorage.instance.persistFrom(logoPath) ?? logoPath;
+      await prefs.setString(_kLogo, logoPath);
     }
   }
 }
