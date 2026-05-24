@@ -71,6 +71,21 @@ if (Test-Path $configPath) {
     Write-Host '  ✔ lib/config/app_config.dart'
 }
 
+# ---------- 6. 更新 server/app_version.json（云端版本检查） ----------
+$appVersionPath = 'server/app_version.json'
+$downloadUrl = 'https://github.com/dofhomme/tukeorder/releases/latest'
+$appVersionJson = @"
+{
+  "version": "$newVersion",
+  "build": $newBuild,
+  "forceUpdate": false,
+  "downloadUrl": "$downloadUrl",
+  "notes": ""
+}
+"@
+Set-Content -Path $appVersionPath -Value $appVersionJson -NoNewline
+Write-Host '  ✔ server/app_version.json'
+
 # ---------- 5. 更新 CHANGELOG.md ----------
 $changelogPath = 'CHANGELOG.md'
 $today = Get-Date -Format 'yyyy-MM-dd'

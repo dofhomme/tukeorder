@@ -46,6 +46,39 @@ class DatabaseService {
 
   static const _activeOnly = 'deleted_at IS NULL';
 
+  /// 分类/货号在库中是否已存在（含回收站软删记录，按展示名比对）
+  Future<bool> _categoryDisplayNameExists(
+    DatabaseExecutor db,
+    String name,
+  ) async {
+    final target = name.trim();
+    if (target.isEmpty) return false;
+    final rows = await db.query('product_categories', columns: ['name']);
+    for (final r in rows) {
+      final stored = r['name'] as String;
+      final display = TrashKeyHelper.decode(stored) ?? stored;
+      if (display == target) return true;
+    }
+    return false;
+  }
+
+  /// 货号是否已有软删记录（按展示货号比对）
+  Future<bool> _productCodeTrashed(DatabaseExecutor db, String code) async {
+    final target = code.trim();
+    if (target.isEmpty) return false;
+    final rows = await db.query(
+      'products',
+      columns: ['code'],
+      where: 'deleted_at IS NOT NULL',
+    );
+    for (final r in rows) {
+      final stored = r['code'] as String;
+      final display = TrashKeyHelper.decode(stored) ?? stored;
+      if (display == target) return true;
+    }
+    return false;
+  }
+
   Database? _db;
   Future<Database>? _openFuture;
   static bool _ffiInited = false;
@@ -262,12 +295,13 @@ class DatabaseService {
 
   Future<void> _importCategoriesFromProductsInDb(Database db) async {
     final rows = await db.rawQuery(
-      "SELECT DISTINCT category FROM products WHERE category IS NOT NULL AND TRIM(category) != ''",
+      "SELECT DISTINCT category FROM products WHERE category IS NOT NULL AND TRIM(category) != '' AND $_activeOnly",
     );
     final now = DateTime.now().millisecondsSinceEpoch;
     for (final r in rows) {
       final name = (r['category'] as String).trim();
       if (name.isEmpty) continue;
+      if (await _categoryDisplayNameExists(db, name)) continue;
       await db.insert(
         'product_categories',
         {
@@ -287,13 +321,17 @@ class DatabaseService {
     if (products.isEmpty) return 0;
     final db = await database;
     final batch = db.batch();
+    var count = 0;
     for (final p in products) {
+      if (await _productCodeTrashed(db, p.code)) continue;
       batch.insert(
         'products',
         p.toMap()..remove('id'),
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
+      count++;
     }
+    if (count == 0) return 0;
     final res = await batch.commit(noResult: false);
     return res.length;
   }
@@ -324,7 +362,7 @@ class DatabaseService {
     }
     final db = await database;
     final rows = await db.rawQuery(
-      "SELECT DISTINCT category FROM products WHERE category IS NOT NULL AND category != '' ORDER BY category",
+      "SELECT DISTINCT category FROM products WHERE category IS NOT NULL AND category != '' AND $_activeOnly ORDER BY category",
     );
     return rows
         .map((r) => r['category'] as String)
@@ -417,12 +455,16 @@ class DatabaseService {
   Future<void> replaceCategoriesFromCloud(List<ProductCategory> cloud) async {
     final db = await database;
     await db.transaction((txn) async {
-      await txn.delete('product_categories');
+      // 仅替换未删除分类，保留回收站记录
+      await txn.delete('product_categories', where: _activeOnly);
       var order = 0;
       final now = DateTime.now().millisecondsSinceEpoch;
       for (final c in cloud) {
+        final name = c.name.trim();
+        if (name.isEmpty) continue;
+        if (await _categoryDisplayNameExists(txn, name)) continue;
         await txn.insert('product_categories', {
-          'name': c.name,
+          'name': name,
           'sort_order': c.sortOrder != 0 ? c.sortOrder : order,
           'server_id': c.serverId,
           'updated_at': now,

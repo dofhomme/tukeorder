@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../config/app_colors.dart';
 import '../providers/printer_provider.dart';
 import '../services/custom_print_text_service.dart';
+import '../widgets/app_page_ui.dart';
 import '../services/printer/printer.dart';
 import 'printer_device_screen.dart';
 
@@ -98,18 +100,22 @@ class _PrintTextTabScreenState extends State<PrintTextTabScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('自定义打印'),
-        actions: [
-          TextButton(
-            onPressed: _openTemplateSettings,
-            child: const Text('打印模版'),
-          ),
-        ],
-      ),
+      backgroundColor: AppColors.pageBg,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          AppTabHeader(
+            title: '自定义打印',
+            actions: [
+              TextButton(
+                onPressed: _openTemplateSettings,
+                child: const Text(
+                  '打印模版',
+                  style: TextStyle(color: Colors.white),
+                ),
+              ),
+            ],
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Text(

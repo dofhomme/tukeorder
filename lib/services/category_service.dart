@@ -89,7 +89,10 @@ class CategoryService {
         await DatabaseService.instance.countProductsInCategory(cat.name);
     await DatabaseService.instance.deleteCategory(cat.id!, cat.name);
     if (syncCloud && PermissionService.profile.isOwner) {
-      await uploadToCloud();
+      final upload = await uploadToCloud();
+      if (!upload.ok) {
+        return (ok: true, error: '已移入回收站；云端同步失败：${upload.error}', productCount: count);
+      }
     }
     return (ok: true, error: null, productCount: count);
   }

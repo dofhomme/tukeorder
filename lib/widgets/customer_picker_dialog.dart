@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config/app_colors.dart';
 import '../models/customer.dart';
 import '../services/customer_service.dart';
 import '../services/permission_service.dart';
@@ -40,10 +41,9 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
   final _searchCtrl = TextEditingController();
   List<Customer> _all = [];
   List<Customer> _filtered = [];
-  List<RecentOrderCustomerInfo> _recent = [];
+  List<({Customer customer, String? subtitle})> _recent = [];
   bool _loading = true;
-  String? _customersError;
-  String? _recentError;
+  String? _loadError;
 
   bool get _canManage =>
       widget.allowManage && PermissionService.profile.isOwner;
@@ -65,23 +65,21 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
     if (!mounted) return;
     setState(() {
       _loading = true;
-      _customersError = null;
-      _recentError = null;
+      _loadError = null;
     });
     final customersResult = await runDbLoad(
       CustomerService.instance.loadAll,
       fallback: <Customer>[],
     );
     final recentResult = await runDbLoad(
-      () => CustomerService.instance.recentFromOrders(limit: 10),
-      fallback: <RecentOrderCustomerInfo>[],
+      () => CustomerService.instance.recentForPicker(limit: 12),
+      fallback: <({Customer customer, String? subtitle})>[],
     );
     if (!mounted) return;
     setState(() {
       _all = customersResult.data;
       _recent = recentResult.data;
-      _customersError = customersResult.error;
-      _recentError = recentResult.error;
+      _loadError = customersResult.error ?? recentResult.error;
       _loading = false;
     });
     _applyFilter();
@@ -91,6 +89,12 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
     setState(() {
       _filtered = CustomerService.instance.filter(_all, _searchCtrl.text);
     });
+  }
+
+  Future<void> _selectCustomer(Customer c) async {
+    await CustomerService.instance.markRecentUsed(c);
+    if (!mounted) return;
+    Navigator.pop(context, c);
   }
 
   Future<({String name, String? phone})?> _editForm({
@@ -143,7 +147,7 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
       name: data.name,
       phone: data.phone,
     );
-    await _load();
+    await CustomerService.instance.markRecentUsed(c);
     if (!mounted) return;
     Navigator.pop(context, c);
   }
@@ -200,8 +204,9 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
       title: const Text('选择客户'),
       content: SizedBox(
         width: 400,
-        height: 400,
+        height: 440,
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             TextField(
               controller: _searchCtrl,
@@ -212,16 +217,9 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
                     ? null
                     : IconButton(
                         icon: const Icon(Icons.clear, size: 20),
-                        onPressed: () {
-                          _searchCtrl.clear();
-                        },
+                        onPressed: _searchCtrl.clear,
                       ),
                 isDense: true,
-                border: const OutlineInputBorder(),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -248,20 +246,20 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_customersError != null) {
+    if (_loadError != null && _all.isEmpty && _recent.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_customersError!, style: const TextStyle(color: Colors.grey)),
+            Text(_loadError!, style: const TextStyle(color: Colors.grey)),
             const SizedBox(height: 12),
             TextButton(onPressed: _load, child: const Text('重试')),
           ],
         ),
       );
     }
-    final searching = _searchCtrl.text.trim().isNotEmpty;
 
+    final searching = _searchCtrl.text.trim().isNotEmpty;
     if (searching) {
       if (_filtered.isEmpty) {
         return const Center(child: Text('没有匹配的客户'));
@@ -273,12 +271,15 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
       );
     }
 
-    if (_recent.isEmpty && _all.isEmpty) {
+    if (_recent.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_canManage ? '暂无开单记录与客户，请搜索或新增' : '暂无开单记录，请搜索客户'),
+            Text(
+              _canManage ? '暂无客户，请搜索或新增' : '暂无客户，请搜索',
+              style: TextStyle(color: Colors.grey.shade700),
+            ),
             if (_canManage) ...[
               const SizedBox(height: 12),
               OutlinedButton.icon(
@@ -292,64 +293,41 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
       );
     }
 
-    if (_recent.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              _recentError ?? '暂无最近开单客户',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                color: _recentError != null ? Colors.orange : Colors.grey.shade700,
-              ),
-            ),
-            if (_recentError != null) ...[
-              const SizedBox(height: 8),
-              TextButton(onPressed: _load, child: const Text('重试')),
-            ] else ...[
-              const SizedBox(height: 8),
-              Text(
-                '在上方搜索客户名称或电话',
-                style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-              ),
-            ],
-          ],
-        ),
-      );
-    }
-
     return ListView(
       children: [
-        if (_recentError != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Text(
-              _recentError!,
-              style: const TextStyle(fontSize: 12, color: Colors.orange),
-            ),
-          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
-          child: Text(
-            '最近开单',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Colors.grey.shade700,
-            ),
+          child: Row(
+            children: [
+              Container(
+                width: 3,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: AppColors.toolbarButtonBlue,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '最近客户',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey.shade700,
+                ),
+              ),
+            ],
           ),
         ),
-        ..._recent.map((info) {
-          final c = CustomerService.instance.resolveFromOrderInfo(info, _all);
+        ..._recent.map((entry) {
+          final c = entry.customer;
           return Column(
-            key: ValueKey('recent_${info.name}_${info.phone}'),
+            key: ValueKey('recent_${c.id}_${c.name}_${c.phone}'),
             children: [
               _buildCustomerTile(
                 c,
-                subtitleSuffix: _formatRecentTime(info.lastOrderAt),
-                showManageActions: c.id.startsWith('recent:') ? false : true,
+                subtitleSuffix: entry.subtitle,
+                showManageActions: !c.id.startsWith('recent:'),
               ),
               const Divider(height: 1),
             ],
@@ -365,15 +343,6 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
         ),
       ],
     );
-  }
-
-  String _formatRecentTime(DateTime t) {
-    final diff = DateTime.now().difference(t);
-    if (diff.inMinutes < 1) return '刚刚开单';
-    if (diff.inHours < 1) return '${diff.inMinutes} 分钟前开单';
-    if (diff.inDays < 1) return '${diff.inHours} 小时前开单';
-    if (diff.inDays < 30) return '${diff.inDays} 天前开单';
-    return '${t.month}/${t.day} 开单';
   }
 
   Widget _buildCustomerTile(
@@ -397,6 +366,17 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
 
     return ListTile(
       dense: true,
+      leading: CircleAvatar(
+        radius: 18,
+        backgroundColor: AppColors.toolbarBlue.withValues(alpha: 0.12),
+        child: Text(
+          c.name.isNotEmpty ? c.name.substring(0, 1) : '?',
+          style: const TextStyle(
+            color: AppColors.toolbarBlue,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
       title: Text(c.name),
       subtitle: subtitle != null ? Text(subtitle) : null,
       trailing: Row(
@@ -425,7 +405,7 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
             ),
         ],
       ),
-      onTap: () => Navigator.pop(context, c),
+      onTap: () => _selectCustomer(c),
     );
   }
 }

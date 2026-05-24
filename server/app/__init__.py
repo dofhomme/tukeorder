@@ -1,3 +1,4 @@
+import json
 import os
 from datetime import datetime, timedelta
 from functools import wraps
@@ -188,6 +189,56 @@ def stall_payload(row, client_id):
         'submittedAt': row['submitted_at'].isoformat() if row['submitted_at'] else None,
         'updatedAt': row['updated_at'].isoformat() if row['updated_at'] else None,
     }
+
+
+def _app_version_config():
+    """App 版本检查配置：优先环境变量，其次 server/app_version.json。"""
+    defaults = {
+        'version': '1.0.0',
+        'build': 1,
+        'forceUpdate': False,
+        'downloadUrl': 'https://github.com/dofhomme/tukeorder/releases/latest',
+        'notes': '',
+    }
+    path = os.path.join(os.path.dirname(__file__), '..', 'app_version.json')
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding='utf-8') as f:
+                file_cfg = json.load(f)
+            if isinstance(file_cfg, dict):
+                defaults.update(file_cfg)
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    env_version = (os.environ.get('APP_VERSION') or '').strip()
+    if env_version:
+        defaults['version'] = env_version
+
+    env_build = (os.environ.get('APP_BUILD') or '').strip()
+    if env_build.isdigit():
+        defaults['build'] = int(env_build)
+
+    force_raw = (os.environ.get('APP_FORCE_UPDATE') or '').strip().lower()
+    if force_raw in ('1', 'true', 'yes'):
+        defaults['forceUpdate'] = True
+    elif force_raw in ('0', 'false', 'no'):
+        defaults['forceUpdate'] = False
+
+    env_url = (os.environ.get('APP_DOWNLOAD_URL') or '').strip()
+    if env_url:
+        defaults['downloadUrl'] = env_url
+
+    env_notes = os.environ.get('APP_UPDATE_NOTES')
+    if env_notes is not None:
+        defaults['notes'] = env_notes.strip()
+
+    return defaults
+
+
+@app.route('/api/v1/app/version')
+def app_version():
+    """返回最新 APK 版本信息，供客户端比对 build 号。"""
+    return ok(_app_version_config())
 
 
 @app.route('/api/v1/health')

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../config/app_colors.dart';
+import '../widgets/app_page_ui.dart';
 import '../models/product.dart';
 import '../services/advanced_settings_service.dart';
 import '../services/category_service.dart';
@@ -312,7 +313,7 @@ class _ProductListScreenState extends State<ProductListScreen> {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.embedded) _pageTitle(),
+        if (widget.embedded) const AppTabHeader(title: '我的商品'),
         _topToolRow(),
         _filterRow(),
         _summaryRow(),
@@ -333,18 +334,6 @@ class _ProductListScreenState extends State<ProductListScreen> {
     );
   }
 
-  Widget _pageTitle() {
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: const Text(
-        '我的商品',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-      ),
-    );
-  }
-
   Widget _topToolRow() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
@@ -354,7 +343,7 @@ class _ProductListScreenState extends State<ProductListScreen> {
             TextButton.icon(
               onPressed: _openAdd,
               icon: const Icon(Icons.add_circle_outline,
-                  color: Color(0xFF2196F3), size: 22),
+                  color: AppColors.toolbarButtonBlue, size: 22),
               label: const Text('新增', style: TextStyle(color: Colors.black87)),
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -455,7 +444,7 @@ class _ProductListScreenState extends State<ProductListScreen> {
           if (_categoryFilter != null)
             IconButton(
               icon: const Icon(Icons.cleaning_services_outlined,
-                  color: Color(0xFF2196F3), size: 20),
+                  color: AppColors.toolbarButtonBlue, size: 20),
               tooltip: '清除分类筛选',
               onPressed: () {
                 setState(() => _categoryFilter = null);

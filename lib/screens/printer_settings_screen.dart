@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../config/app_colors.dart';
+import '../widgets/app_page_ui.dart';
 import '../models/print_options_settings.dart';
 import '../services/print_options_service.dart';
 import '../widgets/settings_radio_toggle.dart';
@@ -108,6 +110,8 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                 Expanded(
                   child: ListView(
                     children: [
+                      AppSettingsPanel(
+                        children: [
                       SettingsRadioToggle(
                         title: '添加打印编号：',
                         subtitle: '小票上面商品名字之前都加个编号',
@@ -174,14 +178,14 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                                 _s.printMode.label,
                                 style: const TextStyle(
                                   fontSize: 15,
-                                  color: Colors.blue,
+                                  color: AppColors.toolbarButtonBlue,
                                 ),
                               ),
                             ],
                           ),
                         ),
                       ),
-                      const Divider(height: 8, thickness: 8, color: Color(0xFFF5F5F5)),
+                      const Divider(height: 8, thickness: 8, color: AppColors.pageBg),
                       ListTile(
                         leading: const Icon(Icons.bluetooth),
                         title: const Text('连接蓝牙打印机'),
@@ -204,6 +208,8 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                           ),
                         ),
                       ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -214,23 +220,18 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                       children: [
                         SizedBox(
                           width: double.infinity,
-                          height: 48,
                           child: FilledButton(
                             onPressed: _dirty ? _save : _save,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFF2196F3),
-                            ),
                             child: const Text('保存', style: TextStyle(fontSize: 17)),
                           ),
                         ),
                         const SizedBox(height: 10),
                         SizedBox(
                           width: double.infinity,
-                          height: 48,
                           child: FilledButton(
                             onPressed: _reset,
                             style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFFE53935),
+                              backgroundColor: AppColors.accentRed,
                             ),
                             child: const Text(
                               '恢复默认设置',

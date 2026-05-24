@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../services/app_update_service.dart';
 import '../services/printer/printer.dart';
 import '../utils/platform_helper.dart';
+import '../widgets/app_update_dialog.dart';
 import 'home_screen.dart';
 import 'mine_tab_screen.dart';
 import 'my_products_tab_screen.dart';
@@ -29,6 +31,13 @@ class _MainShellScreenState extends State<MainShellScreen> {
       _printSub = Printer.instance.printStream.listen((preview) {
         if (!mounted) return;
         PrintPreviewDialog.show(context, preview);
+      });
+    }
+
+    if (AppUpdateService.instance.isSupported) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        AppUpdateDialog.showIfNeeded(context);
       });
     }
   }

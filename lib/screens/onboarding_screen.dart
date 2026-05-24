@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/app_colors.dart';
 import '../config/app_config.dart';
 import '../services/demo_data_service.dart';
 import '../services/shop_settings_service.dart';
 import '../utils/permission_helper.dart';
 import '../utils/platform_helper.dart';
+import '../widgets/app_page_ui.dart';
 
 /// 首次启动引导页：店铺信息 → 蓝牙权限 → 加载演示数据
 class OnboardingScreen extends StatefulWidget {
@@ -96,26 +98,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: Row(
-                children: [
-                  const Text(AppConfig.appName,
-                      style: TextStyle(
-                          fontSize: 18, fontWeight: FontWeight.bold)),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: _skip,
-                    child: const Text('跳过'),
-                  ),
-                ],
-              ),
+      backgroundColor: AppColors.pageBg,
+      body: Column(
+        children: [
+          AppBrandHeader(
+            title: AppConfig.appName,
+            trailing: TextButton(
+              onPressed: _skip,
+              child: const Text('跳过', style: TextStyle(color: Colors.white70)),
             ),
+          ),
+          Expanded(
+            child: Column(
+              children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
                 children: List.generate(
                   3,
@@ -156,8 +153,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ),
               ),
             ),
-          ],
-        ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -167,7 +166,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const Icon(Icons.store, size: 64, color: Colors.blue),
+        const Icon(Icons.store, size: 64, color: AppColors.toolbarButtonBlue),
         const SizedBox(height: 16),
         const Text('Step 1 / 3 · 设置店铺信息',
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
@@ -212,7 +211,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         Icon(
           _grantedPermission ? Icons.check_circle : Icons.bluetooth,
           size: 64,
-          color: _grantedPermission ? Colors.green : Colors.blue,
+          color: _grantedPermission ? Colors.green : AppColors.toolbarButtonBlue,
         ),
         const SizedBox(height: 16),
         const Text('Step 2 / 3 · 蓝牙权限',
@@ -246,7 +245,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         Icon(
           _seededDemo ? Icons.check_circle : Icons.inventory_2_outlined,
           size: 64,
-          color: _seededDemo ? Colors.green : Colors.blue,
+          color: _seededDemo ? Colors.green : AppColors.toolbarButtonBlue,
         ),
         const SizedBox(height: 16),
         const Text('Step 3 / 3 · 准备商品数据',

@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../services/permission_service.dart';
 import '../services/shop_settings_service.dart';
+import '../widgets/app_page_ui.dart';
 import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
 
@@ -116,8 +117,13 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         children: [
+          AppSurfaceCard(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
           if (readOnly)
             const Padding(
               padding: EdgeInsets.only(bottom: 16),
@@ -126,9 +132,10 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
                 style: TextStyle(color: Colors.orange, fontSize: 13),
               ),
             ),
-          // ---------- Logo ----------
-          const Text('店铺 Logo（可选，打印在小票顶部）',
-              style: TextStyle(fontWeight: FontWeight.bold)),
+          const AppSectionTitle('店铺 Logo'),
+          const SizedBox(height: 4),
+          const Text('可选，打印在小票顶部',
+              style: TextStyle(fontSize: 13, color: Colors.grey)),
           const SizedBox(height: 8),
           Center(
             child: Stack(
@@ -181,62 +188,58 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
           ),
           const Divider(height: 32),
 
-          // ---------- 文字信息 ----------
-          const Text('店铺名（必填，打印在 Logo 下方）',
-              style: TextStyle(fontWeight: FontWeight.bold)),
+          const AppSectionTitle('店铺信息'),
           const SizedBox(height: 8),
           TextField(
             controller: _nameCtrl,
             readOnly: readOnly,
             decoration: const InputDecoration(
+              labelText: '店铺名（必填，打印在 Logo 下方）',
               prefixIcon: Icon(Icons.store_outlined),
               hintText: '例如：图可便利店',
             ),
           ),
           const SizedBox(height: 16),
-          const Text('地址（可选）',
-              style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
           TextField(
             controller: _addressCtrl,
             readOnly: readOnly,
             decoration: const InputDecoration(
+              labelText: '地址（可选）',
               prefixIcon: Icon(Icons.location_on_outlined),
               hintText: '例如：广州市天河区某某路 88 号',
             ),
           ),
           const SizedBox(height: 16),
-          const Text('联系电话（可选）',
-              style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
           TextField(
             controller: _phoneCtrl,
             readOnly: readOnly,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(
+              labelText: '联系电话（可选）',
               prefixIcon: Icon(Icons.phone_outlined),
               hintText: '例如：020-12345678',
             ),
           ),
           const SizedBox(height: 16),
-          const Text('小票底部口号',
-              style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
           TextField(
             controller: _footerCtrl,
             readOnly: readOnly,
             decoration: const InputDecoration(
+              labelText: '小票底部口号',
               prefixIcon: Icon(Icons.notes_outlined),
               hintText: '例如：谢谢惠顾  欢迎再次光临',
             ),
           ),
           const SizedBox(height: 24),
           if (!readOnly)
-            ElevatedButton.icon(
+            FilledButton.icon(
               icon: const Icon(Icons.save),
               label: const Text('保存设置'),
               onPressed: _save,
             ),
+              ],
+            ),
+          ),
         ],
       ),
     );

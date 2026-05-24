@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../models/stock_movement.dart';
 import '../services/stock_service.dart';
 import '../utils/db_load_helper.dart';
+import '../widgets/app_page_ui.dart';
 
 /// 出入库记录
 class StockMovementScreen extends StatefulWidget {
@@ -81,9 +82,10 @@ class _StockMovementScreenState extends State<StockMovementScreen> {
                 )
               : _list.isEmpty
                   ? const Center(child: Text('暂无出入库记录'))
-                  : RefreshIndicator(
-                      onRefresh: _load,
-                      child: ListView.separated(
+              : AppListBody(
+                  child: RefreshIndicator(
+                    onRefresh: _load,
+                    child: ListView.separated(
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         itemCount: _list.length,
                         separatorBuilder: (_, __) => const Divider(height: 1),
@@ -123,6 +125,7 @@ class _StockMovementScreenState extends State<StockMovementScreen> {
                         },
                       ),
                     ),
+                  ),
     );
   }
 }

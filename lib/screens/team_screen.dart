@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../config/app_colors.dart';
 import '../models/team_profile.dart';
 import '../services/auth_service.dart';
-import '../services/permission_service.dart';
 import '../services/category_service.dart';
+import '../services/permission_service.dart';
+import '../widgets/app_page_ui.dart';
 import '../services/team_service.dart';
 
 /// 我的团队（参考小程序布局：头像+角色、成员卡片、底部邀请）
@@ -15,10 +17,8 @@ class TeamScreen extends StatefulWidget {
 }
 
 class _TeamScreenState extends State<TeamScreen> {
-  static const _pageBg = Color(0xFFF3F4F6);
-  static const _primaryBlue = Color(0xFF2F6FED);
   static const _roleBadgeBg = Color(0xFF5C5C5C);
-  static const _removeRed = Color(0xFFE53935);
+  static const _removeRed = AppColors.accentRed;
 
   bool _loading = true;
   bool _busy = false;
@@ -113,20 +113,13 @@ class _TeamScreenState extends State<TeamScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _pageBg,
+      backgroundColor: AppColors.pageBg,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black87,
-        elevation: 0,
-        centerTitle: true,
-        title: const Text(
-          '我的团队',
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-        ),
+        title: const Text('我的团队'),
         actions: [
           if (_profile.isOwner && !_loading)
             PopupMenuButton<String>(
-              icon: const Icon(Icons.more_horiz, color: Colors.black54),
+              icon: const Icon(Icons.more_horiz),
               onSelected: (v) async {
                 if (v == 'upload_products') {
                   await _uploadProductsFromMenu();
@@ -173,7 +166,7 @@ class _TeamScreenState extends State<TeamScreen> {
                         _buildProfileHeader(),
                         const SizedBox(height: 20),
                         if (_profile.isOwner) ...[
-                          _sectionTitle('我的团队'),
+                          const AppSectionTitle('我的团队'),
                           const SizedBox(height: 12),
                           if (_members.isEmpty)
                             _emptyMembersHint()
@@ -262,29 +255,6 @@ class _TeamScreenState extends State<TeamScreen> {
     );
   }
 
-  Widget _sectionTitle(String text) {
-    return Row(
-      children: [
-        Container(
-          width: 4,
-          height: 18,
-          decoration: BoxDecoration(
-            color: _primaryBlue,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          text,
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: Colors.black87,
-          ),
-        ),
-      ],
-    );
-  }
 
   Widget _emptyMembersHint() {
     return Container(
@@ -397,7 +367,7 @@ class _TeamScreenState extends State<TeamScreen> {
       child: Material(
         elevation: 2,
         borderRadius: BorderRadius.circular(28),
-        color: _primaryBlue,
+        color: AppColors.toolbarButtonBlue,
         child: InkWell(
           onTap: _busy ? null : _showInviteSheet,
           borderRadius: BorderRadius.circular(28),
@@ -428,7 +398,7 @@ class _TeamScreenState extends State<TeamScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionTitle('团队信息'),
+        const AppSectionTitle('团队信息'),
         const SizedBox(height: 12),
         Container(
           width: double.infinity,
@@ -451,7 +421,7 @@ class _TeamScreenState extends State<TeamScreen> {
           ),
         ),
         const SizedBox(height: 20),
-        _sectionTitle('我的显示名'),
+        const AppSectionTitle('我的显示名'),
         const SizedBox(height: 12),
         TextField(
           controller: _myNameCtrl,
@@ -662,7 +632,7 @@ class _TeamScreenState extends State<TeamScreen> {
                   );
                 },
                 style: FilledButton.styleFrom(
-                  backgroundColor: _primaryBlue,
+                  backgroundColor: AppColors.toolbarButtonBlue,
                   minimumSize: const Size.fromHeight(48),
                 ),
                 child: const Text('创建成员账号'),

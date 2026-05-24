@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/advanced_settings.dart';
+import '../widgets/app_page_ui.dart';
 import '../services/advanced_settings_service.dart';
 import '../widgets/settings_radio_toggle.dart';
 
@@ -45,7 +46,9 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               children: [
-                SettingsRadioToggle(
+                AppSettingsPanel(
+                  children: [
+                    SettingsRadioToggle(
                   title: '输入商品或扫码自动显示成本：',
                   subtitle: '开启之后显示我的商品成本',
                   value: _s.showCostOnInput,
@@ -84,6 +87,8 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                 SettingsCurrencyPicker(
                   value: _s.currency,
                   onChanged: (c) => _update(_s.copyWith(currency: c)),
+                ),
+                  ],
                 ),
                 const SizedBox(height: 24),
               ],

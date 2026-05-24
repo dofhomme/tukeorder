@@ -43,4 +43,8 @@ class AppConfig {
   /// 购买打印机链接（「复制连接」）
   static const String printerPurchaseUrl =
       'https://www.wsy.com/printer299';
+
+  /// 默认 APK 下载页（云端未返回链接时使用）
+  static const String defaultApkDownloadUrl =
+      'https://github.com/dofhomme/tukeorder/releases/latest';
 }

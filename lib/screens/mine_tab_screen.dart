@@ -3,10 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../config/app_colors.dart';
+import '../widgets/app_page_ui.dart';
 import '../config/app_config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/sales_sheet_provider.dart';
+import '../services/app_update_service.dart';
 import '../services/auth_service.dart';
+import '../widgets/app_update_dialog.dart';
 import '../services/local_data_reset_service.dart';
 import '../services/client_id_service.dart';
 import '../services/database_service.dart';
@@ -69,7 +72,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F6F8),
+      backgroundColor: AppColors.pageBg,
       body: Column(
         children: [
           _profileHeader(context),
@@ -102,7 +105,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF1E88E5), Color(0xFF1565C0)],
+          colors: [AppColors.toolbarBlue, AppColors.toolbarBlueDark],
         ),
       ),
       child: Column(
@@ -227,22 +230,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
             children: [
               Row(
                 children: [
-                  Container(
-                    width: 4,
-                    height: 16,
-                    decoration: BoxDecoration(
-                      color: AppColors.toolbarButtonBlue,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    '常用功能',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+                  const AppSectionTitle('常用功能'),
                 ],
               ),
               const SizedBox(height: 4),
@@ -263,7 +251,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
               _MenuTile(
                 icon: Icons.print,
                 iconBg: const Color(0xFFE3F2FD),
-                iconColor: const Color(0xFF2196F3),
+                iconColor: AppColors.toolbarButtonBlue,
                 title: '打印设置',
                 onTap: () => _open(const PrinterSettingsScreen()),
               ),
@@ -277,7 +265,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
               _MenuTile(
                 icon: Icons.pie_chart_outline,
                 iconBg: const Color(0xFFE3F2FD),
-                iconColor: const Color(0xFF2196F3),
+                iconColor: AppColors.toolbarButtonBlue,
                 title: '商品统计',
                 onTap: _showProductStats,
               ),
@@ -295,15 +283,30 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 title: '高级设置',
                 onTap: () => _open(const AdvancedSettingsScreen()),
               ),
+              if (AppUpdateService.instance.isSupported)
+                _MenuTile(
+                  icon: Icons.system_update_outlined,
+                  iconBg: const Color(0xFFE8F5E9),
+                  iconColor: const Color(0xFF4CAF50),
+                  title: '检查更新',
+                  trailing: Text(
+                    AppConfig.versionDisplay,
+                    style: TextStyle(
+                      color: Colors.grey.shade600,
+                      fontSize: 13,
+                    ),
+                  ),
+                  onTap: () => AppUpdateDialog.showIfNeeded(context, manual: true),
+                ),
               _MenuTile(
                 icon: Icons.headset_mic_outlined,
                 iconBg: const Color(0xFFE3F2FD),
-                iconColor: const Color(0xFF2196F3),
+                iconColor: AppColors.toolbarButtonBlue,
                 title: '联系客服',
                 trailing: const Text(
                   'VX: ${AppConfig.customerServiceWechat}',
                   style: TextStyle(
-                    color: Color(0xFF2196F3),
+                    color: AppColors.toolbarButtonBlue,
                     fontSize: 13,
                   ),
                 ),
@@ -317,7 +320,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
               _MenuTile(
                 icon: Icons.cleaning_services_outlined,
                 iconBg: const Color(0xFFE3F2FD),
-                iconColor: const Color(0xFF2196F3),
+                iconColor: AppColors.toolbarButtonBlue,
                 title: '清除缓存(慎用)',
                 onTap: _confirmClearCache,
               ),
@@ -346,14 +349,14 @@ class _MineTabScreenState extends State<MineTabScreen> {
             _MenuTile(
               icon: Icons.admin_panel_settings,
               iconBg: const Color(0xFFE3F2FD),
-              iconColor: const Color(0xFF2196F3),
+              iconColor: AppColors.toolbarButtonBlue,
               title: '审核数据',
               onTap: () => _open(const AdminReviewScreen()),
             ),
             _MenuTile(
               icon: Icons.people_outline,
               iconBg: const Color(0xFFE3F2FD),
-              iconColor: const Color(0xFF2196F3),
+              iconColor: AppColors.toolbarButtonBlue,
               title: '用户管理',
               onTap: () => _open(const AdminUsersScreen()),
             ),
@@ -370,7 +373,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
       child: FilledButton(
         onPressed: _logout,
         style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFF2196F3),
+          backgroundColor: AppColors.toolbarButtonBlue,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
           ),

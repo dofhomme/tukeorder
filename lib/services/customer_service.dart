@@ -27,6 +27,7 @@ class CustomerService {
   static final CustomerService instance = CustomerService._();
 
   static const _key = 'customers.list';
+  static const _recentUsedKey = 'customers.recent_used';
 
   Future<List<Customer>> _loadRaw() async {
     final prefs = await SharedPreferences.getInstance();
@@ -145,6 +146,150 @@ class CustomerService {
       if (result.length >= limit) break;
     }
     return result;
+  }
+
+  String _customerKey(String name, String? phone) {
+    final p = phone?.trim() ?? '';
+    return '${name.trim().toLowerCase()}|$p';
+  }
+
+  /// 记录本次选中的客户（用于「最近客户」）
+  Future<void> markRecentUsed(Customer c) async {
+    final name = c.name.trim();
+    if (name.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_recentUsedKey);
+    final list = <Map<String, dynamic>>[];
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          for (final e in decoded) {
+            if (e is Map) {
+              list.add(Map<String, dynamic>.from(e));
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    final key = _customerKey(name, c.phone);
+    list.removeWhere(
+      (e) => _customerKey('${e['name'] ?? ''}', e['phone'] as String?) == key,
+    );
+    list.insert(0, {
+      'name': name,
+      'phone': c.phone,
+      if (!c.id.startsWith('recent:')) 'id': c.id,
+      'at': DateTime.now().millisecondsSinceEpoch,
+    });
+    if (list.length > 30) {
+      list.removeRange(30, list.length);
+    }
+    await prefs.setString(_recentUsedKey, jsonEncode(list));
+  }
+
+  Future<List<({String name, String? phone, String? id, DateTime usedAt})>>
+      _recentUsedEntries({int limit = 10}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_recentUsedKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      final result =
+          <({String name, String? phone, String? id, DateTime usedAt})>[];
+      for (final e in decoded) {
+        if (e is! Map) continue;
+        final name = (e['name'] as String?)?.trim() ?? '';
+        if (name.isEmpty) continue;
+        final atMs = e['at'];
+        final usedAt = atMs is int
+            ? DateTime.fromMillisecondsSinceEpoch(atMs)
+            : DateTime.now();
+        result.add((
+          name: name,
+          phone: (e['phone'] as String?)?.trim(),
+          id: e['id'] as String?,
+          usedAt: usedAt,
+        ));
+        if (result.length >= limit) break;
+      }
+      return result;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Customer _resolveRecentEntry({
+    required String name,
+    String? phone,
+    String? id,
+    required List<Customer> all,
+  }) {
+    if (id != null && id.isNotEmpty) {
+      for (final c in all) {
+        if (c.id == id) return c;
+      }
+    }
+    return resolveFromOrderInfo(
+      RecentOrderCustomerInfo(name: name, phone: phone, lastOrderAt: DateTime.now()),
+      all,
+    );
+  }
+
+  /// 选择客户弹窗用的「最近客户」列表（选用记录 → 开单记录 → 客户库）
+  Future<List<({Customer customer, String? subtitle})>> recentForPicker({
+    int limit = 12,
+  }) async {
+    final all = await loadAll();
+    final seen = <String>{};
+    final result = <({Customer customer, String? subtitle})>[];
+
+    void add(Customer c, String? subtitle) {
+      final key = _customerKey(c.name, c.phone);
+      if (seen.contains(key)) return;
+      seen.add(key);
+      result.add((customer: c, subtitle: subtitle));
+    }
+
+    final used = await _recentUsedEntries(limit: limit);
+    for (final u in used) {
+      add(
+        _resolveRecentEntry(
+          name: u.name,
+          phone: u.phone,
+          id: u.id,
+          all: all,
+        ),
+        _formatRecentLabel(u.usedAt, prefix: '最近选用'),
+      );
+      if (result.length >= limit) return result;
+    }
+
+    final fromOrders = await recentFromOrders(limit: limit);
+    for (final info in fromOrders) {
+      add(
+        resolveFromOrderInfo(info, all),
+        _formatRecentLabel(info.lastOrderAt, prefix: '最近开单'),
+      );
+      if (result.length >= limit) return result;
+    }
+
+    for (final c in all.reversed) {
+      add(c, null);
+      if (result.length >= limit) return result;
+    }
+
+    return result;
+  }
+
+  String _formatRecentLabel(DateTime t, {required String prefix}) {
+    final diff = DateTime.now().difference(t);
+    if (diff.inMinutes < 1) return '$prefix · 刚刚';
+    if (diff.inHours < 1) return '$prefix · ${diff.inMinutes} 分钟前';
+    if (diff.inDays < 1) return '$prefix · ${diff.inHours} 小时前';
+    if (diff.inDays < 30) return '$prefix · ${diff.inDays} 天前';
+    return '$prefix · ${t.month}/${t.day}';
   }
 
   /// 将订单中的客户信息对应到客户库；无记录时返回可开单的临时客户

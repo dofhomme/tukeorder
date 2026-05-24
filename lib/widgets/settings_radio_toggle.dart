@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../models/advanced_settings.dart';
 
+import '../config/app_colors.dart';
+
 /// 截图风格：标题 + 红色说明 + 右侧圆形勾选
 class SettingsRadioToggle extends StatelessWidget {
   const SettingsRadioToggle({
@@ -17,7 +19,7 @@ class SettingsRadioToggle extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
 
-  static const _accent = Color(0xFFE53935);
+  static Color get _accent => AppColors.accentRed;
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +45,7 @@ class SettingsRadioToggle extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     subtitle,
-                    style: const TextStyle(fontSize: 13, color: _accent),
+                    style: TextStyle(fontSize: 13, color: _accent),
                   ),
                 ],
               ),
@@ -68,7 +70,7 @@ class _RadioCircle extends StatelessWidget {
       return Container(
         width: 26,
         height: 26,
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: SettingsRadioToggle._accent,
           shape: BoxShape.circle,
         ),

@@ -11,6 +11,7 @@ import '../services/printer/printer.dart';
 import '../services/shop_settings_service.dart';
 import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
+import '../widgets/app_page_ui.dart';
 import 'printer_device_screen.dart';
 
 /// 订单统计：按时间 / 用户 / 货号分析，打印客户对账单
@@ -212,7 +213,7 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
     final rangeLabel = _rangeLabel;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF5F6F8),
+      backgroundColor: AppColors.pageBg,
       appBar: AppBar(
         title: const Text('订单统计'),
         elevation: 0,
@@ -310,7 +311,7 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
         ),
         if (PermissionService.canViewAllOrders && _byStaff.isNotEmpty) ...[
           const SizedBox(height: 16),
-          _sectionTitle('按开单员'),
+          const AppSectionTitle('按开单员'),
           Card(
             margin: EdgeInsets.zero,
             child: Column(
@@ -328,7 +329,7 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
           ),
         ],
         const SizedBox(height: 16),
-        _sectionTitle('按日趋势'),
+        const AppSectionTitle('按日趋势'),
         Card(
           margin: EdgeInsets.zero,
           child: _byDay.isEmpty
@@ -366,20 +367,6 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
                 ),
         ),
       ],
-    );
-  }
-
-  Widget _sectionTitle(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.bold,
-          color: Color(0xFF333333),
-        ),
-      ),
     );
   }
 

@@ -107,7 +107,12 @@ class _CategoryManageScreenState extends State<CategoryManageScreen> {
     setState(() => _busy = true);
     final r = await CategoryService.instance.delete(cat);
     if (!mounted) return;
-    setState(() => _busy = false);
+    setState(() {
+      _busy = false;
+      if (r.ok) {
+        _list = _list.where((c) => c.id != cat.id).toList();
+      }
+    });
     _toast(r.ok ? '已移入回收站' : (r.error ?? '失败'));
     if (r.ok) await _reload();
   }

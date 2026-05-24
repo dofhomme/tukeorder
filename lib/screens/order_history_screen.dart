@@ -10,6 +10,8 @@ import '../services/shop_settings_service.dart';
 import '../widgets/order_fulfillment_editor.dart';
 import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
+import '../config/app_colors.dart';
+import '../widgets/app_page_ui.dart';
 
 class OrderHistoryScreen extends StatefulWidget {
   const OrderHistoryScreen({super.key});
@@ -80,7 +82,8 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                 )
               : _orders.isEmpty
                   ? _messagePane('暂无订单')
-                  : RefreshIndicator(
+                  : AppListBody(
+                  child: RefreshIndicator(
                   onRefresh: _load,
                   child: ListView.separated(
                     itemCount: _orders.length,
@@ -111,7 +114,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                             Text(
                               '¥${Formatters.money(o.totalAmount)}',
                               style: const TextStyle(
-                                color: Colors.redAccent,
+                                color: AppColors.accentRed,
                                 fontWeight: FontWeight.bold,
                                 fontSize: 16,
                               ),
@@ -125,6 +128,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                     },
                   ),
                 ),
+                  ),
     );
   }
 

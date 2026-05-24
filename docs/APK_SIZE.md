@@ -57,7 +57,7 @@ flutter build apk --release \
 
 ## 需要兼容很老的 32 位机？
 
-在 CI 把 `--target-platform android-arm64` 改为 `android-arm`，并同步修改 `build.gradle.kts` 中 `abiFilters`；或额外打 `armeabi-v7a` 分包（体积会略增）。
+在 CI 把 `--target-platform android-arm64` 改为 `android-arm`，或额外打 `armeabi-v7a` 分包（体积会略增）。
 
 ## 崩溃堆栈反混淆（可选）
 
