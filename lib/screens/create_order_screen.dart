@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../models/order.dart';
 import '../models/order_item.dart';
 import '../providers/cart_provider.dart';
 import '../providers/printer_provider.dart';
+import '../services/advanced_settings_service.dart';
 import '../services/database_service.dart';
 import '../services/printer/printer.dart';
 import '../services/shop_settings_service.dart';
+import '../services/stock_service.dart';
 import '../services/team_service.dart';
 import '../utils/formatters.dart';
 import 'printer_settings_screen.dart';
@@ -37,7 +40,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     final cart = context.read<CartProvider>();
     await Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ProductListScreen(
-        onPick: (p) => cart.addProduct(p),
+        onPick: (p) async => cart.addProduct(p),
       ),
     ));
   }
@@ -344,7 +347,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         _remarkCtrl.text.trim().isEmpty ? null : _remarkCtrl.text.trim();
 
     final order = cart.buildOrder();
+    await UserPriceMemoryService.instance.saveFromOrder(order);
     await DatabaseService.instance.saveOrder(order);
+    await _maybeAutoStockOut(order);
     final cloud = await TeamService.instance.uploadOrder(order);
     if (!mounted) return;
 
@@ -379,6 +384,19 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       _phoneCtrl.clear();
       _remarkCtrl.clear();
     }
+  }
+
+  Future<void> _maybeAutoStockOut(Order order) async {
+    await AdvancedSettingsService.instance.load();
+    if (!AdvancedSettingsService.instance.current.autoStockOutOnSave) {
+      return;
+    }
+    final res = await StockService.instance.stockOutForOrder(order);
+    if (!mounted || !res.hasWarnings) return;
+    final tip = res.warnings.length == 1
+        ? res.warnings.first
+        : '${res.warnings.first} 等 ${res.warnings.length} 项';
+    _toast('库存提示：$tip');
   }
 
   void _toast(String msg) {

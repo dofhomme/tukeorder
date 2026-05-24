@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../models/order.dart';
 import '../models/order_item.dart';
 import '../models/product.dart';
+import '../services/user_price_memory_service.dart';
 
 /// 当前开单中的购物车（State）
 class CartProvider extends ChangeNotifier {
@@ -23,8 +24,9 @@ class CartProvider extends ChangeNotifier {
 
   bool get isEmpty => _items.isEmpty;
 
-  /// 添加一个商品（同货号则数量累加）
-  void addProduct(Product p, {double quantity = 1}) {
+  /// 添加一个商品（同货号则数量累加，单价优先用本用户历史价）
+  Future<void> addProduct(Product p, {double quantity = 1}) async {
+    p = await UserPriceMemoryService.instance.withUserPrice(p);
     final idx = _items.indexWhere((e) => e.productCode == p.code);
     if (idx >= 0) {
       _items[idx] = _items[idx]

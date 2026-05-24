@@ -5,20 +5,22 @@ import 'package:provider/provider.dart';
 import '../config/app_colors.dart';
 import '../config/app_config.dart';
 import '../providers/auth_provider.dart';
+import '../providers/sales_sheet_provider.dart';
 import '../services/auth_service.dart';
+import '../services/local_data_reset_service.dart';
 import '../services/client_id_service.dart';
 import '../services/database_service.dart';
 import '../services/permission_service.dart';
 import '../services/shop_settings_service.dart';
 import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
-import 'about_screen.dart';
 import 'admin_review_screen.dart';
 import 'admin_users_screen.dart';
 import 'advanced_settings_screen.dart';
 import 'order_history_screen.dart';
 import 'printer_settings_screen.dart';
 import 'shop_settings_screen.dart';
+import 'stock_movement_screen.dart';
 import 'team_screen.dart';
 
 /// 底部栏：我的（资料、常用功能）
@@ -261,7 +263,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 iconBg: const Color(0xFFFFF3E0),
                 iconColor: const Color(0xFFFF9800),
                 title: '出入库记录',
-                onTap: () => _toast('出入库记录功能开发中'),
+                onTap: () => _open(const StockMovementScreen()),
               ),
               _MenuTile(
                 icon: Icons.pie_chart_outline,
@@ -283,28 +285,6 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 iconColor: const Color(0xFF757575),
                 title: '高级设置',
                 onTap: () => _open(const AdvancedSettingsScreen()),
-              ),
-              _MenuTile(
-                icon: Icons.play_circle_outline,
-                iconBg: const Color(0xFFFFF3E0),
-                iconColor: const Color(0xFFFF9800),
-                title: '教学手册',
-                titleColor: const Color(0xFFE53935),
-                onTap: () => _open(const AboutScreen()),
-              ),
-              _MenuTile(
-                icon: Icons.print_outlined,
-                iconBg: const Color(0xFFE3F2FD),
-                iconColor: const Color(0xFF2196F3),
-                title: '购买打印机299元',
-                trailing: TextButton(
-                  onPressed: _copyPrinterLink,
-                  child: const Text(
-                    '复制连接',
-                    style: TextStyle(color: Color(0xFF2196F3)),
-                  ),
-                ),
-                onTap: _copyPrinterLink,
               ),
               _MenuTile(
                 icon: Icons.headset_mic_outlined,
@@ -417,7 +397,14 @@ class _MineTabScreenState extends State<MineTabScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('清除缓存'),
-        content: const Text('将清除图片缓存等临时数据，本地商品和订单不会删除。确定继续？'),
+        content: const Text(
+          '将清除本机全部本地业务数据并恢复默认设置，包括：\n'
+          '· 商品、订单、客户、出入库记录、个人价表\n'
+          '· 打印模版、高级设置、店铺资料等\n\n'
+          '不会退出登录。清除后会自动从云端同步商品与店铺信息；'
+          '打印、高级等其它设置需您重新配置。\n\n'
+          '此操作不可撤销，确定继续？',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -425,21 +412,46 @@ class _MineTabScreenState extends State<MineTabScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('清除'),
+            style: FilledButton.styleFrom(backgroundColor: Colors.orange),
+            child: const Text('清除并同步'),
           ),
         ],
       ),
     );
     if (ok != true || !mounted) return;
-    PaintingBinding.instance.imageCache.clear();
-    _toast('缓存已清除');
-  }
 
-  Future<void> _copyPrinterLink() async {
-    await Clipboard.setData(
-      const ClipboardData(text: AppConfig.printerPurchaseUrl),
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(width: 20),
+              Expanded(child: Text('正在清除并同步云端数据…')),
+            ],
+          ),
+        ),
+      ),
     );
-    _toast('已复制购买链接');
+
+    final result = await LocalDataResetService.instance.resetAndSyncFromCloud();
+
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop();
+
+    context.read<SalesSheetProvider>().clearAll(keepUndo: false);
+
+    if (result.ok) {
+      final msg = result.syncMessage ?? '本地已恢复默认';
+      _toast('清除完成。$msg');
+    } else {
+      _toast(
+        '本地已清除；云端同步失败：${result.error ?? "请检查网络后在「同步数据」重试"}',
+      );
+    }
   }
 
   Future<void> _logout() async {

@@ -13,11 +13,15 @@ import '../services/database_service.dart';
 import '../services/print_options_service.dart';
 import '../services/printer/printer.dart';
 import '../services/permission_service.dart';
+import '../services/advanced_settings_service.dart';
 import '../services/shop_settings_service.dart';
+import '../services/stock_service.dart';
 import '../services/team_service.dart';
+import '../widgets/stock_adjust_dialog.dart';
 import '../utils/formatters.dart';
 import '../widgets/customer_picker_dialog.dart';
 import '../widgets/order_image_export.dart';
+import '../widgets/notebook_editable_cell.dart';
 import '../widgets/product_name_suggest_field.dart';
 import 'printer_device_screen.dart';
 
@@ -69,7 +73,7 @@ class HomeScreen extends StatelessWidget {
     SalesSheetProvider sheet, {
     bool alsoPrint = false,
   }) async {
-    final raw = sheet.buildOrder();
+    final raw = await sheet.buildOrder();
     if (raw == null) {
       if (context.mounted) {
         _toast(context, '请先填写商品名和数量');
@@ -80,6 +84,7 @@ class HomeScreen extends StatelessWidget {
     final order = await _attachCreator(raw);
     if (!alsoPrint) {
       await DatabaseService.instance.saveOrder(order);
+      await _maybeAutoStockOut(context, order);
       final cloud = await TeamService.instance.uploadOrder(order);
       if (context.mounted) {
         _toast(
@@ -108,16 +113,16 @@ class HomeScreen extends StatelessWidget {
     }
 
     final shop = await ShopSettingsService.instance.load();
+    // 抬头/足部/模版类型以「打印模版设置」为准；店铺仅提供 Logo、地址、电话
     final ok = await Printer.instance.printOrder(
       order,
-      shopName: shop.name,
-      footer: shop.footer,
       logoPath: shop.logoPath,
       address: shop.address,
       phone: shop.phone,
     );
     if (ok && opts.autoSaveOrderAfterPrint) {
       await DatabaseService.instance.saveOrder(order);
+      await _maybeAutoStockOut(context, order);
       final cloud = await TeamService.instance.uploadOrder(order);
       if (context.mounted && !cloud.ok) {
         _toast(context, '已保存到本机；云端：${cloud.error ?? "上传失败"}');
@@ -130,7 +135,7 @@ class HomeScreen extends StatelessWidget {
   }
 
   Future<void> _exportImage(BuildContext context, SalesSheetProvider sheet) async {
-    final order = sheet.buildOrder();
+    final order = await sheet.buildOrder();
     if (order == null) {
       _toast(context, '当前无内容可导出');
       return;
@@ -146,6 +151,42 @@ class HomeScreen extends StatelessWidget {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  String? _firstProductKeyword(SalesSheetProvider sheet) {
+    for (final r in sheet.rows) {
+      final name = r.productName.trim();
+      if (name.isNotEmpty) return name;
+    }
+    return null;
+  }
+
+  Future<void> _stockAdjust(
+    BuildContext context,
+    SalesSheetProvider sheet, {
+    required bool stockIn,
+  }) async {
+    final ok = await StockAdjustDialog.show(
+      context,
+      stockIn: stockIn,
+      initialKeyword: _firstProductKeyword(sheet),
+    );
+    if (ok && context.mounted) {
+      _toast(context, stockIn ? '入库成功' : '出库成功');
+    }
+  }
+
+  Future<void> _maybeAutoStockOut(BuildContext context, Order order) async {
+    await AdvancedSettingsService.instance.load();
+    if (!AdvancedSettingsService.instance.current.autoStockOutOnSave) {
+      return;
+    }
+    final res = await StockService.instance.stockOutForOrder(order);
+    if (!context.mounted || !res.hasWarnings) return;
+    final tip = res.warnings.length == 1
+        ? res.warnings.first
+        : '${res.warnings.first} 等 ${res.warnings.length} 项';
+    _toast(context, '库存提示：$tip');
   }
 
   @override
@@ -176,8 +217,8 @@ class HomeScreen extends StatelessWidget {
                 await _saveOrder(context, sheet);
               },
               onExportImage: () => _exportImage(context, sheet),
-              onStockIn: () => _toast(context, '入库：请在「我的商品」中维护'),
-              onStockOut: () => _toast(context, '出库：请在「我的商品」中维护'),
+              onStockIn: () => _stockAdjust(context, sheet, stockIn: true),
+              onStockOut: () => _stockAdjust(context, sheet, stockIn: false),
               onRestore: () {
                 if (sheet.canRestore) {
                   sheet.restoreUndo();
@@ -283,20 +324,28 @@ class _AdaptiveSalesTableState extends State<_AdaptiveSalesTable> {
             }
             return false;
           },
-          child: ListView.builder(
-            controller: _scrollController,
-            padding: EdgeInsets.zero,
-            physics: const AlwaysScrollableScrollPhysics(),
-            itemCount: sheet.rows.length,
-            itemBuilder: (context, i) => SizedBox(
-              height: _AdaptiveSalesTable.rowHeight,
-              child: _SalesRowLine(
-                key: ObjectKey(sheet.rows[i]),
-                index: i,
-                row: sheet.rows[i],
-                onChanged: () => sheet.updateRow(i),
-                onNameDone: () => sheet.lookupProductAtRow(i),
-                onSelectProduct: (p) => sheet.applyProductToRow(i, p),
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () {
+              FocusManager.instance.primaryFocus?.unfocus();
+              ProductNameSuggestField.dismissAll();
+            },
+            child: ListView.builder(
+              controller: _scrollController,
+              padding: EdgeInsets.zero,
+              physics: const AlwaysScrollableScrollPhysics(),
+              itemCount: sheet.rows.length,
+              itemBuilder: (context, i) => SizedBox(
+                height: _AdaptiveSalesTable.rowHeight,
+                child: _SalesRowLine(
+                  key: ObjectKey(sheet.rows[i]),
+                  index: i,
+                  row: sheet.rows[i],
+                  onChanged: () => sheet.updateRow(i),
+                  onSelectProduct: (p) async {
+                    await sheet.applyProductToRow(i, p);
+                  },
+                ),
               ),
             ),
           ),
@@ -554,14 +603,12 @@ class _SalesRowLine extends StatefulWidget {
     required this.index,
     required this.row,
     required this.onChanged,
-    required this.onNameDone,
     required this.onSelectProduct,
   });
 
   final int index;
   final SalesRowData row;
   final VoidCallback onChanged;
-  final VoidCallback onNameDone;
   final ValueChanged<Product> onSelectProduct;
 
   @override
@@ -642,22 +689,10 @@ class _SalesRowLineState extends State<_SalesRowLine> {
                 widget.onChanged();
               },
               onProductSelected: widget.onSelectProduct,
-              onSubmitted: widget.onNameDone,
-            ),
-          ),
-          const _ColDivider(),
-          Expanded(flex: 2, child: _cell(_unitCtrl, onChanged: (v) {
-            row.unit = v;
-            widget.onChanged();
-          })),
-          const _ColDivider(),
-          Expanded(
-            flex: 2,
-            child: _cell(
-              _qtyCtrl,
-              numeric: true,
-              onChanged: (v) {
-                row.quantityText = v;
+              onFocusLost: () {
+                row.productName = _nameCtrl.text.trim();
+                row.productCode = row.productName;
+                row.persistUserPrice();
                 widget.onChanged();
               },
             ),
@@ -665,11 +700,38 @@ class _SalesRowLineState extends State<_SalesRowLine> {
           const _ColDivider(),
           Expanded(
             flex: 2,
-            child: _cell(
-              _priceCtrl,
+            child: NotebookEditableCell(
+              controller: _unitCtrl,
+              hintText: '单位',
+              onCommit: (v) {
+                row.unit = v.trim();
+                widget.onChanged();
+              },
+            ),
+          ),
+          const _ColDivider(),
+          Expanded(
+            flex: 2,
+            child: NotebookEditableCell(
+              controller: _qtyCtrl,
               numeric: true,
-              onChanged: (v) {
-                row.priceText = v;
+              hintText: '数量',
+              onCommit: (v) {
+                row.quantityText = v.trim();
+                widget.onChanged();
+              },
+            ),
+          ),
+          const _ColDivider(),
+          Expanded(
+            flex: 2,
+            child: NotebookEditableCell(
+              controller: _priceCtrl,
+              numeric: true,
+              hintText: '单价',
+              onCommit: (v) {
+                row.priceText = v.trim();
+                row.persistUserPrice();
                 widget.onChanged();
               },
             ),

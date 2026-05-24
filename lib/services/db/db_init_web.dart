@@ -3,7 +3,13 @@
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
-/// Web 预览/部署：需 `web/sqflite_sw.js` + `web/sqlite3.wasm`（见 tool/setup_web_sqlite.ps1）
+/// Web 预览：wasm 走 Flutter assets（`pubspec` → `web/sqlite3.wasm`），
+/// 不用 SharedWorker，避免 dev server 找不到 `sqflite_sw.js`。
 Future<void> ensureDatabaseFactory() async {
-  databaseFactory = databaseFactoryFfiWeb;
+  databaseFactory = createDatabaseFactoryFfiWeb(
+    noWebWorker: true,
+    options: SqfliteFfiWebOptions(
+      sqlite3WasmUri: Uri.base.resolve('assets/web/sqlite3.wasm'),
+    ),
+  );
 }

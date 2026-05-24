@@ -40,8 +40,10 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
   final _searchCtrl = TextEditingController();
   List<Customer> _all = [];
   List<Customer> _filtered = [];
+  List<RecentOrderCustomerInfo> _recent = [];
   bool _loading = true;
-  String? _loadError;
+  String? _customersError;
+  String? _recentError;
 
   bool get _canManage =>
       widget.allowManage && PermissionService.profile.isOwner;
@@ -63,16 +65,23 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
     if (!mounted) return;
     setState(() {
       _loading = true;
-      _loadError = null;
+      _customersError = null;
+      _recentError = null;
     });
-    final result = await runDbLoad(
+    final customersResult = await runDbLoad(
       CustomerService.instance.loadAll,
       fallback: <Customer>[],
     );
+    final recentResult = await runDbLoad(
+      () => CustomerService.instance.recentFromOrders(limit: 10),
+      fallback: <RecentOrderCustomerInfo>[],
+    );
     if (!mounted) return;
     setState(() {
-      _all = result.data;
-      _loadError = result.error;
+      _all = customersResult.data;
+      _recent = recentResult.data;
+      _customersError = customersResult.error;
+      _recentError = recentResult.error;
       _loading = false;
     });
     _applyFilter();
@@ -239,24 +248,37 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_loadError != null) {
+    if (_customersError != null) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_loadError!, style: const TextStyle(color: Colors.grey)),
+            Text(_customersError!, style: const TextStyle(color: Colors.grey)),
             const SizedBox(height: 12),
             TextButton(onPressed: _load, child: const Text('重试')),
           ],
         ),
       );
     }
-    if (_all.isEmpty) {
+    final searching = _searchCtrl.text.trim().isNotEmpty;
+
+    if (searching) {
+      if (_filtered.isEmpty) {
+        return const Center(child: Text('没有匹配的客户'));
+      }
+      return ListView.separated(
+        itemCount: _filtered.length,
+        separatorBuilder: (_, __) => const Divider(height: 1),
+        itemBuilder: (_, i) => _buildCustomerTile(_filtered[i]),
+      );
+    }
+
+    if (_recent.isEmpty && _all.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_canManage ? '暂无客户，请新增' : '暂无客户'),
+            Text(_canManage ? '暂无开单记录与客户，请搜索或新增' : '暂无开单记录，请搜索客户'),
             if (_canManage) ...[
               const SizedBox(height: 12),
               OutlinedButton.icon(
@@ -269,50 +291,141 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
         ),
       );
     }
-    if (_filtered.isEmpty) {
-      return const Center(child: Text('没有匹配的客户'));
-    }
-    return ListView.separated(
-      itemCount: _filtered.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
-      itemBuilder: (_, i) {
-        final c = _filtered[i];
-        final selected = widget.selected?.id == c.id;
-        return ListTile(
-          dense: true,
-          title: Text(c.name),
-          subtitle: c.phone != null && c.phone!.isNotEmpty
-              ? Text(c.phone!)
-              : null,
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_canManage) ...[
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 20),
-                  tooltip: '修改',
-                  onPressed: () => _editCustomer(c),
-                ),
-                IconButton(
-                  icon: const Icon(
-                    Icons.delete_outline,
-                    size: 20,
-                    color: Colors.red,
-                  ),
-                  tooltip: '删除',
-                  onPressed: () => _deleteCustomer(c),
-                ),
-              ],
-              if (selected)
-                const Padding(
-                  padding: EdgeInsets.only(left: 4),
-                  child: Icon(Icons.check, color: Colors.green, size: 22),
-                ),
+
+    if (_recent.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _recentError ?? '暂无最近开单客户',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                color: _recentError != null ? Colors.orange : Colors.grey.shade700,
+              ),
+            ),
+            if (_recentError != null) ...[
+              const SizedBox(height: 8),
+              TextButton(onPressed: _load, child: const Text('重试')),
+            ] else ...[
+              const SizedBox(height: 8),
+              Text(
+                '在上方搜索客户名称或电话',
+                style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+              ),
             ],
+          ],
+        ),
+      );
+    }
+
+    return ListView(
+      children: [
+        if (_recentError != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              _recentError!,
+              style: const TextStyle(fontSize: 12, color: Colors.orange),
+            ),
           ),
-          onTap: () => Navigator.pop(context, c),
-        );
-      },
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+          child: Text(
+            '最近开单',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.grey.shade700,
+            ),
+          ),
+        ),
+        ..._recent.map((info) {
+          final c = CustomerService.instance.resolveFromOrderInfo(info, _all);
+          return Column(
+            key: ValueKey('recent_${info.name}_${info.phone}'),
+            children: [
+              _buildCustomerTile(
+                c,
+                subtitleSuffix: _formatRecentTime(info.lastOrderAt),
+                showManageActions: c.id.startsWith('recent:') ? false : true,
+              ),
+              const Divider(height: 1),
+            ],
+          );
+        }),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+          child: Text(
+            '输入关键词搜索更多客户',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _formatRecentTime(DateTime t) {
+    final diff = DateTime.now().difference(t);
+    if (diff.inMinutes < 1) return '刚刚开单';
+    if (diff.inHours < 1) return '${diff.inMinutes} 分钟前开单';
+    if (diff.inDays < 1) return '${diff.inHours} 小时前开单';
+    if (diff.inDays < 30) return '${diff.inDays} 天前开单';
+    return '${t.month}/${t.day} 开单';
+  }
+
+  Widget _buildCustomerTile(
+    Customer c, {
+    String? subtitleSuffix,
+    bool showManageActions = true,
+  }) {
+    final svc = CustomerService.instance;
+    final selected = svc.isSameCustomer(widget.selected, c);
+    final canManage = _canManage && showManageActions && !c.id.startsWith('recent:');
+
+    String? subtitle;
+    if (c.phone != null && c.phone!.isNotEmpty) {
+      subtitle = c.phone;
+    }
+    if (subtitleSuffix != null) {
+      subtitle = subtitle == null
+          ? subtitleSuffix
+          : '$subtitle · $subtitleSuffix';
+    }
+
+    return ListTile(
+      dense: true,
+      title: Text(c.name),
+      subtitle: subtitle != null ? Text(subtitle) : null,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (canManage) ...[
+            IconButton(
+              icon: const Icon(Icons.edit_outlined, size: 20),
+              tooltip: '修改',
+              onPressed: () => _editCustomer(c),
+            ),
+            IconButton(
+              icon: const Icon(
+                Icons.delete_outline,
+                size: 20,
+                color: Colors.red,
+              ),
+              tooltip: '删除',
+              onPressed: () => _deleteCustomer(c),
+            ),
+          ],
+          if (selected)
+            const Padding(
+              padding: EdgeInsets.only(left: 4),
+              child: Icon(Icons.check, color: Colors.green, size: 22),
+            ),
+        ],
+      ),
+      onTap: () => Navigator.pop(context, c),
     );
   }
 }

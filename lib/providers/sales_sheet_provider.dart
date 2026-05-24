@@ -5,6 +5,8 @@ import '../models/order.dart';
 import '../models/order_item.dart';
 import '../models/product.dart';
 import '../services/database_service.dart';
+import '../services/user_price_memory_service.dart';
+import '../utils/formatters.dart';
 import 'cart_provider.dart';
 
 /// 销售本子中的一行
@@ -92,7 +94,7 @@ class SalesSheetProvider extends ChangeNotifier {
   }
 
   void setSheetDate(DateTime date) {
-    sheetDate = DateTime(date.year, date.month, date.day);
+    sheetDate = Formatters.combineDateWithNow(date);
     notifyListeners();
   }
 
@@ -119,6 +121,7 @@ class SalesSheetProvider extends ChangeNotifier {
       p ??= list.isNotEmpty ? list.first : null;
     }
     if (p != null) {
+      p = await UserPriceMemoryService.instance.withUserPrice(p);
       final next = SalesRowData()..applyProduct(p);
       if (row.quantityText.trim().isNotEmpty) {
         next.quantityText = row.quantityText;
@@ -128,8 +131,9 @@ class SalesSheetProvider extends ChangeNotifier {
     }
   }
 
-  void applyProductToRow(int index, Product p) {
+  Future<void> applyProductToRow(int index, Product p) async {
     if (index < 0 || index >= rows.length) return;
+    p = await UserPriceMemoryService.instance.withUserPrice(p);
     final next = SalesRowData()..applyProduct(p);
     rows[index] = next;
     notifyListeners();
@@ -186,7 +190,7 @@ class SalesSheetProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Order? buildOrder() {
+  Future<Order?> buildOrder() async {
     final items = <OrderItem>[];
     for (final r in rows) {
       if (!r.hasContent) continue;
@@ -210,15 +214,17 @@ class SalesSheetProvider extends ChangeNotifier {
     final totalQty =
         items.fold(0, (sum, it) => sum + it.quantity.ceil());
 
-    return Order(
+    final order = Order(
       orderNo: CartProvider.generateOrderNo(),
       customerName: selectedCustomer?.name,
       customerPhone: selectedCustomer?.phone,
       remark: remark,
       totalAmount: totalAmount,
       totalQuantity: totalQty,
-      createdAt: sheetDate,
+      createdAt: Formatters.combineDateWithNow(sheetDate),
       items: items,
     );
+    await UserPriceMemoryService.instance.saveFromOrder(order);
+    return order;
   }
 }

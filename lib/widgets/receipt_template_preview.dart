@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
-
 import 'logo_preview_stub.dart'
     if (dart.library.io) 'logo_preview_io.dart' as img_preview;
 import '../models/order.dart';
@@ -48,8 +46,7 @@ class ReceiptTemplatePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final order = sampleOrder ?? demoOrder();
-    final timeStr =
-        DateFormat('yyyy-MM-dd HH:mm:ss').format(settings.effectiveTime);
+    final timeStr = Formatters.dateTime(settings.effectiveTime);
     final header = settings.headerTitle.isNotEmpty
         ? settings.headerTitle
         : 'XXXX有限公司';

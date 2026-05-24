@@ -10,6 +10,7 @@ import '../widgets/logo_preview_stub.dart'
 import '../providers/printer_provider.dart';
 import '../services/print_template_service.dart';
 import '../services/printer/printer.dart';
+import '../utils/formatters.dart';
 import '../utils/permission_helper.dart';
 import '../utils/platform_helper.dart';
 import '../widgets/receipt_template_preview.dart';
@@ -476,7 +477,7 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
       );
     }
     final t = _template!;
-  final timeStr = DateFormat('yyyy-MM-dd HH:mm:ss').format(t.effectiveTime);
+  final timeStr = Formatters.dateTime(t.effectiveTime);
 
     return Scaffold(
       appBar: AppBar(

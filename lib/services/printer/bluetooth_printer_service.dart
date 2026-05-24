@@ -14,6 +14,7 @@ import '../advanced_settings_service.dart';
 import '../print_options_service.dart';
 import '../print_template_service.dart';
 import 'printer_service.dart';
+import 'receipt_simple_renderer.dart';
 import 'receipt_text_renderer.dart';
 
 /// 真实蓝牙打印机实现（仅 Android / iOS）。
@@ -327,43 +328,45 @@ class BluetoothPrinterService implements PrinterService {
     await AdvancedSettingsService.instance.load();
     final opts = PrintOptionsService.instance.current;
     final adv = AdvancedSettingsService.instance.current;
-    final displayShop = (shopName != null && shopName.isNotEmpty)
-        ? shopName
-        : template.headerTitle;
-    final displayFooter =
-        (footer != null && footer.isNotEmpty) ? footer : template.footerText;
-    final printTime = adv.printTime
-        ? (template.printTime ?? order.createdAt)
-        : order.createdAt;
+    final displayShop = template.headerTitle.isNotEmpty
+        ? template.headerTitle
+        : (shopName?.trim() ?? '');
+    final displayFooter = template.footerText.isNotEmpty
+        ? template.footerText
+        : (footer?.trim() ?? '');
+    final printTime = Formatters.receiptPrintTime(
+      orderCreatedAt: order.createdAt,
+      templatePrintTime: template.printTime,
+      useTemplateTimeOption: adv.printTime,
+    );
     final showAddress = opts.printAddress && address != null && address.isNotEmpty;
     final totalAmount = adv.roundTotalAmount
         ? order.totalAmount.roundToDouble()
         : order.totalAmount;
 
     final mm = await paperWidth();
+
+    if (template.template == PrintTemplateType.simpleText) {
+      return _printOrderSimpleText(
+        order: order,
+        template: template,
+        displayShop: displayShop,
+        displayFooter: displayFooter,
+        printTime: printTime,
+        logoPath: logoPath,
+        address: address,
+        phone: phone,
+        showAddress: showAddress,
+        paperWidth: mm,
+      );
+    }
+
     final lineWidth = mm == 80 ? 48 : 32;
     final cols = mm == 80 ? const [0, 260, 380, 500] : const [0, 180, 280, 380];
 
     final list = <bp.LineText>[];
 
-    // 顶部 Logo 图（如果用户配置了）
-    if (logoPath != null && logoPath.isNotEmpty) {
-      try {
-        final file = File(logoPath);
-        if (await file.exists()) {
-          final bytes = await file.readAsBytes();
-          final base64Image = base64Encode(bytes);
-          list.add(bp.LineText(
-            type: bp.LineText.TYPE_IMAGE,
-            content: base64Image,
-            align: bp.LineText.ALIGN_CENTER,
-            linefeed: 1,
-          ));
-        }
-      } catch (e) {
-        print('[Printer] logo error: $e');
-      }
-    }
+    await _appendLogo(list, logoPath);
 
     if (displayShop.isNotEmpty) {
       list.add(bp.LineText(
@@ -545,6 +548,139 @@ class BluetoothPrinterService implements PrinterService {
       return true;
     } catch (e) {
       print('[Printer] print error: $e');
+      return false;
+    }
+  }
+
+  Future<void> _appendLogo(List<bp.LineText> list, String? logoPath) async {
+    if (logoPath == null || logoPath.isEmpty) return;
+    try {
+      final file = File(logoPath);
+      if (await file.exists()) {
+        final bytes = await file.readAsBytes();
+        list.add(bp.LineText(
+          type: bp.LineText.TYPE_IMAGE,
+          content: base64Encode(bytes),
+          align: bp.LineText.ALIGN_CENTER,
+          linefeed: 1,
+        ));
+      }
+    } catch (e) {
+      print('[Printer] logo error: $e');
+    }
+  }
+
+  Future<bool> _printOrderSimpleText({
+    required Order order,
+    required PrintTemplateSettings template,
+    required String displayShop,
+    required String displayFooter,
+    required DateTime printTime,
+    required String? logoPath,
+    required String? address,
+    required String? phone,
+    required bool showAddress,
+    required int paperWidth,
+  }) async {
+    final lineWidth = paperWidth == 80 ? 48 : 32;
+    final list = <bp.LineText>[];
+
+    await _appendLogo(list, logoPath);
+
+    if (displayShop.isNotEmpty) {
+      list.add(bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: displayShop,
+        weight: 1,
+        fontZoom: template.enlargeHeaderFont ? 2 : 1,
+        align: bp.LineText.ALIGN_CENTER,
+        linefeed: 1,
+      ));
+    }
+    list.add(bp.LineText(
+      type: bp.LineText.TYPE_TEXT,
+      content: Formatters.dateTime(printTime),
+      align: bp.LineText.ALIGN_CENTER,
+      linefeed: 1,
+    ));
+    if (showAddress) {
+      list.add(bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: address!,
+        align: bp.LineText.ALIGN_CENTER,
+        linefeed: 1,
+      ));
+    }
+    if (phone != null && phone.isNotEmpty) {
+      list.add(bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: 'TEL: $phone',
+        align: bp.LineText.ALIGN_CENTER,
+        linefeed: 1,
+      ));
+    }
+    list.add(bp.LineText(
+      type: bp.LineText.TYPE_TEXT,
+      content: '-' * lineWidth,
+      align: bp.LineText.ALIGN_CENTER,
+      linefeed: 1,
+    ));
+
+    final body = ReceiptSimpleRenderer.render(
+      order,
+      printTime: printTime,
+      includeTimeLine: false,
+    );
+    for (final line in body.split('\n')) {
+      if (line.isEmpty) {
+        list.add(bp.LineText(linefeed: 1));
+      } else {
+        list.add(bp.LineText(
+          type: bp.LineText.TYPE_TEXT,
+          content: line,
+          align: bp.LineText.ALIGN_LEFT,
+          linefeed: 1,
+        ));
+      }
+    }
+
+    list.add(bp.LineText(linefeed: 1));
+    if (displayFooter.isNotEmpty) {
+      list.add(bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: displayFooter,
+        align: bp.LineText.ALIGN_CENTER,
+        linefeed: 1,
+      ));
+    }
+    if (template.printPaymentQr) {
+      _appendPaymentQrImages(list, template);
+    }
+    list.add(bp.LineText(linefeed: 1));
+    list.add(bp.LineText(linefeed: 1));
+    list.add(bp.LineText(linefeed: 1));
+
+    try {
+      await _printer.printReceipt(<String, dynamic>{}, list);
+      final previewBody = StringBuffer();
+      if (displayShop.isNotEmpty) previewBody.writeln(displayShop);
+      previewBody.writeln(Formatters.dateTime(printTime));
+      previewBody.writeln();
+      previewBody.write(body);
+      if (displayFooter.isNotEmpty) {
+        previewBody.writeln('\n$displayFooter');
+      }
+      _lastPreview = PrintPreview(
+        order: order,
+        shopName: displayShop,
+        footer: displayFooter,
+        paperWidth: paperWidth,
+        text: previewBody.toString(),
+      );
+      _printController.add(_lastPreview!);
+      return true;
+    } catch (e) {
+      print('[Printer] print simple error: $e');
       return false;
     }
   }

@@ -4,6 +4,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/customer.dart';
+import 'auth_service.dart';
+import 'database_service.dart';
+import 'permission_service.dart';
+
+/// 按最近开单时间排序的客户摘要（来自订单表）
+class RecentOrderCustomerInfo {
+  const RecentOrderCustomerInfo({
+    required this.name,
+    this.phone,
+    required this.lastOrderAt,
+  });
+
+  final String name;
+  final String? phone;
+  final DateTime lastOrderAt;
+}
 
 /// 客户列表（本地存储，可自行添加）
 class CustomerService {
@@ -65,6 +81,71 @@ class CustomerService {
     list[i] = updated;
     await saveAll(list);
     return updated;
+  }
+
+  /// 最近开单的客户（去重，按最后一单时间倒序，最多 [limit] 个）
+  Future<List<RecentOrderCustomerInfo>> recentFromOrders({int limit = 10}) async {
+    final userId = PermissionService.isTeamMember
+        ? await AuthService.instance.userId
+        : null;
+    final orders = await DatabaseService.instance.recentOrders(
+      limit: 500,
+      creatorUserId: userId,
+    );
+    final seen = <String>{};
+    final result = <RecentOrderCustomerInfo>[];
+    for (final o in orders) {
+      final name = o.customerName?.trim();
+      if (name == null || name.isEmpty) continue;
+      final phone = o.customerPhone?.trim();
+      final phoneNorm = (phone == null || phone.isEmpty) ? '' : phone;
+      final key = '${name.toLowerCase()}|$phoneNorm';
+      if (seen.contains(key)) continue;
+      seen.add(key);
+      result.add(RecentOrderCustomerInfo(
+        name: name,
+        phone: phoneNorm.isEmpty ? null : phoneNorm,
+        lastOrderAt: o.createdAt,
+      ));
+      if (result.length >= limit) break;
+    }
+    return result;
+  }
+
+  /// 将订单中的客户信息对应到客户库；无记录时返回可开单的临时客户
+  Customer resolveFromOrderInfo(
+    RecentOrderCustomerInfo info,
+    List<Customer> all,
+  ) {
+    Customer? byNameAndPhone;
+    Customer? byNameOnly;
+    for (final c in all) {
+      if (c.name != info.name) continue;
+      byNameOnly ??= c;
+      final p = info.phone;
+      if (p != null && p.isNotEmpty && c.phone == p) {
+        byNameAndPhone = c;
+        break;
+      }
+    }
+    if (byNameAndPhone != null) return byNameAndPhone;
+    if (byNameOnly != null && (info.phone == null || info.phone!.isEmpty)) {
+      return byNameOnly;
+    }
+    final key =
+        '${info.name}_${info.phone ?? ''}'.replaceAll(RegExp(r'\s+'), '_');
+    return Customer(
+      id: 'recent:$key',
+      name: info.name,
+      phone: info.phone,
+    );
+  }
+
+  /// 是否为同一客户（含临时 id 与姓名电话匹配）
+  bool isSameCustomer(Customer? a, Customer b) {
+    if (a == null) return false;
+    if (a.id == b.id) return true;
+    return a.name == b.name && (a.phone ?? '') == (b.phone ?? '');
   }
 
   /// 按名称、电话模糊搜索（不区分大小写）

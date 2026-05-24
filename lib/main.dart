@@ -18,8 +18,8 @@ import 'services/team_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // 桌面/Web 才切换 SQLite FFI；Android 仅 sqflite
-  await DatabaseService.ensureInitialized();
+  // 桌面/Web 切换 SQLite FFI 并预热；移动端仅 sqflite
+  await DatabaseService.warmUp();
 
   // 启动后尝试重连打印机（演示模式下自动连上模拟设备）
   Printer.instance.tryAutoReconnect();

@@ -15,6 +15,7 @@ class ProductNameSuggestField extends StatefulWidget {
     required this.onChanged,
     required this.onProductSelected,
     this.onSubmitted,
+    this.onFocusLost,
     this.notebookStyle = false,
   });
 
@@ -22,6 +23,8 @@ class ProductNameSuggestField extends StatefulWidget {
   final ValueChanged<String> onChanged;
   final ValueChanged<Product> onProductSelected;
   final VoidCallback? onSubmitted;
+  /// 失焦时回调（用于自动保存当前输入）
+  final VoidCallback? onFocusLost;
   final bool notebookStyle;
 
   /// 滚动或其它全局操作时关闭所有浮层。
@@ -70,8 +73,11 @@ class _ProductNameSuggestFieldState extends State<ProductNameSuggestField> {
   void _onFocusChanged() {
     if (!_focusNode.hasFocus) {
       _removeOverlay();
+      widget.onFocusLost?.call();
+      if (mounted) setState(() {});
     } else {
       _scheduleSearch(widget.controller.text);
+      if (mounted) setState(() {});
     }
   }
 
@@ -134,8 +140,38 @@ class _ProductNameSuggestFieldState extends State<ProductNameSuggestField> {
     _focusNode.unfocus();
   }
 
+  void _startNotebookEdit() {
+    _focusNode.requestFocus();
+    widget.controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: widget.controller.text.length,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.notebookStyle && !_focusNode.hasFocus) {
+      final text = widget.controller.text.trim();
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _startNotebookEdit,
+        child: Center(
+          child: Text(
+            text.isEmpty ? '点击输入商品' : text,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 14,
+              color: text.isEmpty
+                  ? const Color(0xFFBBBBBB)
+                  : const Color(0xFF333333),
+            ),
+          ),
+        ),
+      );
+    }
+
     final decoration = widget.notebookStyle
         ? const InputDecoration(
             isDense: true,
@@ -165,6 +201,7 @@ class _ProductNameSuggestFieldState extends State<ProductNameSuggestField> {
     final field = TextField(
       controller: widget.controller,
       focusNode: _focusNode,
+      autofocus: widget.notebookStyle,
       expands: widget.notebookStyle,
       maxLines: widget.notebookStyle ? null : 1,
       decoration: decoration,
