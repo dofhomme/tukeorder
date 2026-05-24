@@ -79,7 +79,7 @@ if (Test-Path $configPath) {
 
 # ---------- 6. 更新 server/app_version.json（云端版本检查） ----------
 $appVersionPath = 'server/app_version.json'
-$downloadUrl = 'https://github.com/dofhomme/tukeorder/releases/latest'
+$downloadUrl = 'https://api.imageok.cn/downloads/tukorder.apk'
 $appVersionJson = @"
 {
   "version": "$newVersion",

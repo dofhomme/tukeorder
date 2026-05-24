@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -10,21 +14,39 @@ import '../utils/platform_detect_stub.dart'
 import 'platform_api.dart';
 import 'stall_apply_service.dart';
 
-/// 检查云端 APK 版本并在有新版本时提示更新
+/// 检查云端 APK 版本；支持从 API 服务器 App 内下载并安装
 class AppUpdateService {
   AppUpdateService._();
   static final AppUpdateService instance = AppUpdateService._();
 
   static const _kSkippedBuild = 'app_update.skipped_build';
   static const _kLastCheckMs = 'app_update.last_check_ms';
-  /// 非启动场景的自动检查间隔（「我的」手动检查不受限）
   static const _autoCheckInterval = Duration(hours: 6);
 
   final Dio _dio = PlatformApi.dio();
 
   bool get isSupported => !kIsWeb && detect.isAndroid;
 
-  /// [manual] 手动检查；[onStartup] 每次冷启动检查（不受 6 小时节流）
+  /// 解析最终 APK 地址（相对路径补全为平台域名）
+  static String resolveApkUrl(String? url) {
+    final trimmed = (url ?? '').trim();
+    if (trimmed.isEmpty) return AppConfig.defaultApkDownloadUrl;
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('/')) {
+      return '${AppConfig.defaultPlatformApiUrl}$trimmed';
+    }
+    return trimmed;
+  }
+
+  /// 是否走 App 内下载（.apk 直链或 API 下载路径）
+  static bool shouldDownloadInApp(String? url) {
+    final u = resolveApkUrl(url).toLowerCase();
+    if (u.endsWith('.apk')) return true;
+    return u.contains('/downloads/') || u.contains('/api/v1/app/apk');
+  }
+
   Future<AppUpdateInfo?> checkForUpdate({
     bool manual = false,
     bool onStartup = false,
@@ -79,21 +101,79 @@ class AppUpdateService {
     await prefs.setInt(_kSkippedBuild, build);
   }
 
+  /// 浏览器打开下载页（GitHub 等非直链场景兜底）
   Future<String?> openDownload(String url) async {
-    final trimmed = url.trim();
-    final target = trimmed.isNotEmpty
-        ? trimmed
-        : AppConfig.defaultApkDownloadUrl;
+    final target = resolveApkUrl(url);
     final uri = Uri.tryParse(target);
-    if (uri == null) {
-      return '下载链接无效';
-    }
+    if (uri == null) return '下载链接无效';
     try {
       final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!ok) {
-        return '无法打开浏览器，请手动访问：$target';
-      }
+      if (!ok) return '无法打开浏览器，请手动访问：$target';
       return null;
+    } catch (e) {
+      return PlatformApi.errorMessage(e);
+    }
+  }
+
+  /// App 内下载 APK 并调起系统安装器
+  Future<String?> downloadAndInstallApk(
+    String url, {
+    void Function(double progress)? onProgress,
+  }) async {
+    if (!isSupported) return '仅 Android 支持应用内更新';
+
+    final target = resolveApkUrl(url);
+    if (!shouldDownloadInApp(target)) {
+      return await openDownload(target);
+    }
+
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/tukorder_update.apk');
+    if (await file.exists()) {
+      await file.delete();
+    }
+
+    try {
+      await _dio.download(
+        target,
+        file.path,
+        options: Options(
+          followRedirects: true,
+          receiveTimeout: const Duration(minutes: 20),
+          validateStatus: (code) => code != null && code >= 200 && code < 400,
+        ),
+        onReceiveProgress: (received, total) {
+          if (total > 0) {
+            onProgress?.call(received / total);
+          } else {
+            onProgress?.call(0);
+          }
+        },
+      );
+    } catch (e) {
+      return '下载失败：${PlatformApi.errorMessage(e)}';
+    }
+
+    if (!await file.exists()) return '下载失败，未找到安装包';
+    final size = await file.length();
+    if (size < 512 * 1024) {
+      return '下载失败，安装包不完整（${(size / 1024).toStringAsFixed(0)} KB）';
+    }
+
+    onProgress?.call(1.0);
+
+    try {
+      final result = await OpenFilex.open(
+        file.path,
+        type: 'application/vnd.android.package-archive',
+      );
+      if (result.type == ResultType.done) return null;
+      if (result.type == ResultType.noAppToOpen) {
+        return '无法调起安装程序，请在文件管理器中打开：${file.path}';
+      }
+      return result.message.isNotEmpty
+          ? result.message
+          : '安装程序未响应，请重试';
     } catch (e) {
       return PlatformApi.errorMessage(e);
     }

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from functools import wraps
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_file
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from .db import get_conn
@@ -228,7 +228,7 @@ def _app_version_config():
         'version': '1.0.0',
         'build': 1,
         'forceUpdate': False,
-        'downloadUrl': 'https://github.com/dofhomme/tukeorder/releases/latest',
+        'downloadUrl': 'https://api.imageok.cn/downloads/tukorder.apk',
         'notes': '',
     }
     path = os.path.join(os.path.dirname(__file__), '..', 'app_version.json')
@@ -264,6 +264,28 @@ def _app_version_config():
         defaults['notes'] = env_notes.strip()
 
     return defaults
+
+
+def _apk_file_path():
+    return os.path.normpath(
+        os.path.join(os.path.dirname(__file__), '..', 'downloads', 'tukorder.apk')
+    )
+
+
+@app.route('/downloads/tukorder.apk')
+@app.route('/api/v1/app/apk')
+def app_apk_download():
+    """App 内更新：直链下载最新 APK。"""
+    path = _apk_file_path()
+    if not os.path.isfile(path):
+        return fail('安装包尚未上传，请稍后再试', http_status=404)
+    return send_file(
+        path,
+        mimetype='application/vnd.android.package-archive',
+        as_attachment=True,
+        download_name='tukorder.apk',
+        conditional=True,
+    )
 
 
 @app.route('/api/v1/app/version')

@@ -4,11 +4,10 @@ import '../config/app_config.dart';
 import '../models/app_update_info.dart';
 import '../services/app_update_service.dart';
 
-/// 展示版本更新弹窗
+/// 展示版本更新弹窗（App 内下载 + 安装）
 class AppUpdateDialog {
   AppUpdateDialog._();
 
-  /// [manual] 手动检查；[onStartup] App 冷启动自动检查
   static Future<void> showIfNeeded(
     BuildContext context, {
     bool manual = false,
@@ -81,16 +80,75 @@ class AppUpdateDialog {
   }
 }
 
-class _UpdateDialog extends StatelessWidget {
+class _UpdateDialog extends StatefulWidget {
   const _UpdateDialog({required this.info});
 
   final AppUpdateInfo info;
 
   @override
+  State<_UpdateDialog> createState() => _UpdateDialogState();
+}
+
+class _UpdateDialogState extends State<_UpdateDialog> {
+  bool _downloading = false;
+  double _progress = 0;
+  String? _status;
+
+  Future<void> _startUpdate() async {
+    setState(() {
+      _downloading = true;
+      _progress = 0;
+      _status = '正在连接服务器…';
+    });
+
+    final url = AppUpdateService.resolveApkUrl(widget.info.downloadUrl);
+    final inApp = AppUpdateService.shouldDownloadInApp(url);
+
+    final err = inApp
+        ? await AppUpdateService.instance.downloadAndInstallApk(
+            url,
+            onProgress: (p) {
+              if (!mounted) return;
+              setState(() {
+                _progress = p;
+                _status = p >= 1
+                    ? '下载完成，正在打开安装程序…'
+                    : '正在下载 ${(p * 100).toStringAsFixed(0)}%';
+              });
+            },
+          )
+        : await AppUpdateService.instance.openDownload(url);
+
+    if (!mounted) return;
+
+    if (err != null) {
+      setState(() {
+        _downloading = false;
+        _status = err;
+      });
+      return;
+    }
+
+    if (!inApp) {
+      Navigator.pop(context);
+      return;
+    }
+
+    setState(() {
+      _status = '请在系统安装界面点「安装」完成更新';
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final info = widget.info;
     final notes = info.notes?.trim();
+    final inApp = AppUpdateService.shouldDownloadInApp(
+      AppUpdateService.resolveApkUrl(info.downloadUrl),
+    );
+
     return PopScope(
-      canPop: !info.forceUpdate,
+      canPop: !info.forceUpdate && !_downloading,
       child: AlertDialog(
         title: Text('发现新版本 ${info.versionDisplay}'),
         content: SingleChildScrollView(
@@ -107,6 +165,13 @@ class _UpdateDialog extends StatelessWidget {
                 '最新版本：${info.versionDisplay} (build ${info.build})',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
+              if (inApp) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '将从 ${AppConfig.defaultPlatformApiUrl} 下载安装包',
+                  style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
+                ),
+              ],
               if (notes != null && notes.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 const Text(
@@ -123,11 +188,26 @@ class _UpdateDialog extends StatelessWidget {
                   style: TextStyle(color: Colors.orange.shade800, fontSize: 13),
                 ),
               ],
+              if (_downloading) ...[
+                const SizedBox(height: 16),
+                LinearProgressIndicator(value: _progress > 0 ? _progress : null),
+                const SizedBox(height: 8),
+                Text(
+                  _status ?? '',
+                  style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+                ),
+              ] else if (_status != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _status!,
+                  style: TextStyle(color: Colors.red.shade700, fontSize: 13),
+                ),
+              ],
             ],
           ),
         ),
         actions: [
-          if (!info.forceUpdate)
+          if (!info.forceUpdate && !_downloading)
             TextButton(
               onPressed: () async {
                 await AppUpdateService.instance.skipVersion(info.build);
@@ -135,20 +215,16 @@ class _UpdateDialog extends StatelessWidget {
               },
               child: const Text('稍后'),
             ),
-          FilledButton(
-            onPressed: () async {
-              final err = await AppUpdateService.instance.openDownload(
-                info.downloadUrl,
-              );
-              if (!context.mounted) return;
-              if (err != null) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(err)),
-                );
-              }
-            },
-            child: const Text('立即更新'),
-          ),
+          if (!_downloading)
+            FilledButton(
+              onPressed: _startUpdate,
+              child: Text(inApp ? '下载并安装' : '浏览器下载'),
+            ),
+          if (_downloading && !info.forceUpdate)
+            TextButton(
+              onPressed: null,
+              child: const Text('下载中…'),
+            ),
         ],
       ),
     );

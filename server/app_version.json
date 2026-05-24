@@ -1,7 +1,7 @@
 {
-  "version": "1.0.4",
-  "build": 5,
+  "version": "1.0.6",
+  "build": 7,
   "forceUpdate": false,
-  "downloadUrl": "https://github.com/dofhomme/tukeorder/releases/latest",
-  "notes": ""
+  "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
+  "notes": "V1.0.6：蓝牙小票打印修复、客户管理与云端同步"
 }

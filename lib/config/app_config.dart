@@ -7,10 +7,10 @@ class AppConfig {
   static const String appName = '图可开单打印';
 
   /// 当前版本号（语义化版本：主.次.补丁）
-  static const String appVersion = '1.0.5';
+  static const String appVersion = '1.0.6';
 
   /// Android 构建号（version code，每次发布必须递增）
-  static const int buildNumber = 6;
+  static const int buildNumber = 7;
 
   /// 完整版本展示，如 "V1.0.0"
   static String get versionDisplay => 'V$appVersion';
@@ -44,7 +44,7 @@ class AppConfig {
   static const String printerPurchaseUrl =
       'https://www.wsy.com/printer299';
 
-  /// 默认 APK 下载页（云端未返回链接时使用）
+  /// 默认 APK 直链（API 服务器托管，App 内下载）
   static const String defaultApkDownloadUrl =
-      'https://github.com/dofhomme/tukeorder/releases/latest';
+      'https://api.imageok.cn/downloads/tukorder.apk';
 }

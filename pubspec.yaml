@@ -1,7 +1,7 @@
 name: kaidan_printer
 description: "?????? App ? ?????? + ????? + ??????"
 publish_to: 'none'
-version: 1.0.5+6
+version: 1.0.6+7
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -26,6 +26,7 @@ dependencies:
   uuid: ^4.5.1
   image_picker: ^1.1.2
   url_launcher: ^6.3.1
+  open_filex: ^4.5.0
   mobile_scanner: ^6.0.2
   qr: ^4.0.0
   image: ^4.8.0
