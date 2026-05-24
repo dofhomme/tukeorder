@@ -1,5 +1,5 @@
 import 'order_item.dart';
-import 'ship_mode.dart';
+import '../utils/tracking_nos_codec.dart';
 
 /// 订单（单据）
 class Order {
@@ -17,8 +17,8 @@ class Order {
   final String? createdByName;
   final bool isPaid;
   final bool isShipped;
-  final ShipMode? shipMode;
-  final String? trackingNo;
+  final bool isDelivered;
+  final List<String> trackingNos;
   final String? deliveryPhotoPath;
   final bool isReturn;
   final DateTime? returnForDate;
@@ -38,26 +38,28 @@ class Order {
     this.createdByName,
     this.isPaid = false,
     this.isShipped = false,
-    this.shipMode,
-    this.trackingNo,
+    this.isDelivered = false,
+    this.trackingNos = const [],
     this.deliveryPhotoPath,
     this.isReturn = false,
     this.returnForDate,
   }) : createdAt = createdAt ?? DateTime.now();
 
-  /// 小票标题：退单 / 销售单
   String get receiptDocTitle => isReturn ? '退  单' : '销售单';
 
   String get shipStatusLabel {
-    if (!isShipped) return '未发货';
-    final mode = shipMode?.label ?? '';
-    if (trackingNo != null && trackingNo!.isNotEmpty) {
-      return mode.isEmpty ? '已发货·单号$trackingNo' : '$mode·$trackingNo';
+    final parts = <String>[];
+    if (isPaid) parts.add('已付');
+    if (isShipped) parts.add('已发货');
+    if (isDelivered) parts.add('已送货');
+    if (trackingNos.isNotEmpty) {
+      parts.add('单号${trackingNos.length}个');
     }
     if (deliveryPhotoPath != null && deliveryPhotoPath!.isNotEmpty) {
-      return mode.isEmpty ? '已发货·有送货照' : '$mode·有送货照';
+      parts.add('有送货照');
     }
-    return mode.isEmpty ? '已发货' : '已发货·$mode';
+    if (parts.isEmpty) return '未发货';
+    return parts.join('·');
   }
 
   Map<String, dynamic> toMap() => {
@@ -74,10 +76,12 @@ class Order {
         'created_by_name': createdByName,
         'is_paid': isPaid ? 1 : 0,
         'is_picked_up': 0,
-        'is_delivered': isShipped ? 1 : 0,
+        'is_shipped': isShipped ? 1 : 0,
+        'is_delivered': isDelivered ? 1 : 0,
         'pickup_photo_path': null,
-        'ship_mode': shipMode?.dbValue,
-        'tracking_no': trackingNo,
+        'ship_mode': null,
+        'tracking_no': TrackingNosCodec.legacyFirst(trackingNos),
+        'tracking_nos': TrackingNosCodec.toDb(trackingNos),
         'delivery_photo_path': deliveryPhotoPath,
         'is_return': isReturn ? 1 : 0,
         'return_for_date': returnForDate?.millisecondsSinceEpoch,
@@ -99,9 +103,9 @@ class Order {
         createdByPhone: map['created_by_phone'] as String?,
         createdByName: map['created_by_name'] as String?,
         isPaid: (map['is_paid'] as int? ?? 0) == 1,
-        isShipped: (map['is_delivered'] as int? ?? 0) == 1,
-        shipMode: ShipMode.fromDb(map['ship_mode'] as String?),
-        trackingNo: map['tracking_no'] as String?,
+        isShipped: (map['is_shipped'] as int? ?? 0) == 1,
+        isDelivered: (map['is_delivered'] as int? ?? 0) == 1,
+        trackingNos: TrackingNosCodec.fromDb(map),
         deliveryPhotoPath: map['delivery_photo_path'] as String?,
         isReturn: (map['is_return'] as int? ?? 0) == 1,
         returnForDate: map['return_for_date'] != null
@@ -125,13 +129,11 @@ class Order {
     String? createdByName,
     bool? isPaid,
     bool? isShipped,
-    ShipMode? shipMode,
-    String? trackingNo,
+    bool? isDelivered,
+    List<String>? trackingNos,
     String? deliveryPhotoPath,
     bool? isReturn,
     DateTime? returnForDate,
-    bool clearShipMode = false,
-    bool clearTrackingNo = false,
     bool clearDeliveryPhoto = false,
   }) =>
       Order(
@@ -149,9 +151,8 @@ class Order {
         createdByName: createdByName ?? this.createdByName,
         isPaid: isPaid ?? this.isPaid,
         isShipped: isShipped ?? this.isShipped,
-        shipMode: clearShipMode ? null : (shipMode ?? this.shipMode),
-        trackingNo:
-            clearTrackingNo ? null : (trackingNo ?? this.trackingNo),
+        isDelivered: isDelivered ?? this.isDelivered,
+        trackingNos: trackingNos ?? this.trackingNos,
         deliveryPhotoPath: clearDeliveryPhoto
             ? null
             : (deliveryPhotoPath ?? this.deliveryPhotoPath),

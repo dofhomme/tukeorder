@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../providers/sales_sheet_provider.dart';
 import 'order_ship_fulfillment_fields.dart';
 
-/// 开单页：付款 / 发货状态
+/// 开单页：付款 / 发货 / 送货 / 已发扫描
 class OrderFulfillmentBar extends StatelessWidget {
   const OrderFulfillmentBar({super.key});
 
@@ -19,13 +19,13 @@ class OrderFulfillmentBar extends StatelessWidget {
             child: OrderShipFulfillmentFields(
               isPaid: sheet.isPaid,
               isShipped: sheet.isShipped,
-              shipMode: sheet.shipMode,
-              trackingNo: sheet.trackingNo,
+              isDelivered: sheet.isDelivered,
+              trackingNos: sheet.trackingNos,
               deliveryPhotoPath: sheet.deliveryPhotoPath,
               onPaidChanged: sheet.setIsPaid,
               onShippedChanged: sheet.setIsShipped,
-              onShipModeChanged: sheet.setShipMode,
-              onTrackingNoChanged: sheet.setTrackingNo,
+              onDeliveredChanged: sheet.setIsDelivered,
+              onTrackingNosChanged: sheet.setTrackingNos,
               onDeliveryPhotoChanged: sheet.setDeliveryPhotoPath,
             ),
           ),

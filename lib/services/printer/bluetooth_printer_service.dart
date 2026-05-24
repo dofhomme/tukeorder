@@ -403,7 +403,7 @@ class BluetoothPrinterService implements PrinterService {
       if (order.returnForDate != null) {
         list.add(bp.LineText(
           type: bp.LineText.TYPE_TEXT,
-          content: '原单日期: ${Formatters.date(order.returnForDate!)}',
+          content: '退单日期: ${Formatters.date(order.returnForDate!)}',
           align: bp.LineText.ALIGN_CENTER,
           linefeed: 1,
         ));

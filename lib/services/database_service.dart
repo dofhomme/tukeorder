@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
@@ -42,7 +43,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const _dbVersion = 10;
+  static const _dbVersion = 11;
 
   static const _activeOnly = 'deleted_at IS NULL';
 
@@ -167,11 +168,13 @@ class DatabaseService {
         deleted_at INTEGER,
         is_paid INTEGER NOT NULL DEFAULT 0,
         is_picked_up INTEGER NOT NULL DEFAULT 0,
+        is_shipped INTEGER NOT NULL DEFAULT 0,
         is_delivered INTEGER NOT NULL DEFAULT 0,
         pickup_photo_path TEXT,
         delivery_photo_path TEXT,
         ship_mode TEXT,
         tracking_no TEXT,
+        tracking_nos TEXT,
         is_return INTEGER NOT NULL DEFAULT 0,
         return_for_date INTEGER
       )
@@ -296,6 +299,28 @@ class DatabaseService {
     if (oldV < 10) {
       await db.execute('ALTER TABLE orders ADD COLUMN ship_mode TEXT');
       await db.execute('ALTER TABLE orders ADD COLUMN tracking_no TEXT');
+    }
+    if (oldV < 11) {
+      await db.execute(
+          'ALTER TABLE orders ADD COLUMN is_shipped INTEGER NOT NULL DEFAULT 0');
+      await db.execute('ALTER TABLE orders ADD COLUMN tracking_nos TEXT');
+      await db.execute(
+          'UPDATE orders SET is_shipped = is_delivered WHERE is_delivered = 1');
+      await db.execute('UPDATE orders SET is_delivered = 0 WHERE is_shipped = 1');
+      final rows = await db.query(
+        'orders',
+        columns: ['id', 'tracking_no'],
+        where: "tracking_no IS NOT NULL AND TRIM(tracking_no) != ''",
+      );
+      for (final row in rows) {
+        final no = (row['tracking_no'] as String).trim();
+        await db.update(
+          'orders',
+          {'tracking_nos': jsonEncode([no])},
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+      }
     }
   }
 
@@ -936,26 +961,24 @@ class DatabaseService {
     int id, {
     bool? isPaid,
     bool? isShipped,
-    String? shipMode,
-    String? trackingNo,
+    bool? isDelivered,
+    String? trackingNosJson,
+    String? trackingNoLegacy,
     String? deliveryPhotoPath,
-    bool clearShipMode = false,
-    bool clearTrackingNo = false,
+    bool clearTrackingNos = false,
     bool clearDeliveryPhoto = false,
   }) async {
     final db = await database;
     final data = <String, Object?>{};
     if (isPaid != null) data['is_paid'] = isPaid ? 1 : 0;
-    if (isShipped != null) data['is_delivered'] = isShipped ? 1 : 0;
-    if (clearShipMode) {
-      data['ship_mode'] = null;
-    } else if (shipMode != null) {
-      data['ship_mode'] = shipMode;
-    }
-    if (clearTrackingNo) {
+    if (isShipped != null) data['is_shipped'] = isShipped ? 1 : 0;
+    if (isDelivered != null) data['is_delivered'] = isDelivered ? 1 : 0;
+    if (clearTrackingNos) {
+      data['tracking_nos'] = null;
       data['tracking_no'] = null;
-    } else if (trackingNo != null) {
-      data['tracking_no'] = trackingNo;
+    } else if (trackingNosJson != null) {
+      data['tracking_nos'] = trackingNosJson;
+      data['tracking_no'] = trackingNoLegacy;
     }
     if (clearDeliveryPhoto) {
       data['delivery_photo_path'] = null;
@@ -963,6 +986,7 @@ class DatabaseService {
       data['delivery_photo_path'] = deliveryPhotoPath;
     }
     if (data.isEmpty) return 0;
+    data['ship_mode'] = null;
     return db.update('orders', data, where: 'id = ?', whereArgs: [id]);
   }
 

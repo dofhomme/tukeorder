@@ -12,7 +12,7 @@ class ReceiptSimpleRenderer {
     if (order.isReturn) {
       sb.writeln('★ 退 单 ★');
       if (order.returnForDate != null) {
-        sb.writeln('原单日期: ${Formatters.date(order.returnForDate!)}');
+        sb.writeln('退单日期: ${Formatters.date(order.returnForDate!)}');
       }
       sb.writeln('');
     }

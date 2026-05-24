@@ -19,6 +19,7 @@ import '../services/sales_sheet_column_service.dart';
 import '../services/stock_service.dart';
 import '../services/team_service.dart';
 import '../widgets/stock_adjust_dialog.dart';
+import '../utils/chinese_date_picker.dart';
 import '../utils/formatters.dart';
 import '../widgets/customer_picker_dialog.dart';
 import '../widgets/order_image_export.dart';
@@ -40,11 +41,10 @@ class HomeScreen extends StatelessWidget {
   }
 
   Future<void> _pickDate(BuildContext context, SalesSheetProvider sheet) async {
-    final picked = await showDatePicker(
-      context: context,
+    final picked = await showChineseDatePicker(
+      context,
+      helpText: sheet.isReturnMode ? '选择退单日期' : '选择开单日期',
       initialDate: sheet.sheetDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2035),
     );
     if (picked != null) sheet.setSheetDate(picked);
   }
@@ -191,12 +191,10 @@ class HomeScreen extends StatelessWidget {
     SalesSheetProvider sheet,
   ) async {
     if (!sheet.isReturnMode) {
-      final picked = await showDatePicker(
-        context: context,
-        helpText: '选择原销售单日期（几号的退单）',
+      final picked = await showChineseDatePicker(
+        context,
+        helpText: '选择退单日期',
         initialDate: sheet.returnForDate ?? sheet.sheetDate,
-        firstDate: DateTime(2020),
-        lastDate: DateTime(2035),
       );
       if (picked == null || !context.mounted) return;
       await sheet.startReturnMode(picked);
@@ -236,6 +234,10 @@ class HomeScreen extends StatelessWidget {
                 await _saveOrder(context, sheet, alsoPrint: true);
               },
               onReturnPrint: () => _startReturnPrint(context, sheet),
+              onExitReturn: () {
+                sheet.exitReturnMode();
+                _toast(context, '已退出退单模式');
+              },
               onSaveAs: () async {
                 final ok = await _saveOrder(context, sheet);
                 if (ok && context.mounted) {
@@ -400,6 +402,7 @@ class _ToolbarPanel extends StatelessWidget {
     required this.onEditDate,
     required this.onPrint,
     required this.onReturnPrint,
+    this.onExitReturn,
     required this.onSaveAs,
     required this.onSave,
     required this.onExportImage,
@@ -418,6 +421,7 @@ class _ToolbarPanel extends StatelessWidget {
   final VoidCallback onEditDate;
   final VoidCallback onPrint;
   final VoidCallback onReturnPrint;
+  final VoidCallback? onExitReturn;
   final VoidCallback onSaveAs;
   final VoidCallback onSave;
   final VoidCallback onExportImage;
@@ -512,11 +516,29 @@ class _ToolbarPanel extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: Colors.orange.shade200, width: 0.6),
                 ),
-                child: Text(
-                  returnDateLabel != null
-                      ? '退单模式 · 原单 $returnDateLabel'
-                      : '退单模式 · 数量为负',
-                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        returnDateLabel != null
+                            ? '退单模式 · 退单日期 $returnDateLabel'
+                            : '退单模式 · 数量为负',
+                        style:
+                            const TextStyle(color: Colors.white, fontSize: 12),
+                      ),
+                    ),
+                    if (onExitReturn != null)
+                      TextButton(
+                        onPressed: onExitReturn,
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text('退出退单', style: TextStyle(fontSize: 12)),
+                      ),
+                  ],
                 ),
               ),
             ],

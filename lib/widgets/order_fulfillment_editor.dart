@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../models/order.dart';
-import '../models/ship_mode.dart';
+import '../utils/tracking_nos_codec.dart';
 import '../services/database_service.dart';
 import 'order_ship_fulfillment_fields.dart';
 
-/// 订单详情内：付款 / 发货 状态编辑
+/// 订单详情内：履约状态编辑
 class OrderFulfillmentEditor extends StatefulWidget {
   const OrderFulfillmentEditor({
     super.key,
@@ -23,8 +23,8 @@ class OrderFulfillmentEditor extends StatefulWidget {
 class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
   late bool _paid;
   late bool _shipped;
-  ShipMode? _shipMode;
-  String? _trackingNo;
+  late bool _delivered;
+  late List<String> _trackingNos;
   String? _deliveryPath;
   bool _saving = false;
 
@@ -33,8 +33,8 @@ class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
     super.initState();
     _paid = widget.order.isPaid;
     _shipped = widget.order.isShipped;
-    _shipMode = widget.order.shipMode;
-    _trackingNo = widget.order.trackingNo;
+    _delivered = widget.order.isDelivered;
+    _trackingNos = List<String>.from(widget.order.trackingNos);
     _deliveryPath = widget.order.deliveryPhotoPath;
   }
 
@@ -45,11 +45,11 @@ class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
       widget.order.id!,
       isPaid: _paid,
       isShipped: _shipped,
-      shipMode: _shipMode?.dbValue,
-      trackingNo: _trackingNo,
+      isDelivered: _delivered,
+      trackingNosJson: TrackingNosCodec.toDb(_trackingNos),
+      trackingNoLegacy: TrackingNosCodec.legacyFirst(_trackingNos),
       deliveryPhotoPath: _deliveryPath,
-      clearShipMode: !_shipped || _shipMode == null,
-      clearTrackingNo: _trackingNo == null,
+      clearTrackingNos: _trackingNos.isEmpty,
       clearDeliveryPhoto: _deliveryPath == null,
     );
     if (mounted) {
@@ -76,8 +76,8 @@ class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
           OrderShipFulfillmentFields(
             isPaid: _paid,
             isShipped: _shipped,
-            shipMode: _shipMode,
-            trackingNo: _trackingNo,
+            isDelivered: _delivered,
+            trackingNos: _trackingNos,
             deliveryPhotoPath: _deliveryPath,
             enabled: !_saving,
             onPaidChanged: (v) => _patch(() async {
@@ -86,42 +86,17 @@ class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
             onShippedChanged: (v) => _patch(() async {
               setState(() {
                 _shipped = v;
-                if (!v) {
-                  _shipMode = null;
-                  _trackingNo = null;
-                  _deliveryPath = null;
-                } else {
-                  _shipMode ??= ShipMode.transport;
-                }
+                if (!v) _deliveryPath = null;
               });
             }),
-            onShipModeChanged: (m) => _patch(() async {
-              setState(() {
-                _shipMode = m;
-                if (m == ShipMode.transport) {
-                  _deliveryPath = null;
-                } else {
-                  _trackingNo = null;
-                }
-              });
+            onDeliveredChanged: (v) => _patch(() async {
+              setState(() => _delivered = v);
             }),
-            onTrackingNoChanged: (no) => _patch(() async {
-              setState(() {
-                _trackingNo = no;
-                if (no != null) {
-                  _deliveryPath = null;
-                  _shipMode ??= ShipMode.transport;
-                }
-              });
+            onTrackingNosChanged: (nos) => _patch(() async {
+              setState(() => _trackingNos = List<String>.from(nos));
             }),
             onDeliveryPhotoChanged: (path) => _patch(() async {
-              setState(() {
-                _deliveryPath = path;
-                if (path != null) {
-                  _trackingNo = null;
-                  _shipMode ??= ShipMode.sent;
-                }
-              });
+              setState(() => _deliveryPath = path);
             }),
           ),
         ],
@@ -145,7 +120,10 @@ class OrderStatusChips extends StatelessWidget {
           _chip('已付', Colors.green)
         else
           _chip('未付', Colors.orange),
-        if (order.isShipped) _chip(order.shipStatusLabel, Colors.teal),
+        if (order.isShipped) _chip('已发货', Colors.orange),
+        if (order.isDelivered) _chip('已送货', Colors.teal),
+        if (order.trackingNos.isNotEmpty)
+          _chip('单号${order.trackingNos.length}', Colors.blue),
       ],
     );
   }

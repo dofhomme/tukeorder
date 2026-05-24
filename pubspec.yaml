@@ -1,7 +1,7 @@
 name: kaidan_printer
 description: "?????? App ?? ?????? + ????? + ??????"
 publish_to: 'none'
-version: 1.0.1+2
+version: 1.0.2+3
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -9,6 +9,8 @@ environment:
 
 dependencies:
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
 
   # ??????????
@@ -33,7 +35,7 @@ dependencies:
   provider: ^6.1.2
 
   # ??????????
-  intl: ^0.19.0
+  intl: ^0.20.2
 
   # ?? ID?????
   uuid: ^4.5.1
@@ -43,6 +45,7 @@ dependencies:
 
   # ?? APK ???
   url_launcher: ^6.3.1
+  mobile_scanner: ^6.0.2
 
 dev_dependencies:
   flutter_test:

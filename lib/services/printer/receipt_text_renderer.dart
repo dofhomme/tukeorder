@@ -56,7 +56,7 @@ class ReceiptTextRenderer {
     if (order.isReturn) {
       sb.writeln(center('★ 退 单 ★'));
       if (order.returnForDate != null) {
-        sb.writeln(center('原单日期: ${Formatters.date(order.returnForDate!)}'));
+        sb.writeln(center('退单日期: ${Formatters.date(order.returnForDate!)}'));
       }
     }
     sb.writeln(divider());
@@ -72,8 +72,10 @@ class ReceiptTextRenderer {
     sb.writeln(
       '状态: ${order.isPaid ? '已付' : '未付'} / ${order.shipStatusLabel}',
     );
-    if ((order.trackingNo ?? '').isNotEmpty) {
-      sb.writeln('运单: ${order.trackingNo}');
+    if (order.trackingNos.isNotEmpty) {
+      for (final no in order.trackingNos) {
+        sb.writeln('运单: $no');
+      }
     }
     sb.writeln(divider());
 

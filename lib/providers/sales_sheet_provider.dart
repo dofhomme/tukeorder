@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import '../models/customer.dart';
 import '../models/order.dart';
 import '../models/order_item.dart';
-import '../models/ship_mode.dart';
 import '../models/product.dart';
 import '../services/database_service.dart';
 import '../services/user_price_memory_service.dart';
@@ -112,8 +111,8 @@ class SalesSheetProvider extends ChangeNotifier {
 
   bool isPaid = false;
   bool isShipped = false;
-  ShipMode? shipMode;
-  String? trackingNo;
+  bool isDelivered = false;
+  List<String> trackingNos = [];
   String? deliveryPhotoPath;
 
   bool isReturnMode = false;
@@ -132,17 +131,13 @@ class SalesSheetProvider extends ChangeNotifier {
 
   bool get canRestore => _undoRows != null;
 
-  /// 开启退单模式：选择原单日期，自动写入备注，数量变负
-  Future<void> startReturnMode(DateTime sourceDate) async {
+  /// 开启退单模式：选择退单日期，同步开单日期，自动写入备注，数量变负
+  Future<void> startReturnMode(DateTime returnDate) async {
     isReturnMode = true;
-    returnForDate = DateTime(sourceDate.year, sourceDate.month, sourceDate.day);
-    final phone = await AuthService.instance.loggedInPhone ?? '';
-    final name = PermissionService.profile.displayName;
-    final dateLabel = Formatters.date(returnForDate!);
-    final userPart = [name, phone].where((s) => s.isNotEmpty).join(' ');
-    remark = userPart.isEmpty
-        ? '【$dateLabel退单】'
-        : '【$dateLabel退单】经办：$userPart';
+    returnForDate =
+        DateTime(returnDate.year, returnDate.month, returnDate.day);
+    sheetDate = Formatters.combineDateWithNow(returnForDate!);
+    remark = await _buildReturnRemark(returnForDate!);
     for (final row in rows) {
       if (row.productName.trim().isNotEmpty) {
         row.ensureReturnQuantity();
@@ -152,8 +147,34 @@ class SalesSheetProvider extends ChangeNotifier {
   }
 
   void exitReturnMode() {
+    if (!isReturnMode) return;
     isReturnMode = false;
     returnForDate = null;
+    for (final row in rows) {
+      final q = row.quantity;
+      if (q != null && q < 0) {
+        final abs = q.abs();
+        row.quantityText = abs == abs.roundToDouble()
+            ? abs.toInt().toString()
+            : abs.toString();
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<String> _buildReturnRemark(DateTime d) async {
+    final phone = await AuthService.instance.loggedInPhone ?? '';
+    final name = PermissionService.profile.displayName;
+    final dateLabel = Formatters.date(d);
+    final userPart = [name, phone].where((s) => s.isNotEmpty).join(' ');
+    return userPart.isEmpty
+        ? '【$dateLabel退单】'
+        : '【$dateLabel退单】经办：$userPart';
+  }
+
+  Future<void> _refreshReturnRemark() async {
+    if (!isReturnMode || returnForDate == null) return;
+    remark = await _buildReturnRemark(returnForDate!);
     notifyListeners();
   }
 
@@ -164,6 +185,10 @@ class SalesSheetProvider extends ChangeNotifier {
 
   void setSheetDate(DateTime date) {
     sheetDate = Formatters.combineDateWithNow(date);
+    if (isReturnMode) {
+      returnForDate = DateTime(date.year, date.month, date.day);
+      _refreshReturnRemark();
+    }
     notifyListeners();
   }
 
@@ -175,41 +200,26 @@ class SalesSheetProvider extends ChangeNotifier {
   void setIsShipped(bool v) {
     isShipped = v;
     if (!v) {
-      shipMode = null;
-      trackingNo = null;
       deliveryPhotoPath = null;
-    } else {
-      shipMode ??= ShipMode.transport;
     }
     notifyListeners();
   }
 
-  void setShipMode(ShipMode mode) {
-    shipMode = mode;
-    if (mode == ShipMode.transport) {
-      deliveryPhotoPath = null;
-    } else {
-      trackingNo = null;
-    }
+  void setIsDelivered(bool v) {
+    isDelivered = v;
     notifyListeners();
   }
 
-  void setTrackingNo(String? no) {
-    final v = no?.trim();
-    trackingNo = (v == null || v.isEmpty) ? null : v;
-    if (trackingNo != null) {
-      deliveryPhotoPath = null;
-      shipMode ??= ShipMode.transport;
-    }
+  void setTrackingNos(List<String> nos) {
+    trackingNos = nos
+        .map((e) => e.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
     notifyListeners();
   }
 
   void setDeliveryPhotoPath(String? path) {
     deliveryPhotoPath = path;
-    if (path != null) {
-      trackingNo = null;
-      shipMode ??= ShipMode.sent;
-    }
     notifyListeners();
   }
 
@@ -280,8 +290,8 @@ class SalesSheetProvider extends ChangeNotifier {
     remark = null;
     isPaid = false;
     isShipped = false;
-    shipMode = null;
-    trackingNo = null;
+    isDelivered = false;
+    trackingNos = [];
     deliveryPhotoPath = null;
     isReturnMode = false;
     returnForDate = null;
@@ -348,8 +358,8 @@ class SalesSheetProvider extends ChangeNotifier {
       items: items,
       isPaid: isPaid,
       isShipped: isShipped,
-      shipMode: shipMode,
-      trackingNo: trackingNo,
+      isDelivered: isDelivered,
+      trackingNos: List<String>.from(trackingNos),
       deliveryPhotoPath: deliveryPhotoPath,
       isReturn: isReturnMode,
       returnForDate: isReturnMode ? returnForDate : null,

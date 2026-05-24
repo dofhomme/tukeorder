@@ -1,37 +1,36 @@
 import 'package:flutter/material.dart';
 
-import '../models/ship_mode.dart';
+import '../screens/tracking_scan_screen.dart';
 import '../services/order_photo_service.dart';
 import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
-import '../widgets/tracking_no_dialog.dart';
 
-/// 发货履约 UI：已付款、已发货、运送/已发、运单号/送货照
+/// 首页履约：已付款 / 已发货 / 已送货；已发货仅送货照；已发扫描多单号
 class OrderShipFulfillmentFields extends StatelessWidget {
   const OrderShipFulfillmentFields({
     super.key,
     required this.isPaid,
     required this.isShipped,
-    required this.shipMode,
-    required this.trackingNo,
+    required this.isDelivered,
+    required this.trackingNos,
     required this.deliveryPhotoPath,
     required this.onPaidChanged,
     required this.onShippedChanged,
-    required this.onShipModeChanged,
-    required this.onTrackingNoChanged,
+    required this.onDeliveredChanged,
+    required this.onTrackingNosChanged,
     required this.onDeliveryPhotoChanged,
     this.enabled = true,
   });
 
   final bool isPaid;
   final bool isShipped;
-  final ShipMode? shipMode;
-  final String? trackingNo;
+  final bool isDelivered;
+  final List<String> trackingNos;
   final String? deliveryPhotoPath;
   final ValueChanged<bool> onPaidChanged;
   final ValueChanged<bool> onShippedChanged;
-  final ValueChanged<ShipMode> onShipModeChanged;
-  final ValueChanged<String?> onTrackingNoChanged;
+  final ValueChanged<bool> onDeliveredChanged;
+  final ValueChanged<List<String>> onTrackingNosChanged;
   final ValueChanged<String?> onDeliveryPhotoChanged;
   final bool enabled;
 
@@ -66,26 +65,32 @@ class OrderShipFulfillmentFields extends StatelessWidget {
     if (!context.mounted || action == null) return;
     switch (action) {
       case 'camera':
-        final path = await OrderPhotoService.instance
-            .pickAndSave(fromCamera: true);
+        final path =
+            await OrderPhotoService.instance.pickAndSave(fromCamera: true);
         if (path != null) onDeliveryPhotoChanged(path);
       case 'gallery':
-        final path = await OrderPhotoService.instance
-            .pickAndSave(fromCamera: false);
+        final path =
+            await OrderPhotoService.instance.pickAndSave(fromCamera: false);
         if (path != null) onDeliveryPhotoChanged(path);
       case 'clear':
         onDeliveryPhotoChanged(null);
     }
   }
 
-  Future<void> _enterTrackingNo(BuildContext context) async {
-    final no = await showTrackingNoDialog(context, initial: trackingNo);
-    if (no != null) onTrackingNoChanged(no);
+  Future<void> _openScan(BuildContext context) async {
+    final result = await Navigator.push<List<String>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TrackingScanScreen(initial: trackingNos),
+      ),
+    );
+    if (result != null) {
+      onTrackingNosChanged(result);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final hasTracking = trackingNo != null && trackingNo!.isNotEmpty;
     final hasPhoto =
         deliveryPhotoPath != null && deliveryPhotoPath!.isNotEmpty;
 
@@ -106,43 +111,26 @@ class OrderShipFulfillmentFields extends StatelessWidget {
           onSelected: enabled ? onShippedChanged : null,
           selectedColor: Colors.orange.shade100,
         ),
+        FilterChip(
+          label: const Text('已送货'),
+          selected: isDelivered,
+          onSelected: enabled ? onDeliveredChanged : null,
+          selectedColor: Colors.teal.shade100,
+        ),
+        ActionChip(
+          avatar: Icon(
+            trackingNos.isNotEmpty
+                ? Icons.check_circle
+                : Icons.qr_code_scanner,
+            size: 18,
+            color: trackingNos.isNotEmpty ? Colors.green : null,
+          ),
+          label: Text(
+            trackingNos.isEmpty ? '已发' : '已发(${trackingNos.length})',
+          ),
+          onPressed: !enabled ? null : () => _openScan(context),
+        ),
         if (isShipped) ...[
-          ChoiceChip(
-            label: const Text('运送'),
-            selected: shipMode == ShipMode.transport,
-            onSelected: enabled
-                ? (v) {
-                    if (v) onShipModeChanged(ShipMode.transport);
-                  }
-                : null,
-            selectedColor: Colors.blue.shade100,
-          ),
-          ChoiceChip(
-            label: const Text('已发'),
-            selected: shipMode == ShipMode.sent,
-            onSelected: enabled
-                ? (v) {
-                    if (v) onShipModeChanged(ShipMode.sent);
-                  }
-                : null,
-            selectedColor: Colors.teal.shade100,
-          ),
-          ActionChip(
-            avatar: Icon(
-              hasTracking ? Icons.check_circle : Icons.qr_code_scanner,
-              size: 18,
-              color: hasTracking ? Colors.green : null,
-            ),
-            label: Text(hasTracking ? '单号:$trackingNo' : '扫描单号'),
-            onPressed: !enabled
-                ? null
-                : () {
-                    if (hasPhoto) {
-                      onDeliveryPhotoChanged(null);
-                    }
-                    _enterTrackingNo(context);
-                  },
-          ),
           ActionChip(
             avatar: Icon(
               hasPhoto ? Icons.check_circle : Icons.local_shipping_outlined,
@@ -150,17 +138,22 @@ class OrderShipFulfillmentFields extends StatelessWidget {
               color: hasPhoto ? Colors.green : null,
             ),
             label: const Text('送货照'),
-            onPressed: !enabled
-                ? null
-                : () {
-                    if (hasTracking) {
-                      onTrackingNoChanged(null);
-                    }
-                    _pickDeliveryPhoto(context);
-                  },
+            onPressed:
+                !enabled ? null : () => _pickDeliveryPhoto(context),
           ),
           if (hasPhoto) _thumb(deliveryPhotoPath!),
         ],
+        ...trackingNos.map(
+          (no) => InputChip(
+            label: Text(no, style: const TextStyle(fontSize: 12)),
+            onDeleted: enabled
+                ? () {
+                    final next = List<String>.from(trackingNos)..remove(no);
+                    onTrackingNosChanged(next);
+                  }
+                : null,
+          ),
+        ),
       ],
     );
   }
