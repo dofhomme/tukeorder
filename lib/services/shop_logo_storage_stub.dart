@@ -1,4 +1,6 @@
 /// 店铺 Logo 存根（不支持文件系统的平台）
+import 'dart:typed_data';
+
 class ShopLogoStorage {
   ShopLogoStorage._();
   static final ShopLogoStorage instance = ShopLogoStorage._();
@@ -6,6 +8,8 @@ class ShopLogoStorage {
   Future<String?> get persistentPath async => null;
 
   Future<String?> persistFrom(String sourcePath) async => null;
+
+  Future<String?> persistFromBytes(Uint8List bytes) async => null;
 
   Future<void> delete() async {}
 

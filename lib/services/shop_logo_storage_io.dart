@@ -27,11 +27,22 @@ class ShopLogoStorage {
 
   Future<String?> persistFrom(String sourcePath) async {
     final src = File(sourcePath);
-    if (!await src.exists()) return null;
-    final dest = await _logoFile;
-    await dest.parent.create(recursive: true);
-    await src.copy(dest.path);
-    return dest.path;
+    if (await src.exists()) {
+      return persistFromBytes(await src.readAsBytes());
+    }
+    return null;
+  }
+
+  Future<String?> persistFromBytes(Uint8List bytes) async {
+    if (bytes.isEmpty || bytes.length > _maxUploadBytes) return null;
+    try {
+      final dest = await _logoFile;
+      await dest.parent.create(recursive: true);
+      await dest.writeAsBytes(bytes, flush: true);
+      return dest.path;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> delete() async {

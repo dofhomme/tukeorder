@@ -99,8 +99,9 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
         imageQuality: 90,
       );
       if (picked == null) return;
+      final bytes = await picked.readAsBytes();
       final persisted =
-          await ShopLogoStorage.instance.persistFrom(picked.path);
+          await ShopLogoStorage.instance.persistFromBytes(bytes);
       if (!mounted) return;
       if (persisted == null) {
         ScaffoldMessenger.of(context).showSnackBar(

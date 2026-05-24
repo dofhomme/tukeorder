@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,6 +15,17 @@ class ShopLogoStorage {
   Future<String?> get persistentPath async => resolvePath(null);
 
   Future<String?> persistFrom(String sourcePath) async => null;
+
+  Future<String?> persistFromBytes(Uint8List bytes) async {
+    if (bytes.isEmpty || bytes.length > _maxUploadBytes) return null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kLogoB64, base64Encode(bytes));
+      return webPath;
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<void> delete() async {
     final prefs = await SharedPreferences.getInstance();

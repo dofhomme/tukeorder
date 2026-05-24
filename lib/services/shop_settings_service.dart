@@ -87,6 +87,8 @@ class ShopSettingsService {
     if (logoPath == null || logoPath.isEmpty) {
       await ShopLogoStorage.instance.delete();
       await prefs.remove(_kLogo);
+    } else if (logoPath.startsWith('web://')) {
+      await prefs.setString(_kLogo, logoPath);
     } else {
       logoPath =
           await ShopLogoStorage.instance.persistFrom(logoPath) ?? logoPath;
