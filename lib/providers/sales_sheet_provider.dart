@@ -57,6 +57,16 @@ class SalesRowData {
     if (quantityText.isEmpty) quantityText = '1';
   }
 
+  /// 将当前行的货号与单价写入个人价表（异步，不阻塞 UI）。
+  void persistUserPrice() {
+    final code = productCode.trim().isNotEmpty
+        ? productCode.trim()
+        : productName.trim();
+    final p = price;
+    if (code.isEmpty || p == null || p < 0) return;
+    UserPriceMemoryService.instance.savePrice(code, p);
+  }
+
   static String _formatNum(double v) {
     if (v == v.roundToDouble()) return v.toInt().toString();
     return v.toString();
