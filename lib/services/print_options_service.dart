@@ -6,7 +6,6 @@ class PrintOptionsService {
   PrintOptionsService._();
   static final PrintOptionsService instance = PrintOptionsService._();
 
-  static const _kProfit = 'print_opt.profit';
   static const _kLineNo = 'print_opt.line_no';
   static const _kArrears = 'print_opt.arrears';
   static const _kAddress = 'print_opt.address';
@@ -21,11 +20,10 @@ class PrintOptionsService {
   Future<PrintOptionsSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
     _cached = PrintOptionsSettings(
-      printProfit: prefs.getBool(_kProfit) ?? false,
       printLineNumber: prefs.getBool(_kLineNo) ?? true,
       printArrears: prefs.getBool(_kArrears) ?? false,
       printAddress: prefs.getBool(_kAddress) ?? true,
-      autoSaveOrderAfterPrint: prefs.getBool(_kAutoSave) ?? false,
+      autoSaveOrderAfterPrint: prefs.getBool(_kAutoSave) ?? true,
       printMissingCorrection: prefs.getInt(_kCorrection) ?? 0,
       printMode: PrintMode.fromId(prefs.getString(_kMode)),
     );
@@ -34,7 +32,6 @@ class PrintOptionsService {
 
   Future<void> save(PrintOptionsSettings s) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kProfit, s.printProfit);
     await prefs.setBool(_kLineNo, s.printLineNumber);
     await prefs.setBool(_kArrears, s.printArrears);
     await prefs.setBool(_kAddress, s.printAddress);

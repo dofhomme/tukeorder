@@ -109,13 +109,6 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                   child: ListView(
                     children: [
                       SettingsRadioToggle(
-                        title: '打印利润：',
-                        subtitle: '小票上面打印利润(模版3、4)',
-                        value: _s.printProfit,
-                        onChanged: (v) => _patch(_s.copyWith(printProfit: v)),
-                      ),
-                      const Divider(height: 1),
-                      SettingsRadioToggle(
                         title: '添加打印编号：',
                         subtitle: '小票上面商品名字之前都加个编号',
                         value: _s.printLineNumber,

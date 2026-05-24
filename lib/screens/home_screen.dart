@@ -15,13 +15,14 @@ import '../services/printer/printer.dart';
 import '../services/permission_service.dart';
 import '../services/advanced_settings_service.dart';
 import '../services/shop_settings_service.dart';
+import '../services/sales_sheet_column_service.dart';
 import '../services/stock_service.dart';
 import '../services/team_service.dart';
 import '../widgets/stock_adjust_dialog.dart';
 import '../utils/formatters.dart';
 import '../widgets/customer_picker_dialog.dart';
 import '../widgets/order_image_export.dart';
-import '../widgets/notebook_editable_cell.dart';
+import '../widgets/order_fulfillment_bar.dart';
 import '../widgets/product_name_suggest_field.dart';
 import 'printer_device_screen.dart';
 
@@ -52,16 +53,7 @@ class HomeScreen extends StatelessWidget {
     final userId = await AuthService.instance.userId;
     final phone = await AuthService.instance.loggedInPhone;
     final name = PermissionService.profile.displayName;
-    return Order(
-      id: order.id,
-      orderNo: order.orderNo,
-      customerName: order.customerName,
-      customerPhone: order.customerPhone,
-      remark: order.remark,
-      totalAmount: order.totalAmount,
-      totalQuantity: order.totalQuantity,
-      createdAt: order.createdAt,
-      items: order.items,
+    return order.copyWith(
       createdByUserId: userId,
       createdByPhone: phone,
       createdByName: name.isNotEmpty ? name : phone,
@@ -222,9 +214,9 @@ class HomeScreen extends StatelessWidget {
               onRestore: () {
                 if (sheet.canRestore) {
                   sheet.restoreUndo();
-                  _toast(context, '已还原');
+                  _toast(context, '已恢复');
                 } else {
-                  _toast(context, '没有可还原的内容');
+                  _toast(context, '没有可恢复的内容');
                 }
               },
               onClear: () {
@@ -238,6 +230,7 @@ class HomeScreen extends StatelessWidget {
                 _toast(context, '已清空');
               },
             ),
+            const OrderFulfillmentBar(),
             _TableHeader(),
             const Expanded(child: _AdaptiveSalesTable()),
           ],
@@ -457,7 +450,7 @@ class _ToolbarPanel extends StatelessWidget {
                 _ToolbarBtn(label: '导出图片', icon: Icons.image, onTap: onExportImage),
                 _ToolbarBtn(label: '入库', icon: Icons.move_to_inbox, onTap: onStockIn),
                 _ToolbarBtn(label: '出库', icon: Icons.outbox, onTap: onStockOut),
-                _ToolbarBtn(label: '还原', icon: Icons.restore, onTap: onRestore),
+                _ToolbarBtn(label: '恢复', icon: Icons.restore, onTap: onRestore),
                 _ToolbarBtn(label: '清空', icon: Icons.clear_all, onTap: onClear),
               ],
             ),
@@ -521,7 +514,30 @@ class _ToolbarBtn extends StatelessWidget {
   }
 }
 
-class _TableHeader extends StatelessWidget {
+class _TableHeader extends StatefulWidget {
+  @override
+  State<_TableHeader> createState() => _TableHeaderState();
+}
+
+class _TableHeaderState extends State<_TableHeader> {
+  SalesSheetColumnLabels _labels = SalesSheetColumnLabels.defaults;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final labels = await SalesSheetColumnService.instance.load();
+    if (mounted) setState(() => _labels = labels);
+  }
+
+  Future<void> _update(SalesSheetColumnLabels next) async {
+    await SalesSheetColumnService.instance.save(next);
+    if (mounted) setState(() => _labels = next);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -532,19 +548,53 @@ class _TableHeader extends StatelessWidget {
         ),
       ),
       height: _AdaptiveSalesTable.rowHeight,
-      child: const Row(
+      child: Row(
         children: [
-          _HCell('', flex: 1),
-          _ColDivider(),
-          _HCell('商品名', flex: 5),
-          _ColDivider(),
-          _HCell('单位', flex: 2),
-          _ColDivider(),
-          _HCell('数量', flex: 2),
-          _ColDivider(),
-          _HCell('单价', flex: 2),
-          _ColDivider(),
-          _HCell('总价', flex: 2),
+          const _HCell('', flex: 1),
+          const _ColDivider(),
+          _EditableHeaderCell(
+            text: _labels.productName,
+            flex: 5,
+            onCommit: (v) => _update(
+              _labels.copyWith(
+                productName: v.trim().isEmpty ? '商品名' : v.trim(),
+              ),
+            ),
+          ),
+          const _ColDivider(),
+          _EditableHeaderCell(
+            text: _labels.unit,
+            flex: 2,
+            onCommit: (v) => _update(
+              _labels.copyWith(unit: v.trim().isEmpty ? '单位' : v.trim()),
+            ),
+          ),
+          const _ColDivider(),
+          _EditableHeaderCell(
+            text: _labels.quantity,
+            flex: 2,
+            onCommit: (v) => _update(
+              _labels.copyWith(
+                quantity: v.trim().isEmpty ? '数量' : v.trim(),
+              ),
+            ),
+          ),
+          const _ColDivider(),
+          _EditableHeaderCell(
+            text: _labels.price,
+            flex: 2,
+            onCommit: (v) => _update(
+              _labels.copyWith(price: v.trim().isEmpty ? '单价' : v.trim()),
+            ),
+          ),
+          const _ColDivider(),
+          _EditableHeaderCell(
+            text: _labels.total,
+            flex: 2,
+            onCommit: (v) => _update(
+              _labels.copyWith(total: v.trim().isEmpty ? '总价' : v.trim()),
+            ),
+          ),
         ],
       ),
     );
@@ -582,6 +632,115 @@ class _HCell extends StatelessWidget {
             color: Color(0xFF333333),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 表头列名：点击编辑，失焦自动保存。
+class _EditableHeaderCell extends StatefulWidget {
+  const _EditableHeaderCell({
+    required this.text,
+    required this.flex,
+    required this.onCommit,
+  });
+
+  final String text;
+  final int flex;
+  final ValueChanged<String> onCommit;
+
+  @override
+  State<_EditableHeaderCell> createState() => _EditableHeaderCellState();
+}
+
+class _EditableHeaderCellState extends State<_EditableHeaderCell> {
+  final FocusNode _focusNode = FocusNode();
+  late TextEditingController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.text);
+    _focusNode.addListener(_onFocusChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _EditableHeaderCell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focusNode.hasFocus && widget.text != _ctrl.text) {
+      _ctrl.text = widget.text;
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_onFocusChanged);
+    _focusNode.dispose();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChanged() {
+    if (!_focusNode.hasFocus) {
+      widget.onCommit(_ctrl.text);
+    }
+    setState(() {});
+  }
+
+  void _startEdit() {
+    _focusNode.requestFocus();
+    _ctrl.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _ctrl.text.length,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_focusNode.hasFocus) {
+      return Expanded(
+        flex: widget.flex,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _startEdit,
+          child: Center(
+            child: Text(
+              widget.text,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                color: Color(0xFF333333),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Expanded(
+      flex: widget.flex,
+      child: TextField(
+        controller: _ctrl,
+        focusNode: _focusNode,
+        autofocus: true,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontWeight: FontWeight.bold,
+          fontSize: 14,
+          color: Color(0xFF333333),
+        ),
+        decoration: const InputDecoration(
+          isDense: true,
+          filled: false,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: EdgeInsets.symmetric(horizontal: 4),
+        ),
+        onSubmitted: widget.onCommit,
       ),
     );
   }
@@ -689,35 +848,24 @@ class _SalesRowLineState extends State<_SalesRowLine> {
                 widget.onChanged();
               },
               onProductSelected: widget.onSelectProduct,
-              onFocusLost: () {
-                row.productName = _nameCtrl.text.trim();
-                row.productCode = row.productName;
-                row.persistUserPrice();
-                widget.onChanged();
-              },
             ),
           ),
           const _ColDivider(),
           Expanded(
             flex: 2,
-            child: NotebookEditableCell(
-              controller: _unitCtrl,
-              hintText: '单位',
-              onCommit: (v) {
-                row.unit = v.trim();
-                widget.onChanged();
-              },
-            ),
+            child: _cell(_unitCtrl, onChanged: (v) {
+              row.unit = v;
+              widget.onChanged();
+            }),
           ),
           const _ColDivider(),
           Expanded(
             flex: 2,
-            child: NotebookEditableCell(
-              controller: _qtyCtrl,
+            child: _cell(
+              _qtyCtrl,
               numeric: true,
-              hintText: '数量',
-              onCommit: (v) {
-                row.quantityText = v.trim();
+              onChanged: (v) {
+                row.quantityText = v;
                 widget.onChanged();
               },
             ),
@@ -725,15 +873,14 @@ class _SalesRowLineState extends State<_SalesRowLine> {
           const _ColDivider(),
           Expanded(
             flex: 2,
-            child: NotebookEditableCell(
-              controller: _priceCtrl,
+            child: _cell(
+              _priceCtrl,
               numeric: true,
-              hintText: '单价',
-              onCommit: (v) {
-                row.priceText = v.trim();
-                row.persistUserPrice();
+              onChanged: (v) {
+                row.priceText = v;
                 widget.onChanged();
               },
+              onSubmitted: (_) => row.persistUserPrice(),
             ),
           ),
           const _ColDivider(),

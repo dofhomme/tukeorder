@@ -85,6 +85,12 @@ class SalesSheetProvider extends ChangeNotifier {
   String? remark;
   DateTime sheetDate = DateTime.now();
 
+  bool isPaid = false;
+  bool isPickedUp = false;
+  bool isDelivered = false;
+  String? pickupPhotoPath;
+  String? deliveryPhotoPath;
+
   List<SalesRowData>? _undoRows;
   Customer? _undoCustomer;
   DateTime? _undoDate;
@@ -105,6 +111,31 @@ class SalesSheetProvider extends ChangeNotifier {
 
   void setSheetDate(DateTime date) {
     sheetDate = Formatters.combineDateWithNow(date);
+    notifyListeners();
+  }
+
+  void setIsPaid(bool v) {
+    isPaid = v;
+    notifyListeners();
+  }
+
+  void setIsPickedUp(bool v) {
+    isPickedUp = v;
+    notifyListeners();
+  }
+
+  void setIsDelivered(bool v) {
+    isDelivered = v;
+    notifyListeners();
+  }
+
+  void setPickupPhotoPath(String? path) {
+    pickupPhotoPath = path;
+    notifyListeners();
+  }
+
+  void setDeliveryPhotoPath(String? path) {
+    deliveryPhotoPath = path;
     notifyListeners();
   }
 
@@ -174,6 +205,11 @@ class SalesSheetProvider extends ChangeNotifier {
     }
     selectedCustomer = null;
     remark = null;
+    isPaid = false;
+    isPickedUp = false;
+    isDelivered = false;
+    pickupPhotoPath = null;
+    deliveryPhotoPath = null;
     notifyListeners();
   }
 
@@ -233,6 +269,11 @@ class SalesSheetProvider extends ChangeNotifier {
       totalQuantity: totalQty,
       createdAt: Formatters.combineDateWithNow(sheetDate),
       items: items,
+      isPaid: isPaid,
+      isPickedUp: isPickedUp,
+      isDelivered: isDelivered,
+      pickupPhotoPath: pickupPhotoPath,
+      deliveryPhotoPath: deliveryPhotoPath,
     );
     await UserPriceMemoryService.instance.saveFromOrder(order);
     return order;

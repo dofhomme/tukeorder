@@ -28,7 +28,7 @@ class CustomerService {
 
   static const _key = 'customers.list';
 
-  Future<List<Customer>> loadAll() async {
+  Future<List<Customer>> _loadRaw() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key);
     if (raw == null || raw.isEmpty) return [];
@@ -36,6 +36,18 @@ class CustomerService {
     return list
         .map((e) => Customer.fromJson(e as Map<String, dynamic>))
         .toList();
+  }
+
+  Future<List<Customer>> loadAll() async {
+    final list = await _loadRaw();
+    return list.where((c) => !c.isDeleted).toList();
+  }
+
+  Future<List<Customer>> loadTrash() async {
+    final list = await _loadRaw();
+    return list.where((c) => c.isDeleted).toList()
+      ..sort((a, b) => (b.deletedAt ?? DateTime(0))
+          .compareTo(a.deletedAt ?? DateTime(0)));
   }
 
   Future<void> saveAll(List<Customer> customers) async {
@@ -46,7 +58,7 @@ class CustomerService {
   }
 
   Future<Customer> add({required String name, String? phone}) async {
-    final list = await loadAll();
+    final list = await _loadRaw();
     final c = Customer(
       id: const Uuid().v4(),
       name: name.trim(),
@@ -57,9 +69,32 @@ class CustomerService {
     return c;
   }
 
+  /// 移入回收站
   Future<void> remove(String id) async {
-    final list = await loadAll();
+    final list = await _loadRaw();
+    final i = list.indexWhere((c) => c.id == id);
+    if (i < 0) return;
+    list[i] = list[i].copyWith(deletedAt: DateTime.now());
+    await saveAll(list);
+  }
+
+  Future<void> restore(String id) async {
+    final list = await _loadRaw();
+    final i = list.indexWhere((c) => c.id == id);
+    if (i < 0) return;
+    list[i] = list[i].copyWith(clearDeletedAt: true);
+    await saveAll(list);
+  }
+
+  Future<void> purge(String id) async {
+    final list = await _loadRaw();
     list.removeWhere((c) => c.id == id);
+    await saveAll(list);
+  }
+
+  Future<void> purgeAllTrash() async {
+    final list = await _loadRaw();
+    list.removeWhere((c) => c.isDeleted);
     await saveAll(list);
   }
 
@@ -70,7 +105,7 @@ class CustomerService {
   }) async {
     final n = name.trim();
     if (n.isEmpty) return null;
-    final list = await loadAll();
+    final list = await _loadRaw();
     final i = list.indexWhere((c) => c.id == id);
     if (i < 0) return null;
     final updated = Customer(

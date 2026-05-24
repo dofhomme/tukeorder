@@ -19,16 +19,14 @@ enum PrintMode {
 /// 打印设置（小票选项）
 class PrintOptionsSettings {
   const PrintOptionsSettings({
-    this.printProfit = false,
     this.printLineNumber = true,
     this.printArrears = false,
     this.printAddress = true,
-    this.autoSaveOrderAfterPrint = false,
+    this.autoSaveOrderAfterPrint = true,
     this.printMissingCorrection = 0,
     this.printMode = PrintMode.defaultMode,
   });
 
-  final bool printProfit;
   final bool printLineNumber;
   final bool printArrears;
   final bool printAddress;
@@ -37,7 +35,6 @@ class PrintOptionsSettings {
   final PrintMode printMode;
 
   PrintOptionsSettings copyWith({
-    bool? printProfit,
     bool? printLineNumber,
     bool? printArrears,
     bool? printAddress,
@@ -46,7 +43,6 @@ class PrintOptionsSettings {
     PrintMode? printMode,
   }) =>
       PrintOptionsSettings(
-        printProfit: printProfit ?? this.printProfit,
         printLineNumber: printLineNumber ?? this.printLineNumber,
         printArrears: printArrears ?? this.printArrears,
         printAddress: printAddress ?? this.printAddress,

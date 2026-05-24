@@ -18,8 +18,10 @@ import 'admin_review_screen.dart';
 import 'admin_users_screen.dart';
 import 'advanced_settings_screen.dart';
 import 'order_history_screen.dart';
+import 'order_analytics_screen.dart';
 import 'printer_settings_screen.dart';
 import 'shop_settings_screen.dart';
+import 'recycle_bin_screen.dart';
 import 'stock_movement_screen.dart';
 import 'team_screen.dart';
 
@@ -252,6 +254,13 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 onTap: () => _open(const OrderHistoryScreen()),
               ),
               _MenuTile(
+                icon: Icons.analytics_outlined,
+                iconBg: const Color(0xFFE8F5E9),
+                iconColor: const Color(0xFF4CAF50),
+                title: '订单统计',
+                onTap: () => _open(const OrderAnalyticsScreen()),
+              ),
+              _MenuTile(
                 icon: Icons.print,
                 iconBg: const Color(0xFFE3F2FD),
                 iconColor: const Color(0xFF2196F3),
@@ -277,7 +286,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 iconBg: const Color(0xFFE1F5FE),
                 iconColor: const Color(0xFF03A9F4),
                 title: '回收站',
-                onTap: () => _toast('回收站功能开发中'),
+                onTap: () => _open(const RecycleBinScreen()),
               ),
               _MenuTile(
                 icon: Icons.settings_outlined,
@@ -499,7 +508,6 @@ class _MenuTile extends StatelessWidget {
     required this.iconColor,
     required this.title,
     required this.onTap,
-    this.titleColor,
     this.trailing,
   });
 
@@ -507,7 +515,6 @@ class _MenuTile extends StatelessWidget {
   final Color iconBg;
   final Color iconColor;
   final String title;
-  final Color? titleColor;
   final Widget? trailing;
   final VoidCallback onTap;
 
@@ -533,9 +540,9 @@ class _MenuTile extends StatelessWidget {
             Expanded(
               child: Text(
                 title,
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 15,
-                  color: titleColor ?? const Color(0xFF333333),
+                  color: Color(0xFF333333),
                 ),
               ),
             ),

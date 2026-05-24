@@ -12,6 +12,7 @@ import '../services/printer/printer.dart';
 import '../services/shop_settings_service.dart';
 import '../services/stock_service.dart';
 import '../services/team_service.dart';
+import '../services/user_price_memory_service.dart';
 import '../utils/formatters.dart';
 import 'printer_settings_screen.dart';
 import 'product_list_screen.dart';

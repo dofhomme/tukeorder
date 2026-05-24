@@ -172,7 +172,7 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('删除客户？'),
-        content: Text('确定删除「${c.name}」？'),
+        content: const Text('确定删除该客户？将移入回收站，可在「我的 → 回收站」恢复或永久删除。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),

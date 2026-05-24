@@ -114,7 +114,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
 
       final code = name;
       if (code.isEmpty) {
-        _showSnack('请输入货号/品名');
+        _showSnack('请输入货号');
         return;
       }
 
@@ -159,10 +159,47 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       if (msg.contains('databaseFactory not initialized')) {
         _showSnack('本地数据库未就绪，请重启预览或使用手机 APK');
       } else if (msg.contains('UNIQUE') || msg.contains('unique')) {
-        _showSnack('该货号/品名已存在，请修改后保存');
+        _showSnack('该货号已存在，请修改后保存');
       } else {
         _showSnack('保存失败：$msg');
       }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _deleteProduct() async {
+    final p = widget.product;
+    if (p?.id == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除商品'),
+        content: Text(
+          '确定删除「${p!.code}」？将移入回收站，可在「我的 → 回收站」恢复或永久删除。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _saving = true);
+    try {
+      await DatabaseService.instance.softDeleteProduct(p!.id!);
+      if (!mounted) return;
+      _showSnack('已移入回收站');
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('删除失败：$e');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -210,12 +247,12 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                 child: Column(
                   children: [
                     _field(
-                      label: '货号/品名',
+                      label: '货号',
                       required: true,
                       controller: _nameCtrl,
-                      hint: '输入货号（与品名相同）',
+                      hint: '输入货号',
                       validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? '请输入商品名' : null,
+                          (v == null || v.trim().isEmpty) ? '请输入货号' : null,
                     ),
                     _field(
                       label: '售价',
@@ -280,6 +317,22 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                             : Text(widget.isEdit ? '保存' : '添加'),
                       ),
                     ),
+                    if (widget.isEdit &&
+                        PermissionService.canManageProducts) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 48,
+                        child: OutlinedButton.icon(
+                          onPressed: _saving ? null : _deleteProduct,
+                          icon: const Icon(Icons.delete_outline, color: Colors.red),
+                          label: const Text(
+                            '删除商品',
+                            style: TextStyle(color: Colors.red),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

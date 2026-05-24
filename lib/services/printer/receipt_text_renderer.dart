@@ -63,6 +63,11 @@ class ReceiptTextRenderer {
     if ((order.customerPhone ?? '').isNotEmpty) {
       sb.writeln('电话: ${order.customerPhone}');
     }
+    sb.writeln(
+      '状态: ${order.isPaid ? '已付' : '未付'}'
+      ' / ${order.isPickedUp ? '已拿货' : '未拿货'}'
+      ' / ${order.isDelivered ? '已送货' : '未送货'}',
+    );
     sb.writeln(divider());
 
     // 表头：品名 / 数量×单价 / 小计

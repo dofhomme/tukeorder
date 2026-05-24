@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../models/order.dart';
+import '../services/auth_service.dart';
 import '../services/database_service.dart';
 import '../services/permission_service.dart';
-import '../services/auth_service.dart';
 import '../services/printer/printer.dart';
+import 'order_analytics_screen.dart';
 import '../services/shop_settings_service.dart';
+import '../widgets/order_fulfillment_editor.dart';
 import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
 
@@ -54,7 +56,21 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(PermissionService.orderListTitle)),
+      appBar: AppBar(
+        title: Text(PermissionService.orderListTitle),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.analytics_outlined),
+            tooltip: '订单统计',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const OrderAnalyticsScreen()),
+              );
+            },
+          ),
+        ],
+      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _loadError != null
@@ -76,10 +92,18 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                             style: const TextStyle(
                                 fontFamily: 'monospace',
                                 fontWeight: FontWeight.bold)),
-                        subtitle: Text(
-                            '${Formatters.dateTime(o.createdAt)}'
-                            '${(o.customerName ?? '').isEmpty ? '' : '  /  ${o.customerName}'}'
-                            '${(o.createdByName ?? '').isEmpty ? '' : '  /  ${o.createdByName}'}'),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${Formatters.dateTime(o.createdAt)}'
+                              '${(o.customerName ?? '').isEmpty ? '' : '  /  ${o.customerName}'}'
+                              '${(o.createdByName ?? '').isEmpty ? '' : '  /  ${o.createdByName}'}',
+                            ),
+                            const SizedBox(height: 4),
+                            OrderStatusChips(order: o),
+                          ],
+                        ),
                         trailing: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.end,
@@ -142,6 +166,15 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
               ),
             ),
             const Divider(height: 1),
+            OrderFulfillmentEditor(
+              order: full,
+              onUpdated: () async {
+                await _load();
+                if (!mounted) return;
+                Navigator.pop(context);
+                _showDetail(await DatabaseService.instance.getOrderWithItems(full.id!) ?? full);
+              },
+            ),
             Expanded(
               child: ListView.separated(
                 controller: controller,
@@ -175,10 +208,36 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                           createdByUserId: full.createdByUserId,
                         )
                             ? () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('删除订单'),
+                              content: const Text(
+                                '确定删除此订单？将移入回收站，可在「我的 → 回收站」恢复或永久删除。',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('取消'),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text(
+                                    '删除',
+                                    style: TextStyle(color: Colors.red),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (ok != true) return;
                           await DatabaseService.instance.deleteOrder(full.id!);
                           if (!mounted) return;
                           Navigator.pop(context);
                           _load();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('已移入回收站')),
+                          );
                         }
                             : null,
                       ),

@@ -10,6 +10,7 @@ import '../models/order_item.dart';
 import '../models/product.dart';
 import '../models/product_category.dart';
 import '../models/stock_movement.dart';
+import '../utils/trash_key_helper.dart';
 /// SQLite 本地数据库服务（单例）
 ///
 /// 三张表：
@@ -20,7 +21,9 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const _dbVersion = 6;
+  static const _dbVersion = 8;
+
+  static const _activeOnly = 'deleted_at IS NULL';
 
   Database? _db;
   Future<Database>? _openFuture;
@@ -87,7 +90,8 @@ class DatabaseService {
         stock INTEGER,
         barcode TEXT,
         remark TEXT,
-        updated_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
       )
     ''');
     await db.execute('CREATE INDEX idx_products_name ON products(name)');
@@ -105,7 +109,13 @@ class DatabaseService {
         created_at INTEGER NOT NULL,
         created_by_user_id INTEGER,
         created_by_phone TEXT,
-        created_by_name TEXT
+        created_by_name TEXT,
+        deleted_at INTEGER,
+        is_paid INTEGER NOT NULL DEFAULT 0,
+        is_picked_up INTEGER NOT NULL DEFAULT 0,
+        is_delivered INTEGER NOT NULL DEFAULT 0,
+        pickup_photo_path TEXT,
+        delivery_photo_path TEXT
       )
     ''');
     await db.execute('CREATE INDEX idx_orders_created ON orders(created_at)');
@@ -133,7 +143,8 @@ class DatabaseService {
         name TEXT NOT NULL UNIQUE,
         sort_order INTEGER NOT NULL DEFAULT 0,
         server_id INTEGER,
-        updated_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
       )
     ''');
     await db.execute(
@@ -202,6 +213,22 @@ class DatabaseService {
     }
     if (oldV < 6) {
       await _createUserProductPricesTable(db);
+    }
+    if (oldV < 7) {
+      await db.execute('ALTER TABLE products ADD COLUMN deleted_at INTEGER');
+      await db.execute('ALTER TABLE orders ADD COLUMN deleted_at INTEGER');
+      await db.execute(
+          'ALTER TABLE product_categories ADD COLUMN deleted_at INTEGER');
+    }
+    if (oldV < 8) {
+      await db.execute(
+          'ALTER TABLE orders ADD COLUMN is_paid INTEGER NOT NULL DEFAULT 0');
+      await db.execute(
+          'ALTER TABLE orders ADD COLUMN is_picked_up INTEGER NOT NULL DEFAULT 0');
+      await db.execute(
+          'ALTER TABLE orders ADD COLUMN is_delivered INTEGER NOT NULL DEFAULT 0');
+      await db.execute('ALTER TABLE orders ADD COLUMN pickup_photo_path TEXT');
+      await db.execute('ALTER TABLE orders ADD COLUMN delivery_photo_path TEXT');
     }
   }
 
@@ -283,6 +310,7 @@ class DatabaseService {
     final db = await database;
     final rows = await db.query(
       'product_categories',
+      where: _activeOnly,
       orderBy: 'sort_order ASC, name ASC',
     );
     return rows.map(ProductCategory.fromMap).toList();
@@ -333,23 +361,26 @@ class DatabaseService {
     });
   }
 
+  /// 软删除分类（移入回收站）
   Future<void> deleteCategory(int id, String name) async {
     final db = await database;
-    await db.transaction((txn) async {
-      await txn.delete('product_categories', where: 'id = ?', whereArgs: [id]);
-      await txn.update(
-        'products',
-        {'category': null},
-        where: 'category = ?',
-        whereArgs: [name],
-      );
-    });
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.update(
+      'product_categories',
+      {
+        'deleted_at': now,
+        'name': TrashKeyHelper.encode(id, name),
+        'updated_at': now,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 
   Future<int> countProductsInCategory(String name) async {
     final db = await database;
     final r = await db.rawQuery(
-      'SELECT COUNT(*) AS c FROM products WHERE category = ?',
+      'SELECT COUNT(*) AS c FROM products WHERE category = ? AND $_activeOnly',
       [name],
     );
     return Sqflite.firstIntValue(r) ?? 0;
@@ -393,7 +424,9 @@ class DatabaseService {
 
   Future<int> productCount() async {
     final db = await database;
-    final r = await db.rawQuery('SELECT COUNT(*) AS c FROM products');
+    final r = await db.rawQuery(
+      'SELECT COUNT(*) AS c FROM products WHERE $_activeOnly',
+    );
     return Sqflite.firstIntValue(r) ?? 0;
   }
 
@@ -402,14 +435,19 @@ class DatabaseService {
       {int limit = 50}) async {
     final db = await database;
     if (keyword.trim().isEmpty) {
-      final rows = await db.query('products',
-          orderBy: 'updated_at DESC', limit: limit);
+      final rows = await db.query(
+        'products',
+        where: _activeOnly,
+        orderBy: 'updated_at DESC',
+        limit: limit,
+      );
       return rows.map(Product.fromMap).toList();
     }
     final kw = '%${keyword.trim()}%';
     final rows = await db.query(
       'products',
-      where: 'code LIKE ? OR name LIKE ? OR barcode LIKE ? OR spec LIKE ?',
+      where:
+          '($_activeOnly) AND (code LIKE ? OR name LIKE ? OR barcode LIKE ? OR spec LIKE ?)',
       whereArgs: [kw, kw, kw, kw],
       orderBy: 'name ASC',
       limit: limit,
@@ -491,8 +529,12 @@ class DatabaseService {
 
   Future<Product?> findProductByCode(String code) async {
     final db = await database;
-    final rows =
-        await db.query('products', where: 'code = ?', whereArgs: [code], limit: 1);
+    final rows = await db.query(
+      'products',
+      where: 'code = ? AND $_activeOnly',
+      whereArgs: [code],
+      limit: 1,
+    );
     if (rows.isEmpty) return null;
     return Product.fromMap(rows.first);
   }
@@ -519,21 +561,29 @@ class DatabaseService {
     if (creatorUserId != null) {
       final rows = await db.query(
         'orders',
-        where: 'created_by_user_id = ?',
+        where: 'created_by_user_id = ? AND $_activeOnly',
         whereArgs: [creatorUserId],
         orderBy: 'created_at DESC',
         limit: limit,
       );
       return rows.map((m) => Order.fromMap(m)).toList();
     }
-    final rows = await db.query('orders',
-        orderBy: 'created_at DESC', limit: limit);
+    final rows = await db.query(
+      'orders',
+      where: _activeOnly,
+      orderBy: 'created_at DESC',
+      limit: limit,
+    );
     return rows.map((m) => Order.fromMap(m)).toList();
   }
 
-  Future<Order?> getOrderWithItems(int id) async {
+  Future<Order?> getOrderWithItems(int id, {bool includeDeleted = false}) async {
     final db = await database;
-    final rows = await db.query('orders', where: 'id = ?', whereArgs: [id]);
+    final rows = await db.query(
+      'orders',
+      where: includeDeleted ? 'id = ?' : 'id = ? AND $_activeOnly',
+      whereArgs: [id],
+    );
     if (rows.isEmpty) return null;
     final items = await db.query('order_items',
         where: 'order_id = ?', whereArgs: [id]);
@@ -543,8 +593,540 @@ class DatabaseService {
     );
   }
 
+  /// 软删除订单（移入回收站）
   Future<int> deleteOrder(int id) async {
     final db = await database;
+    final rows = await db.query('orders', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return 0;
+    final row = rows.first;
+    final orderNo = row['order_no'] as String;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'orders',
+      {
+        'deleted_at': now,
+        'order_no': TrashKeyHelper.encode(id, orderNo),
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> countTrashedOrders({int? creatorUserId}) async {
+    final db = await database;
+    if (creatorUserId != null) {
+      final r = await db.rawQuery(
+        'SELECT COUNT(*) AS c FROM orders WHERE deleted_at IS NOT NULL AND created_by_user_id = ?',
+        [creatorUserId],
+      );
+      return Sqflite.firstIntValue(r) ?? 0;
+    }
+    final r = await db.rawQuery(
+      'SELECT COUNT(*) AS c FROM orders WHERE deleted_at IS NOT NULL',
+    );
+    return Sqflite.firstIntValue(r) ?? 0;
+  }
+
+  Future<List<Order>> listTrashedOrders({int? creatorUserId}) async {
+    final db = await database;
+    if (creatorUserId != null) {
+      final rows = await db.query(
+        'orders',
+        where: 'deleted_at IS NOT NULL AND created_by_user_id = ?',
+        whereArgs: [creatorUserId],
+        orderBy: 'deleted_at DESC',
+      );
+      return rows.map((m) => Order.fromMap(m)).toList();
+    }
+    final rows = await db.query(
+      'orders',
+      where: 'deleted_at IS NOT NULL',
+      orderBy: 'deleted_at DESC',
+    );
+    return rows.map((m) => Order.fromMap(m)).toList();
+  }
+
+  Future<void> restoreOrder(int id) async {
+    final db = await database;
+    final rows = await db.query('orders', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return;
+    final orderNo = rows.first['order_no'] as String;
+    await db.update(
+      'orders',
+      {
+        'deleted_at': null,
+        'order_no': TrashKeyHelper.decode(orderNo) ?? orderNo,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> purgeOrder(int id) async {
+    final db = await database;
     return db.delete('orders', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// 软删除商品（移入回收站）
+  Future<int> softDeleteProduct(int id) async {
+    final db = await database;
+    final rows = await db.query('products', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return 0;
+    final code = rows.first['code'] as String;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'products',
+      {
+        'deleted_at': now,
+        'code': TrashKeyHelper.encode(id, code),
+        'updated_at': now,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> countTrashedProducts() async {
+    final db = await database;
+    final r = await db.rawQuery(
+      'SELECT COUNT(*) AS c FROM products WHERE deleted_at IS NOT NULL',
+    );
+    return Sqflite.firstIntValue(r) ?? 0;
+  }
+
+  Future<List<Product>> listTrashedProducts() async {
+    final db = await database;
+    final rows = await db.query(
+      'products',
+      where: 'deleted_at IS NOT NULL',
+      orderBy: 'deleted_at DESC',
+    );
+    return rows.map(Product.fromMap).toList();
+  }
+
+  Future<void> restoreProduct(int id) async {
+    final db = await database;
+    final rows = await db.query('products', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return;
+    final code = rows.first['code'] as String;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.update(
+      'products',
+      {
+        'deleted_at': null,
+        'code': TrashKeyHelper.decode(code) ?? code,
+        'updated_at': now,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> purgeProduct(int id) async {
+    final db = await database;
+    return db.delete('products', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<int> countTrashedCategories() async {
+    final db = await database;
+    final r = await db.rawQuery(
+      'SELECT COUNT(*) AS c FROM product_categories WHERE deleted_at IS NOT NULL',
+    );
+    return Sqflite.firstIntValue(r) ?? 0;
+  }
+
+  Future<List<ProductCategory>> listTrashedCategories() async {
+    final db = await database;
+    final rows = await db.query(
+      'product_categories',
+      where: 'deleted_at IS NOT NULL',
+      orderBy: 'deleted_at DESC',
+    );
+    return rows.map(ProductCategory.fromMap).toList();
+  }
+
+  Future<void> restoreCategory(int id) async {
+    final db = await database;
+    final rows =
+        await db.query('product_categories', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return;
+    final name = rows.first['name'] as String;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.update(
+      'product_categories',
+      {
+        'deleted_at': null,
+        'name': TrashKeyHelper.decode(name) ?? name,
+        'updated_at': now,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> purgeCategory(int id) async {
+    final db = await database;
+    final rows =
+        await db.query('product_categories', where: 'id = ?', whereArgs: [id]);
+    if (rows.isEmpty) return;
+    final name = TrashKeyHelper.decode(rows.first['name'] as String) ??
+        rows.first['name'] as String;
+    await db.transaction((txn) async {
+      await txn.delete('product_categories', where: 'id = ?', whereArgs: [id]);
+      await txn.update(
+        'products',
+        {'category': null},
+        where: 'category = ?',
+        whereArgs: [name],
+      );
+    });
+  }
+
+  Future<void> purgeAllTrashedOrders({int? creatorUserId}) async {
+    final db = await database;
+    if (creatorUserId != null) {
+      await db.delete(
+        'orders',
+        where: 'deleted_at IS NOT NULL AND created_by_user_id = ?',
+        whereArgs: [creatorUserId],
+      );
+    } else {
+      await db.delete('orders', where: 'deleted_at IS NOT NULL');
+    }
+  }
+
+  Future<void> purgeAllTrashedProducts() async {
+    final db = await database;
+    await db.delete('products', where: 'deleted_at IS NOT NULL');
+  }
+
+  Future<void> purgeAllTrashedCategories() async {
+    final db = await database;
+    final rows = await db.query(
+      'product_categories',
+      where: 'deleted_at IS NOT NULL',
+    );
+    for (final row in rows) {
+      await purgeCategory(row['id'] as int);
+    }
+  }
+
+  // ============== 订单统计 / 筛选 ==============
+
+  Future<int> updateOrderFulfillment(
+    int id, {
+    bool? isPaid,
+    bool? isPickedUp,
+    bool? isDelivered,
+    String? pickupPhotoPath,
+    String? deliveryPhotoPath,
+    bool clearPickupPhoto = false,
+    bool clearDeliveryPhoto = false,
+  }) async {
+    final db = await database;
+    final data = <String, Object?>{};
+    if (isPaid != null) data['is_paid'] = isPaid ? 1 : 0;
+    if (isPickedUp != null) data['is_picked_up'] = isPickedUp ? 1 : 0;
+    if (isDelivered != null) data['is_delivered'] = isDelivered ? 1 : 0;
+    if (clearPickupPhoto) {
+      data['pickup_photo_path'] = null;
+    } else if (pickupPhotoPath != null) {
+      data['pickup_photo_path'] = pickupPhotoPath;
+    }
+    if (clearDeliveryPhoto) {
+      data['delivery_photo_path'] = null;
+    } else if (deliveryPhotoPath != null) {
+      data['delivery_photo_path'] = deliveryPhotoPath;
+    }
+    if (data.isEmpty) return 0;
+    return db.update('orders', data, where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<List<Order>> queryOrders({
+    DateTime? from,
+    DateTime? to,
+    int? creatorUserId,
+    bool? isPaid,
+    String? customerKeyword,
+    int limit = 500,
+  }) async {
+    final db = await database;
+    final where = <String>[_activeOnly];
+    final args = <Object?>[];
+
+    if (from != null) {
+      where.add('created_at >= ?');
+      args.add(from.millisecondsSinceEpoch);
+    }
+    if (to != null) {
+      where.add('created_at <= ?');
+      args.add(to.millisecondsSinceEpoch);
+    }
+    if (creatorUserId != null) {
+      where.add('created_by_user_id = ?');
+      args.add(creatorUserId);
+    }
+    if (isPaid != null) {
+      where.add('is_paid = ?');
+      args.add(isPaid ? 1 : 0);
+    }
+    if (customerKeyword != null && customerKeyword.trim().isNotEmpty) {
+      final kw = '%${customerKeyword.trim()}%';
+      where.add('(customer_name LIKE ? OR customer_phone LIKE ?)');
+      args.add(kw);
+      args.add(kw);
+    }
+
+    final rows = await db.query(
+      'orders',
+      where: where.join(' AND '),
+      whereArgs: args,
+      orderBy: 'created_at DESC',
+      limit: limit,
+    );
+    return rows.map((m) => Order.fromMap(m)).toList();
+  }
+
+  Future<({
+    int orderCount,
+    double totalAmount,
+    int totalQty,
+    int unpaidCount,
+    double unpaidAmount,
+  })> orderSummary({
+    DateTime? from,
+    DateTime? to,
+    int? creatorUserId,
+  }) async {
+    final db = await database;
+    final where = <String>[_activeOnly];
+    final args = <Object?>[];
+    if (from != null) {
+      where.add('created_at >= ?');
+      args.add(from.millisecondsSinceEpoch);
+    }
+    if (to != null) {
+      where.add('created_at <= ?');
+      args.add(to.millisecondsSinceEpoch);
+    }
+    if (creatorUserId != null) {
+      where.add('created_by_user_id = ?');
+      args.add(creatorUserId);
+    }
+    final clause = where.join(' AND ');
+    final rows = await db.rawQuery(
+      '''
+      SELECT
+        COUNT(*) AS c,
+        COALESCE(SUM(total_amount), 0) AS amt,
+        COALESCE(SUM(total_quantity), 0) AS qty,
+        COALESCE(SUM(CASE WHEN is_paid = 0 THEN 1 ELSE 0 END), 0) AS unpaid_c,
+        COALESCE(SUM(CASE WHEN is_paid = 0 THEN total_amount ELSE 0 END), 0) AS unpaid_amt
+      FROM orders WHERE $clause
+      ''',
+      args,
+    );
+    final r = rows.first;
+    return (
+      orderCount: (r['c'] as num).toInt(),
+      totalAmount: (r['amt'] as num?)?.toDouble() ?? 0,
+      totalQty: (r['qty'] as num).toInt(),
+      unpaidCount: (r['unpaid_c'] as num).toInt(),
+      unpaidAmount: (r['unpaid_amt'] as num?)?.toDouble() ?? 0,
+    );
+  }
+
+  Future<List<({String name, int count, double amount})>> salesByStaff({
+    DateTime? from,
+    DateTime? to,
+    int? creatorUserId,
+    int limit = 30,
+  }) async {
+    final db = await database;
+    final where = <String>[_activeOnly];
+    final args = <Object?>[];
+    if (from != null) {
+      where.add('created_at >= ?');
+      args.add(from.millisecondsSinceEpoch);
+    }
+    if (to != null) {
+      where.add('created_at <= ?');
+      args.add(to.millisecondsSinceEpoch);
+    }
+    if (creatorUserId != null) {
+      where.add('created_by_user_id = ?');
+      args.add(creatorUserId);
+    }
+    final clause = where.join(' AND ');
+    final rows = await db.rawQuery(
+      '''
+      SELECT COALESCE(NULLIF(created_by_name, ''), created_by_phone, '未知') AS n,
+             COUNT(*) AS c, COALESCE(SUM(total_amount), 0) AS amt
+      FROM orders WHERE $clause
+      GROUP BY n ORDER BY amt DESC LIMIT ?
+      ''',
+      [...args, limit],
+    );
+    return rows
+        .map((r) => (
+              name: r['n'] as String,
+              count: (r['c'] as num).toInt(),
+              amount: (r['amt'] as num).toDouble(),
+            ))
+        .toList();
+  }
+
+  Future<List<({String name, int count, double amount})>> salesByCustomer({
+    DateTime? from,
+    DateTime? to,
+    int? creatorUserId,
+    int limit = 30,
+  }) async {
+    final db = await database;
+    final where = <String>["$_activeOnly AND customer_name IS NOT NULL AND TRIM(customer_name) != ''"];
+    final args = <Object?>[];
+    if (from != null) {
+      where.add('created_at >= ?');
+      args.add(from.millisecondsSinceEpoch);
+    }
+    if (to != null) {
+      where.add('created_at <= ?');
+      args.add(to.millisecondsSinceEpoch);
+    }
+    if (creatorUserId != null) {
+      where.add('created_by_user_id = ?');
+      args.add(creatorUserId);
+    }
+    final clause = where.join(' AND ');
+    final rows = await db.rawQuery(
+      '''
+      SELECT customer_name AS n, COUNT(*) AS c, COALESCE(SUM(total_amount), 0) AS amt
+      FROM orders WHERE $clause
+      GROUP BY customer_name ORDER BY amt DESC LIMIT ?
+      ''',
+      [...args, limit],
+    );
+    return rows
+        .map((r) => (
+              name: r['n'] as String,
+              count: (r['c'] as num).toInt(),
+              amount: (r['amt'] as num).toDouble(),
+            ))
+        .toList();
+  }
+
+  Future<List<({String code, double qty, double amount})>> salesByProductCode({
+    DateTime? from,
+    DateTime? to,
+    int? creatorUserId,
+    int limit = 30,
+  }) async {
+    final db = await database;
+    final where = <String>['o.deleted_at IS NULL'];
+    final args = <Object?>[];
+    if (from != null) {
+      where.add('o.created_at >= ?');
+      args.add(from.millisecondsSinceEpoch);
+    }
+    if (to != null) {
+      where.add('o.created_at <= ?');
+      args.add(to.millisecondsSinceEpoch);
+    }
+    if (creatorUserId != null) {
+      where.add('o.created_by_user_id = ?');
+      args.add(creatorUserId);
+    }
+    final clause = where.join(' AND ');
+    final rows = await db.rawQuery(
+      '''
+      SELECT i.product_code AS code,
+             COALESCE(SUM(i.quantity), 0) AS qty,
+             COALESCE(SUM(i.subtotal), 0) AS amt
+      FROM order_items i
+      INNER JOIN orders o ON o.id = i.order_id
+      WHERE $clause
+      GROUP BY i.product_code ORDER BY amt DESC LIMIT ?
+      ''',
+      [...args, limit],
+    );
+    return rows
+        .map((r) => (
+              code: r['code'] as String,
+              qty: (r['qty'] as num).toDouble(),
+              amount: (r['amt'] as num).toDouble(),
+            ))
+        .toList();
+  }
+
+  Future<List<({DateTime day, int count, double amount})>> salesByDay({
+    required DateTime from,
+    required DateTime to,
+    int? creatorUserId,
+  }) async {
+    final db = await database;
+    final where = <String>[_activeOnly, 'created_at >= ?', 'created_at <= ?'];
+    final args = <Object?>[from.millisecondsSinceEpoch, to.millisecondsSinceEpoch];
+    if (creatorUserId != null) {
+      where.add('created_by_user_id = ?');
+      args.add(creatorUserId);
+    }
+    final clause = where.join(' AND ');
+    final rows = await db.rawQuery(
+      '''
+      SELECT date(created_at / 1000, 'unixepoch', 'localtime') AS d,
+             COUNT(*) AS c, COALESCE(SUM(total_amount), 0) AS amt
+      FROM orders
+      WHERE $clause
+      GROUP BY d ORDER BY d ASC
+      ''',
+      args,
+    );
+    return rows
+        .map((r) => (
+              day: DateTime.parse(r['d'] as String),
+              count: (r['c'] as num).toInt(),
+              amount: (r['amt'] as num).toDouble(),
+            ))
+        .toList();
+  }
+
+  Future<List<Order>> ordersForCustomerStatement({
+    required String customerName,
+    DateTime? from,
+    DateTime? to,
+    bool unpaidOnly = false,
+    int? creatorUserId,
+  }) async {
+    final db = await database;
+    final where = <String>[_activeOnly, 'customer_name = ?'];
+    final args = <Object?>[customerName.trim()];
+    if (from != null) {
+      where.add('created_at >= ?');
+      args.add(from.millisecondsSinceEpoch);
+    }
+    if (to != null) {
+      where.add('created_at <= ?');
+      args.add(to.millisecondsSinceEpoch);
+    }
+    if (unpaidOnly) {
+      where.add('is_paid = 0');
+    }
+    if (creatorUserId != null) {
+      where.add('created_by_user_id = ?');
+      args.add(creatorUserId);
+    }
+    final rows = await db.query(
+      'orders',
+      where: where.join(' AND '),
+      whereArgs: args,
+      orderBy: 'created_at ASC',
+    );
+    final orders = <Order>[];
+    for (final row in rows) {
+      final id = row['id'] as int;
+      final items = await db.query('order_items', where: 'order_id = ?', whereArgs: [id]);
+      orders.add(Order.fromMap(row, items: items.map(OrderItem.fromMap).toList()));
+    }
+    return orders;
   }
 }

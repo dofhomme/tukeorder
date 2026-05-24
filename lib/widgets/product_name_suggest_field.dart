@@ -140,38 +140,8 @@ class _ProductNameSuggestFieldState extends State<ProductNameSuggestField> {
     _focusNode.unfocus();
   }
 
-  void _startNotebookEdit() {
-    _focusNode.requestFocus();
-    widget.controller.selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: widget.controller.text.length,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (widget.notebookStyle && !_focusNode.hasFocus) {
-      final text = widget.controller.text.trim();
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _startNotebookEdit,
-        child: Center(
-          child: Text(
-            text.isEmpty ? '点击输入商品' : text,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 14,
-              color: text.isEmpty
-                  ? const Color(0xFFBBBBBB)
-                  : const Color(0xFF333333),
-            ),
-          ),
-        ),
-      );
-    }
-
     final decoration = widget.notebookStyle
         ? const InputDecoration(
             isDense: true,
@@ -201,7 +171,6 @@ class _ProductNameSuggestFieldState extends State<ProductNameSuggestField> {
     final field = TextField(
       controller: widget.controller,
       focusNode: _focusNode,
-      autofocus: widget.notebookStyle,
       expands: widget.notebookStyle,
       maxLines: widget.notebookStyle ? null : 1,
       decoration: decoration,

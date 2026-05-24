@@ -86,8 +86,8 @@ class _CategoryManageScreenState extends State<CategoryManageScreen> {
         title: const Text('删除分类'),
         content: Text(
           productCount == 0
-              ? '确定删除分类「${cat.name}」？'
-              : '有 $productCount 个商品使用此分类，删除后将变为无分类。\n\n确定删除「${cat.name}」？',
+              ? '确定删除分类「${cat.name}」？将移入回收站，可在「我的 → 回收站」恢复。'
+              : '有 $productCount 个商品使用此分类。\n\n确定删除「${cat.name}」？将移入回收站。',
         ),
         actions: [
           TextButton(
@@ -108,7 +108,7 @@ class _CategoryManageScreenState extends State<CategoryManageScreen> {
     final r = await CategoryService.instance.delete(cat);
     if (!mounted) return;
     setState(() => _busy = false);
-    _toast(r.ok ? '已删除' : (r.error ?? '失败'));
+    _toast(r.ok ? '已移入回收站' : (r.error ?? '失败'));
     if (r.ok) await _reload();
   }
 
