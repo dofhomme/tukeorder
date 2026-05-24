@@ -1,5 +1,5 @@
 name: kaidan_printer
-description: "鍥惧彲寮€鍗曟墦鍗?App 鈥?钃濈墮鐑晱鎵撳嵃 + 鏈湴鍟嗗搧搴?+ 杩滅▼鏁版嵁鍚屾"
+description: "图可开单打印 App — 蓝牙热敏打印 + 本地商品库 + 远程数据同步"
 publish_to: 'none'
 version: 1.0.3+4
 
@@ -13,32 +13,18 @@ dependencies:
   flutter_localizations:
     sdk: flutter
 
-  # 钃濈墮鐑晱鎵撳嵃锛堟牳蹇冿級
   bluetooth_print_v2: ^4.2.4
-
-  # 杩愯鏃舵潈闄愶紙钃濈墮/瀹氫綅锛?  permission_handler: ^11.3.1
-
-  # 鏈湴鏁版嵁搴擄紙Android/iOS 姝ｅ紡鍖呭彧鐢?sqflite锛沇eb 棰勮鐢?ffi_web锛?  sqflite: ^2.3.3+1
+  permission_handler: ^11.3.1
+  sqflite: ^2.3.3+1
   sqflite_common_ffi_web: ^0.4.5+1
   path: ^1.9.0
   path_provider: ^2.1.4
-
-  # 缃戠粶璇锋眰
   dio: ^5.7.0
-
-  # 鏈湴閰嶇疆鎸佷箙鍖栵紙API 鍦板潃銆佺櫥褰曟€佺瓑锛?  shared_preferences: ^2.3.2
-
-  # 鐘舵€佺鐞嗭紙璐墿杞︺€佸紑鍗曢〉绛夛級
+  shared_preferences: ^2.3.2
   provider: ^6.1.2
-
-  # 鏃ユ湡鏍煎紡鍖?  intl: ^0.20.2
-
-  # 璁㈠崟 ID 绛夊敮涓€鏍囪瘑
+  intl: ^0.20.2
   uuid: ^4.5.1
-
-  # 搴楅摵 Logo 绛?  image_picker: ^1.1.2
-
-  # 鎵撳紑 APK 涓嬭浇閾炬帴
+  image_picker: ^1.1.2
   url_launcher: ^6.3.1
   mobile_scanner: ^6.0.2
 
@@ -47,7 +33,6 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^4.0.0
   flutter_launcher_icons: ^0.14.3
-  # 浠?Windows 妗岄潰璋冭瘯 release APK
   sqflite_common_ffi: ^2.3.3
 
 flutter_launcher_icons:
