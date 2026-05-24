@@ -29,6 +29,7 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
   int _paperWidth = 58;
   bool _scanning = false;
   bool _connecting = false;
+  bool _testPrinting = false;
   String? _statusMsg;
 
   @override
@@ -240,54 +241,56 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.print_outlined),
-                      label: const Text('打印测试页'),
-                      onPressed: _service.isConnected
-                          ? () async {
-                              try {
-                                await _service.printSelfTest();
-                                _toast('已发送测试指令');
-                              } catch (e) {
-                                _toast('打印失败: $e');
-                              }
-                            }
-                          : null,
+              child: Consumer<PrinterProvider>(
+                builder: (_, printer, __) => Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: _testPrinting
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.print_outlined),
+                        label: Text(_testPrinting ? '打印中…' : '打印测试页'),
+                        onPressed: !printer.isConnected || _testPrinting
+                            ? null
+                            : () => _runTestPrint(),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton.icon(
-                      icon: _connecting
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.link),
-                      label: Text(_connecting ? '连接中…' : '连接'),
-                      onPressed: _selected == null || _connecting
-                          ? null
-                          : () async {
-                              setState(() => _connecting = true);
-                              final ok = await _service.connect(_selected!);
-                              if (!mounted) return;
-                              setState(() {
-                                _connecting = false;
-                                _statusMsg = _service.scanHint;
-                              });
-                              if (ok) {
-                                _toast('连接成功');
-                              } else {
-                                _showConnectFailDialog(_service.scanHint);
-                              }
-                            },
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton.icon(
+                        icon: _connecting
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.link),
+                        label: Text(_connecting ? '连接中…' : '连接'),
+                        onPressed: _selected == null || _connecting
+                            ? null
+                            : () async {
+                                setState(() => _connecting = true);
+                                final ok = await _service.connect(_selected!);
+                                if (!mounted) return;
+                                setState(() {
+                                  _connecting = false;
+                                  _statusMsg = _service.scanHint;
+                                });
+                                if (ok) {
+                                  _toast('连接成功，可点「打印测试页」');
+                                } else {
+                                  _showConnectFailDialog(_service.scanHint);
+                                }
+                              },
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -377,6 +380,20 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _runTestPrint() async {
+    setState(() => _testPrinting = true);
+    try {
+      await _service.printSelfTest();
+      if (!mounted) return;
+      _toast('测试页已发送，请查看打印机出纸');
+    } catch (e) {
+      if (!mounted) return;
+      _toast('打印失败: $e');
+    } finally {
+      if (mounted) setState(() => _testPrinting = false);
+    }
   }
 }
 

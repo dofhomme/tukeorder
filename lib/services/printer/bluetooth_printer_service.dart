@@ -242,12 +242,81 @@ class BluetoothPrinterService implements PrinterService {
 
   // ============== 打印 ==============
 
+  Future<void> _ensureReadyToPrint() async {
+    final pluginConnected = await _printer.isConnected;
+    if (pluginConnected == true) {
+      _connected = true;
+      _connectionController.add(true);
+      return;
+    }
+    if (_currentDevice != null) {
+      final ok = await connect(_currentDevice!);
+      if (ok) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        return;
+      }
+    }
+    _connected = false;
+    _connectionController.add(false);
+    throw StateError('打印机未连接，请重新点「连接」后再试');
+  }
+
   @override
-  Future<void> printSelfTest() => _printer.printTest();
+  Future<void> printSelfTest() async {
+    await _ensureReadyToPrint();
+    final mm = await paperWidth();
+    final lineWidth = mm == 80 ? 48 : 32;
+    final now = Formatters.dateTime(DateTime.now());
+    final list = <bp.LineText>[
+      bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: '图可开单打印',
+        weight: 1,
+        fontZoom: 2,
+        align: bp.LineText.ALIGN_CENTER,
+        linefeed: 1,
+      ),
+      bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: '打印机测试页',
+        weight: 1,
+        align: bp.LineText.ALIGN_CENTER,
+        linefeed: 1,
+      ),
+      bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: '-' * lineWidth,
+        align: bp.LineText.ALIGN_CENTER,
+        linefeed: 1,
+      ),
+      bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: now,
+        align: bp.LineText.ALIGN_CENTER,
+        linefeed: 1,
+      ),
+      bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: '纸宽: ${mm}mm',
+        align: bp.LineText.ALIGN_CENTER,
+        linefeed: 1,
+      ),
+      bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: '若看到此行，说明打印正常',
+        align: bp.LineText.ALIGN_CENTER,
+        linefeed: 1,
+      ),
+      bp.LineText(linefeed: 3),
+    ];
+    await _printer.printReceipt(<String, dynamic>{}, list);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+  }
 
   @override
   Future<bool> printRawText(String text) async {
-    if (!_connected || text.trim().isEmpty) return false;
+    if (text.trim().isEmpty) return false;
+    await _ensureReadyToPrint();
     final template = await PrintTemplateService.instance.loadWithDefaults();
     final list = <bp.LineText>[];
 
@@ -322,7 +391,7 @@ class BluetoothPrinterService implements PrinterService {
     String? address,
     String? phone,
   }) async {
-    if (!_connected) return false;
+    await _ensureReadyToPrint();
 
     final template = await PrintTemplateService.instance.loadWithDefaults();
     await PrintOptionsService.instance.load();
