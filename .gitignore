@@ -37,3 +37,7 @@ release/
 *.log
 .DS_Store
 Thumbs.db
+
+# GitHub Actions 部署密钥（勿提交）
+tool/github_deploy_key
+tool/github_deploy_key.pub
