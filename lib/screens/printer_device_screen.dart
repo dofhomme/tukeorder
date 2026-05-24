@@ -158,81 +158,37 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
               builder: (_, snap) {
                 final list = snap.data ?? const [];
                 if (list.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.bluetooth_searching,
-                              size: 48, color: Colors.grey.shade400),
-                          const SizedBox(height: 16),
-                          const Text(
-                            '未发现设备',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            PlatformHelper.isDemoMode
-                                ? '当前平台无真实打印通道\n请使用 Android APK 或 Windows 安装包'
-                                : (PlatformHelper.isWindows
-                                    ? '1. 打印机开机、进入配对模式\n'
-                                        '2. Windows「设置→蓝牙」中点「添加设备」并配对\n'
-                                        '   （PIN: 0000 或 1234）\n'
-                                        '3. 回到本页点右上角刷新\n'
-                                        '4. 选中设备后点「连接」'
-                                    : '1. 打印机开机、进入配对模式\n'
-                                        '2. 手机「设置→蓝牙」搜索并配对（PIN: 0000 或 1234）\n'
-                                        '3. 回到本页点右上角刷新\n'
-                                        '4. 选中设备后点「连接」'),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.grey.shade700,
-                              height: 1.5,
-                            ),
-                          ),
-                          if (!PlatformHelper.isDemoMode) ...[
-                            const SizedBox(height: 16),
-                            FilledButton.icon(
-                              onPressed: _scanning ? null : _checkAndScan,
-                              icon: const Icon(Icons.refresh),
-                              label: const Text('重新扫描'),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  );
+                  return _emptyState();
                 }
-                return ListView.separated(
-                  itemCount: list.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (_, i) {
-                    final d = list[i];
-                    final isCurrent =
-                        _service.currentDevice?.address == d.address;
-                    return ListTile(
-                      leading: Icon(
-                        Icons.bluetooth,
-                        color: isCurrent ? Colors.green : Colors.blueGrey,
+                final printers =
+                    list.where((d) => d.isLikelyPrinter).toList();
+                final others =
+                    list.where((d) => !d.isLikelyPrinter).toList();
+                return ListView(
+                  children: [
+                    _summaryBar(printers.length, others.length),
+                    if (printers.isNotEmpty) ...[
+                      _groupHeader(
+                        '识别到的打印机',
+                        '${printers.length} 台',
+                        Colors.blue.shade700,
                       ),
-                      title: Text(
-                        d.name?.isNotEmpty == true ? d.name! : '未命名设备',
+                      ...printers.map((d) => _deviceTile(d, isPrinter: true)),
+                    ],
+                    if (others.isNotEmpty) ...[
+                      _groupHeader(
+                        '其它已配对蓝牙设备',
+                        '${others.length} 个（按需选择）',
+                        Colors.grey.shade600,
                       ),
-                      subtitle: Text(d.address ?? ''),
-                      trailing: isCurrent
-                          ? const Text('已连接',
-                              style: TextStyle(color: Colors.green))
-                          : (_selected?.address == d.address
-                              ? const Icon(Icons.check_circle,
-                                  color: Colors.blue)
-                              : null),
-                      onTap: () => setState(() => _selected = d),
-                    );
-                  },
+                      ...others.map((d) => _deviceTile(d, isPrinter: false)),
+                    ],
+                    if (printers.isEmpty) ...[
+                      const SizedBox(height: 8),
+                      _printerMissingCard(),
+                    ],
+                    const SizedBox(height: 16),
+                  ],
                 );
               },
             ),
@@ -353,6 +309,301 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
               setState(() => _paperWidth = 80);
             },
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.bluetooth_searching,
+                size: 48, color: Colors.grey.shade400),
+            const SizedBox(height: 16),
+            const Text(
+              '未发现设备',
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              PlatformHelper.isDemoMode
+                  ? '当前平台无真实打印通道\n请使用 Android APK 或 Windows 安装包'
+                  : (PlatformHelper.isWindows
+                      ? '1. 打印机开机、进入配对模式\n'
+                          '2. Windows「设置→蓝牙」中点「添加设备」并配对\n'
+                          '   （PIN: 0000 或 1234）\n'
+                          '3. 回到本页点右上角刷新\n'
+                          '4. 选中设备后点「连接」'
+                      : '1. 打印机开机、进入配对模式\n'
+                          '2. 手机「设置→蓝牙」搜索并配对（PIN: 0000 或 1234）\n'
+                          '3. 回到本页点右上角刷新\n'
+                          '4. 选中设备后点「连接」'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.grey.shade700,
+                height: 1.5,
+              ),
+            ),
+            if (!PlatformHelper.isDemoMode) ...[
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: _scanning ? null : _checkAndScan,
+                icon: const Icon(Icons.refresh),
+                label: const Text('重新扫描'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _summaryBar(int printerCount, int otherCount) {
+    final total = printerCount + otherCount;
+    final isOk = printerCount > 0;
+    return Container(
+      width: double.infinity,
+      color: isOk ? Colors.blue.shade50 : Colors.orange.shade50,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(
+        children: [
+          Icon(
+            isOk ? Icons.print_outlined : Icons.warning_amber_rounded,
+            color: isOk ? Colors.blue.shade700 : Colors.orange.shade800,
+            size: 18,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              isOk
+                  ? '已识别 $printerCount 台打印机（共 $total 个已配对设备）'
+                  : '未识别到打印机（共 $total 个已配对设备）。可往下查找其它设备，或重新配对打印机。',
+              style: TextStyle(
+                fontSize: 13,
+                color: isOk
+                    ? Colors.blue.shade900
+                    : Colors.orange.shade900,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _groupHeader(String title, String suffix, Color color) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+      child: Row(
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+          const Spacer(),
+          Text(
+            suffix,
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _deviceTile(PrinterDevice d, {required bool isPrinter}) {
+    final isCurrent = _service.currentDevice?.address == d.address;
+    final isSelected = _selected?.address == d.address;
+    final name = d.name?.isNotEmpty == true ? d.name! : '未命名设备';
+    Color leadingColor;
+    IconData leadingIcon;
+    if (isCurrent) {
+      leadingColor = Colors.green;
+      leadingIcon = Icons.print;
+    } else if (isPrinter) {
+      leadingColor = Colors.blue.shade700;
+      leadingIcon = Icons.print_outlined;
+    } else {
+      leadingColor = Colors.grey.shade500;
+      leadingIcon = Icons.bluetooth;
+    }
+    return ListTile(
+      leading: Icon(leadingIcon, color: leadingColor),
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(
+              name,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: isPrinter ? null : Colors.grey.shade800,
+              ),
+            ),
+          ),
+          if (isPrinter) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: Colors.blue.shade50,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: Colors.blue.shade200),
+              ),
+              child: Text(
+                '打印机',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: Colors.blue.shade800,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+      subtitle: Text(
+        d.address ?? '',
+        style: TextStyle(
+          fontSize: 12,
+          color: Colors.grey.shade600,
+        ),
+      ),
+      trailing: isCurrent
+          ? const Text('已连接',
+              style: TextStyle(color: Colors.green))
+          : (isSelected
+              ? const Icon(Icons.check_circle, color: Colors.blue)
+              : null),
+      onTap: () => setState(() => _selected = d),
+    );
+  }
+
+  Widget _printerMissingCard() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Material(
+        color: Colors.orange.shade50,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: _showPrinterMissingHelp,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Icon(Icons.help_outline,
+                    color: Colors.orange.shade800),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '我的打印机不见了？',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: Colors.orange.shade900,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '常见原因：长时间未连接被系统取消配对、换电池后 MAC 变化、'
+                        '手机重启后蓝牙缓存丢失。点这里查看修复步骤。',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.orange.shade900,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right,
+                    color: Colors.orange.shade700),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showPrinterMissingHelp() {
+    final isWin = PlatformHelper.isWindows;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('找回丢失的打印机'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                '按下面顺序尝试：',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '1. 确认打印机已开机、有纸、电量充足\n'
+                '2. 打印机长按电源键 3~5 秒进入配对模式（指示灯一般会快闪）\n'
+                '3. ${isWin ? "Windows" : "手机"}「设置 → 蓝牙」中：\n'
+                '   · 如果列表里还能看到旧的打印机记录，先「取消配对」\n'
+                '   · 再点「添加设备」重新配对（PIN 通常 0000 / 1234）\n'
+                '4. 回到本页面，点右上角刷新图标\n'
+                '5. 在「识别到的打印机」分组里选中并点「连接」',
+                style: TextStyle(
+                  color: Colors.grey.shade800,
+                  height: 1.6,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '提示：如果换过打印机的电池或恢复出厂设置，'
+                '它的蓝牙 MAC 地址可能变了，必须取消旧配对再重新配对。',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey.shade700,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('知道了'),
+          ),
+          if (isWin)
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _openWindowsBluetoothSettings();
+              },
+              icon: const Icon(Icons.settings_bluetooth, size: 18),
+              label: const Text('打开蓝牙设置'),
+            )
+          else
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                _checkAndScan();
+              },
+              icon: const Icon(Icons.refresh),
+              label: const Text('刷新列表'),
+            ),
         ],
       ),
     );

@@ -7,10 +7,27 @@ class PrinterDevice {
   final String? name;
   final String? address;
 
-  const PrinterDevice({this.name, this.address});
+  /// 是否疑似打印机（按设备名关键字判定，仅用于 UI 排序/分组）。
+  /// 当系统蓝牙里同时配对了耳机/手环等大量非打印机设备时，
+  /// 此标志让真打印机置顶，避免用户在长列表中找不到。
+  final bool isLikelyPrinter;
 
-  PrinterDevice copyWith({String? name, String? address}) =>
-      PrinterDevice(name: name ?? this.name, address: address ?? this.address);
+  const PrinterDevice({
+    this.name,
+    this.address,
+    this.isLikelyPrinter = false,
+  });
+
+  PrinterDevice copyWith({
+    String? name,
+    String? address,
+    bool? isLikelyPrinter,
+  }) =>
+      PrinterDevice(
+        name: name ?? this.name,
+        address: address ?? this.address,
+        isLikelyPrinter: isLikelyPrinter ?? this.isLikelyPrinter,
+      );
 }
 
 /// 一次打印任务的"预览结果"（用于桌面演示模式下展示纸面效果）

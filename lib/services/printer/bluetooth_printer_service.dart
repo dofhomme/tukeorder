@@ -10,6 +10,7 @@ import '../../models/order.dart';
 import '../../models/print_template_settings.dart';
 import '../../utils/formatters.dart';
 import '../../utils/permission_helper.dart';
+import '../../utils/printer_name_detector.dart';
 import '../advanced_settings_service.dart';
 import '../print_options_service.dart';
 import '../print_template_service.dart';
@@ -113,11 +114,29 @@ class BluetoothPrinterService implements PrinterService {
       }
       final list = await PrintBluetoothThermal.pairedBluetooths;
       final mapped = list
-          .map((d) => PrinterDevice(name: d.name, address: d.macAdress))
+          .map((d) => PrinterDevice(
+                name: d.name,
+                address: d.macAdress,
+                isLikelyPrinter: PrinterNameDetector.isLikelyPrinter(d.name),
+              ))
           .toList();
+      // 真打印机置顶；其它已配对设备（耳机/键盘/手环…）排后面但仍保留，
+      // 避免冷门型号被误过滤导致用户找不到设备。
+      mapped.sort((a, b) {
+        if (a.isLikelyPrinter != b.isLikelyPrinter) {
+          return a.isLikelyPrinter ? -1 : 1;
+        }
+        return (a.name ?? '').compareTo(b.name ?? '');
+      });
       _scanController.add(mapped);
+      final printerCount = mapped.where((d) => d.isLikelyPrinter).length;
       if (mapped.isEmpty) {
-        _scanHint = '未找到已配对的打印机。请先到「手机设置 → 蓝牙」配对（PIN 常见 0000 / 1234），再回这里刷新。';
+        _scanHint = '未找到已配对的蓝牙设备。请先到「手机设置 → 蓝牙」配对打印机'
+            '（PIN 常见 0000 / 1234），再回这里刷新。';
+      } else if (printerCount == 0) {
+        _scanHint = '已配对 ${mapped.length} 个设备但未识别到打印机。'
+            '若您的打印机型号特殊，可直接从列表中选中后尝试连接；'
+            '或回到「手机设置 → 蓝牙」重新配对打印机。';
       } else {
         _scanHint = null;
       }

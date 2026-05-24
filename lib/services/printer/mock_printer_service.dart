@@ -22,8 +22,16 @@ class MockPrinterService implements PrinterService {
   static const _kPaperWidth = 'printer.paper_width';
 
   static const List<PrinterDevice> _demoDevices = [
-    PrinterDevice(name: '演示热敏打印机 (58mm)', address: 'DEMO-58-AA:BB:CC:01'),
-    PrinterDevice(name: '演示热敏打印机 (80mm)', address: 'DEMO-80-AA:BB:CC:02'),
+    PrinterDevice(
+      name: '演示热敏打印机 (58mm)',
+      address: 'DEMO-58-AA:BB:CC:01',
+      isLikelyPrinter: true,
+    ),
+    PrinterDevice(
+      name: '演示热敏打印机 (80mm)',
+      address: 'DEMO-80-AA:BB:CC:02',
+      isLikelyPrinter: true,
+    ),
   ];
 
   final _scanController =

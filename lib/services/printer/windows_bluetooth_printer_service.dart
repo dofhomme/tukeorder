@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/order.dart';
 import '../../models/print_template_settings.dart';
 import '../../utils/formatters.dart';
+import '../../utils/printer_name_detector.dart';
 import '../advanced_settings_service.dart';
 import '../print_options_service.dart';
 import '../print_template_service.dart';
@@ -124,13 +125,24 @@ class WindowsBluetoothPrinterService implements PrinterService {
           .map((p) => PrinterDevice(
                 name: p.name.isNotEmpty ? p.name : p.macAddress,
                 address: p.id,
+                isLikelyPrinter: PrinterNameDetector.isLikelyPrinter(p.name),
               ))
           .toList();
+      devices.sort((a, b) {
+        if (a.isLikelyPrinter != b.isLikelyPrinter) {
+          return a.isLikelyPrinter ? -1 : 1;
+        }
+        return (a.name ?? '').compareTo(b.name ?? '');
+      });
       _scanController.add(devices);
+      final printerCount = devices.where((d) => d.isLikelyPrinter).length;
       if (devices.isEmpty) {
         _scanHint =
             '未找到蓝牙热敏打印机。请先在「Windows 设置 → 蓝牙和其它设备」中配对，'
             '然后回到本页面点「扫描」刷新。';
+      } else if (printerCount == 0) {
+        _scanHint = '已配对 ${devices.length} 个设备但未识别到打印机。'
+            '若型号特殊可直接选中尝试连接，或在 Windows 设置中重新配对。';
       }
       _scanningController.add(false);
       return true;
