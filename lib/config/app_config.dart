@@ -1,40 +1,50 @@
-/// 搴旂敤绾у父閲?///
-/// 鐗堟湰鍙烽渶涓?`pubspec.yaml` 涓殑 `version:` 淇濇寔涓€鑷达紱
-/// 鎺ㄨ崘浣跨敤 `tool/bump_version.ps1` 鑴氭湰鍚屾椂鏇存柊涓ゅ銆?class AppConfig {
-  /// 搴旂敤鍚嶇О锛堟樉绀虹粰鐢ㄦ埛锛?  static const String appName = '鍥惧彲寮€鍗曟墦鍗?;
+/// 应用级常量
+///
+/// 版本号需与 `pubspec.yaml` 中的 `version:` 保持一致；
+/// 推荐使用 `tool/bump_version.ps1` 脚本同时更新两处。
+class AppConfig {
+  /// 应用名称（显示给用户）
+  static const String appName = '图可开单打印';
 
-  /// 褰撳墠鐗堟湰鍙凤紙璇箟鍖栫増鏈細涓?娆?琛ヤ竵锛?  static const String appVersion = '1.0.4';
+  /// 当前版本号（语义化版本：主.次.补丁）
+  static const String appVersion = '1.0.4';
 
-  /// Android 鏋勫缓鍙凤紙version code锛屾瘡娆″彂甯冨繀椤婚€掑锛?  static const int buildNumber = 5;
+  /// Android 构建号（version code，每次发布必须递增）
+  static const int buildNumber = 5;
 
-  /// 瀹屾暣鐗堟湰灞曠ず锛屽 "V1.0.0"
+  /// 完整版本展示，如 "V1.0.0"
   static String get versionDisplay => 'V$appVersion';
 
-  /// 璇︾粏鐗堟湰灞曠ず锛屽 "V1.0.0 (build 1)"
+  /// 详细版本展示，如 "V1.0.0 (build 1)"
   static String get versionFullDisplay =>
       'V$appVersion (build $buildNumber)';
 
-  /// 榛樿鍦ㄥ皬绁ㄩ《閮ㄦ墦鍗扮殑搴楅摵鍚嶏紙鍚庣画鍙湪銆屽簵閾鸿缃€嶆寔涔呭寲锛?  static const String defaultShopName = '鍥惧彲';
+  /// 默认在小票顶部打印的店铺名（后续可在「店铺设置」持久化）
+  static const String defaultShopName = '图可';
 
-  /// 灏忕エ搴曢儴鍙ｅ彿
-  static const String defaultFooter = '璋㈣阿鎯犻【  娆㈣繋鍐嶆鍏変复';
+  /// 小票底部口号
+  static const String defaultFooter = '谢谢惠顾  欢迎再次光临';
 
-  /// 鏁版嵁搴撴枃浠跺悕
+  /// 数据库文件名
   static const String dbName = 'tuke_kaidan.db';
 
-  /// 浣滆€?/ 鐗堟潈鎵€鏈?  static const String author = '鏉窞鍏夊笨閾捐锤鏄?;
+  /// 作者 / 版权所有
+  static const String author = '杭州光屿链贸易';
 
-  /// 榛樿骞冲彴 API锛堣幏鍙栨暟鎹?/ 娉ㄥ唽鐧诲綍 / 鎻愪氦妗ｅ彛锛?  static const String defaultPlatformApiUrl = 'https://api.imageok.cn';
+  /// 默认平台 API（获取数据 / 注册登录 / 提交档口）
+  static const String defaultPlatformApiUrl = 'https://api.imageok.cn';
 
-  /// 骞冲彴绠＄悊鍛樻墜鏈哄彿锛堢櫥褰曞悗鏄剧ず銆屽鏍告暟鎹€嶏級
+  /// 平台管理员手机号（登录后显示「审核数据」）
   static const String adminPhone = '13429142148';
 
-  /// 瀹㈡湇寰俊锛堛€屾垜鐨勩€嶉〉灞曠ず锛?  static const String customerServiceWechat = '15158056698';
+  /// 客服微信（「我的」页展示）
+  static const String customerServiceWechat = '15158056698';
 
-  /// 璐拱鎵撳嵃鏈洪摼鎺ワ紙銆屽鍒惰繛鎺ャ€嶏級
+  /// 购买打印机链接（「复制连接」）
   static const String printerPurchaseUrl =
       'https://www.wsy.com/printer299';
 
-  /// 榛樿 APK 涓嬭浇椤碉紙浜戠鏈繑鍥為摼鎺ユ椂浣跨敤锛?  static const String defaultApkDownloadUrl =
+  /// 默认 APK 下载页（云端未返回链接时使用）
+  static const String defaultApkDownloadUrl =
       'https://github.com/dofhomme/tukeorder/releases/latest';
 }
