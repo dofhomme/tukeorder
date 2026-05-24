@@ -49,6 +49,8 @@ class _StockMovementScreenState extends State<StockMovementScreen> {
         return Colors.orange;
       case StockMovementType.orderOut:
         return Colors.blue;
+      case StockMovementType.orderReturn:
+        return Colors.green;
     }
   }
 
@@ -87,15 +89,15 @@ class _StockMovementScreenState extends State<StockMovementScreen> {
                         separatorBuilder: (_, __) => const Divider(height: 1),
                         itemBuilder: (_, i) {
                           final m = _list[i];
-                          final sign = m.type == StockMovementType.stockIn
-                              ? '+'
-                              : '-';
+                          final inbound = m.type == StockMovementType.stockIn ||
+                              m.type == StockMovementType.orderReturn;
+                          final sign = inbound ? '+' : '-';
                           return ListTile(
                             leading: CircleAvatar(
                               backgroundColor:
                                   _typeColor(m.type).withValues(alpha: 0.15),
                               child: Icon(
-                                m.type == StockMovementType.stockIn
+                                inbound
                                     ? Icons.arrow_downward
                                     : Icons.arrow_upward,
                                 color: _typeColor(m.type),

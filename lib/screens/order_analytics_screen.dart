@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../config/app_colors.dart';
 import '../providers/printer_provider.dart';
+import '../models/order.dart';
 import '../services/database_service.dart';
 import '../services/permission_service.dart';
 import '../services/printer/customer_statement_renderer.dart';
@@ -48,6 +49,9 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
   void initState() {
     super.initState();
     _tabCtrl = TabController(length: 4, vsync: this);
+    _tabCtrl.addListener(() {
+      if (!_tabCtrl.indexIsChanging) setState(() {});
+    });
     _load();
   }
 
@@ -118,17 +122,23 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
     ));
 
     if (!mounted) return;
+    final customers = result.data.customers;
+    String? stmtCustomer = _stmtCustomer;
+    if (stmtCustomer != null &&
+        !customers.any((c) => c.name == stmtCustomer)) {
+      stmtCustomer = null;
+    }
+    stmtCustomer ??= customers.isNotEmpty ? customers.first.name : null;
+
     setState(() {
       _summary = result.data.summary;
       _byStaff = result.data.staff;
-      _byCustomer = result.data.customers;
+      _byCustomer = customers;
       _byCode = result.data.codes;
       _byDay = result.data.days;
       _loadError = result.error;
       _loading = false;
-      if (_stmtCustomer == null && _byCustomer.isNotEmpty) {
-        _stmtCustomer = _byCustomer.first.name;
-      }
+      _stmtCustomer = stmtCustomer;
     });
   }
 
@@ -138,13 +148,20 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
       _toast('请选择客户');
       return;
     }
-    final orders = await DatabaseService.instance.ordersForCustomerStatement(
-      customerName: customer,
-      from: _from,
-      to: _to,
-      unpaidOnly: _stmtUnpaidOnly,
-      creatorUserId: _creatorFilter,
-    );
+    List<Order> orders;
+    try {
+      orders = await DatabaseService.instance.ordersForCustomerStatement(
+        customerName: customer,
+        from: _from,
+        to: _to,
+        unpaidOnly: _stmtUnpaidOnly,
+        creatorUserId: _creatorFilter,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _toast('加载对账数据失败');
+      return;
+    }
     if (orders.isEmpty) {
       _toast('该时段内无符合条件的订单');
       return;
@@ -181,47 +198,47 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
       ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  String get _rangeLabel =>
+      '${Formatters.date(_from)} ~ ${Formatters.date(_to)}';
+
+  String _dayLabel(DateTime day) {
+    final m = day.month.toString().padLeft(2, '0');
+    final d = day.day.toString().padLeft(2, '0');
+    return '$m-$d';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final rangeLabel =
-        '${DateFormat('yyyy-MM-dd').format(_from)} ~ ${DateFormat('yyyy-MM-dd').format(_to)}';
+    final rangeLabel = _rangeLabel;
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF5F6F8),
       appBar: AppBar(
         title: const Text('订单统计'),
-        bottom: TabBar(
-          controller: _tabCtrl,
-          isScrollable: true,
-          tabs: const [
-            Tab(text: '概览'),
-            Tab(text: '按用户'),
-            Tab(text: '按货号'),
-            Tab(text: '对账打印'),
-          ],
-        ),
+        elevation: 0,
         actions: [
           IconButton(
-            icon: const Icon(Icons.date_range),
+            icon: const Icon(Icons.date_range_outlined),
             tooltip: '选择时段',
             onPressed: _pickRange,
           ),
         ],
       ),
       body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Material(
-            color: Colors.blue.shade50,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                children: [
-                  const Icon(Icons.schedule, size: 18),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text('统计时段：$rangeLabel')),
-                  TextButton(onPressed: _pickRange, child: const Text('修改')),
-                ],
-              ),
-            ),
+          _DateRangeBanner(
+            label: rangeLabel,
+            onPick: _pickRange,
+          ),
+          _AnalyticsSegmentTabs(
+            controller: _tabCtrl,
+            tabs: const [
+              _AnalyticsTabItem(icon: Icons.dashboard_outlined, label: '概览'),
+              _AnalyticsTabItem(icon: Icons.people_outline, label: '客户'),
+              _AnalyticsTabItem(icon: Icons.qr_code_2_outlined, label: '货号'),
+              _AnalyticsTabItem(icon: Icons.receipt_long_outlined, label: '对账'),
+            ],
           ),
           Expanded(
             child: _loading
@@ -231,8 +248,18 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(_loadError!),
-                            TextButton(onPressed: _load, child: const Text('重试')),
+                            Icon(Icons.error_outline,
+                                size: 48, color: Colors.grey.shade400),
+                            const SizedBox(height: 12),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 24),
+                              child: Text(
+                                _loadError!,
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            FilledButton(onPressed: _load, child: const Text('重试')),
                           ],
                         ),
                       )
@@ -252,74 +279,140 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
   }
 
   Widget _overviewTab() {
-    final s = _summary!;
+    final s = _summary;
+    if (s == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
     return ListView(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _statCard('订单数', '${s.orderCount}', Colors.blue),
-            _statCard('销售额', '¥${Formatters.money(s.totalAmount)}', Colors.red),
-            _statCard('总件数', '${s.totalQty}', Colors.teal),
-            _statCard('未付单', '${s.unpaidCount}', Colors.orange),
-            _statCard(
-              '未付额',
-              '¥${Formatters.money(s.unpaidAmount)}',
-              Colors.deepOrange,
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, c) {
+            const spacing = 8.0;
+            final cardW = (c.maxWidth - spacing * 2) / 3;
+            return Wrap(
+              spacing: spacing,
+              runSpacing: spacing,
+              children: [
+                _statCard('订单数', '${s.orderCount}', Colors.blue, cardW),
+                _statCard('销售额', '¥${Formatters.money(s.totalAmount)}', Colors.red, cardW),
+                _statCard('总件数', '${s.totalQty}', Colors.teal, cardW),
+                _statCard('未付单', '${s.unpaidCount}', Colors.orange, cardW),
+                _statCard(
+                  '未付额',
+                  '¥${Formatters.money(s.unpaidAmount)}',
+                  Colors.deepOrange,
+                  cardW,
+                ),
+              ],
+            );
+          },
         ),
         if (PermissionService.canViewAllOrders && _byStaff.isNotEmpty) ...[
-          const Text('按开单员', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          ..._byStaff.take(5).map(
-                (r) => ListTile(
+          const SizedBox(height: 16),
+          _sectionTitle('按开单员'),
+          Card(
+            margin: EdgeInsets.zero,
+            child: Column(
+              children: _byStaff.take(5).map((r) {
+                return ListTile(
                   dense: true,
                   title: Text(r.name),
-                  trailing: Text('${r.count}单 ¥${Formatters.money(r.amount)}'),
-                ),
-              ),
-          const SizedBox(height: 16),
-        ],
-        const SizedBox(height: 8),
-        const Text('按日趋势', style: TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        if (_byDay.isEmpty)
-          const Text('暂无数据', style: TextStyle(color: Colors.grey))
-        else
-          ..._byDay.map(
-            (d) => ListTile(
-              dense: true,
-              title: Text(DateFormat('MM-dd').format(d.day)),
-              trailing: Text(
-                '${d.count}单  ¥${Formatters.money(d.amount)}',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
+                  trailing: Text(
+                    '${r.count}单 · ¥${Formatters.money(r.amount)}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                );
+              }).toList(),
             ),
           ),
+        ],
+        const SizedBox(height: 16),
+        _sectionTitle('按日趋势'),
+        Card(
+          margin: EdgeInsets.zero,
+          child: _byDay.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Center(
+                    child: Text('暂无数据', style: TextStyle(color: Colors.grey)),
+                  ),
+                )
+              : Column(
+                  children: _byDay.map((d) {
+                    return ListTile(
+                      dense: true,
+                      leading: Container(
+                        width: 44,
+                        alignment: Alignment.center,
+                        child: Text(
+                          _dayLabel(d.day),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                      title: Text('${d.count} 单'),
+                      trailing: Text(
+                        '¥${Formatters.money(d.amount)}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFFE53935),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+        ),
       ],
     );
   }
 
-  Widget _statCard(String label, String value, Color color) {
+  Widget _sectionTitle(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.bold,
+          color: Color(0xFF333333),
+        ),
+      ),
+    );
+  }
+
+  Widget _statCard(String label, String value, Color color, double width) {
     return SizedBox(
-      width: 110,
+      width: width,
       child: Card(
+        margin: EdgeInsets.zero,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: Colors.grey.shade200),
+        ),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
-              const SizedBox(height: 4),
               Text(
-                value,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: color,
+                label,
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              ),
+              const SizedBox(height: 6),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
                 ),
               ),
             ],
@@ -334,22 +427,45 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
     String titleHint,
   ) {
     if (list.isEmpty) {
-      return Center(child: Text('暂无$titleHint数据'));
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.inbox_outlined, size: 48, color: Colors.grey.shade400),
+            const SizedBox(height: 8),
+            Text('暂无$titleHint数据', style: TextStyle(color: Colors.grey.shade600)),
+          ],
+        ),
+      );
     }
     return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
       itemCount: list.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
       itemBuilder: (_, i) {
         final r = list[i];
-        return ListTile(
-          leading: CircleAvatar(child: Text('${i + 1}')),
-          title: Text(r.name),
-          subtitle: Text('${r.count} 单'),
-          trailing: Text(
-            '¥${Formatters.money(r.amount)}',
-            style: const TextStyle(
-              color: Colors.redAccent,
-              fontWeight: FontWeight.bold,
+        return Card(
+          margin: EdgeInsets.zero,
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: AppColors.toolbarBlue.withValues(alpha: 0.12),
+              child: Text(
+                '${i + 1}',
+                style: const TextStyle(
+                  color: AppColors.toolbarBlue,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            title: Text(r.name),
+            subtitle: Text('${r.count} 单'),
+            trailing: Text(
+              '¥${Formatters.money(r.amount)}',
+              style: const TextStyle(
+                color: Color(0xFFE53935),
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+              ),
             ),
           ),
         );
@@ -359,19 +475,45 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
 
   Widget _codeList() {
     if (_byCode.isEmpty) {
-      return const Center(child: Text('暂无货号销售数据'));
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.inventory_2_outlined,
+                size: 48, color: Colors.grey.shade400),
+            const SizedBox(height: 8),
+            Text('暂无货号销售数据',
+                style: TextStyle(color: Colors.grey.shade600)),
+          ],
+        ),
+      );
     }
     return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
       itemCount: _byCode.length,
-      separatorBuilder: (_, __) => const Divider(height: 1),
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
       itemBuilder: (_, i) {
         final r = _byCode[i];
-        return ListTile(
-          title: Text(r.code, style: const TextStyle(fontFamily: 'monospace')),
-          subtitle: Text('销量 ${Formatters.qty(r.qty)}'),
-          trailing: Text(
-            '¥${Formatters.money(r.amount)}',
-            style: const TextStyle(fontWeight: FontWeight.bold),
+        return Card(
+          margin: EdgeInsets.zero,
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: Colors.teal.withValues(alpha: 0.12),
+              child: Text(
+                '${i + 1}',
+                style: TextStyle(
+                  color: Colors.teal.shade700,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+            title: Text(r.code, style: const TextStyle(fontFamily: 'monospace')),
+            subtitle: Text('销量 ${Formatters.qty(r.qty)}'),
+            trailing: Text(
+              '¥${Formatters.money(r.amount)}',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
           ),
         );
       },
@@ -379,46 +521,236 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
   }
 
   Widget _statementTab() {
+    final customerValue = _byCustomer.any((c) => c.name == _stmtCustomer)
+        ? _stmtCustomer
+        : null;
+
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
       children: [
-        const Text(
-          '打印客户对账单',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          '可打印某客户在选定时段内的全部账单；勾选「仅未付款」可打印欠款汇总单。',
-          style: TextStyle(color: Colors.grey, height: 1.4),
-        ),
-        const SizedBox(height: 16),
-        DropdownButtonFormField<String>(
-          value: _byCustomer.any((c) => c.name == _stmtCustomer)
-              ? _stmtCustomer
-              : (_byCustomer.isNotEmpty ? _byCustomer.first.name : null),
-          decoration: const InputDecoration(
-            labelText: '选择客户',
-            border: OutlineInputBorder(),
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '打印客户对账单',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '可打印某客户在选定时段内的全部账单；勾选「仅未付款」可打印欠款汇总单。',
+                  style: TextStyle(color: Colors.grey.shade600, height: 1.45),
+                ),
+                const SizedBox(height: 16),
+                if (_byCustomer.isEmpty)
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Text(
+                        '当前时段内没有带客户名的订单',
+                        style: TextStyle(color: Colors.grey.shade600),
+                      ),
+                    ),
+                  )
+                else
+                  DropdownButtonFormField<String>(
+                    key: ValueKey('stmt|$customerValue|${_byCustomer.length}'),
+                    initialValue: customerValue,
+                    decoration: const InputDecoration(
+                      labelText: '选择客户',
+                      border: OutlineInputBorder(),
+                      filled: true,
+                    ),
+                    items: _byCustomer
+                        .map((c) =>
+                            DropdownMenuItem(value: c.name, child: Text(c.name)))
+                        .toList(),
+                    onChanged: (v) => setState(() => _stmtCustomer = v),
+                  ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('仅未付款订单'),
+                  subtitle: const Text('例如：打印客户欠款总账单'),
+                  value: _stmtUnpaidOnly,
+                  onChanged: (v) => setState(() => _stmtUnpaidOnly = v),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _byCustomer.isEmpty ? null : _printStatement,
+                    icon: const Icon(Icons.print),
+                    label: Text(
+                      _stmtUnpaidOnly ? '打印未付款对账单' : '打印全部对账单',
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          items: _byCustomer
-              .map((c) => DropdownMenuItem(value: c.name, child: Text(c.name)))
-              .toList(),
-          onChanged: (v) => setState(() => _stmtCustomer = v),
-        ),
-        const SizedBox(height: 12),
-        SwitchListTile(
-          title: const Text('仅未付款订单'),
-          subtitle: const Text('例如：打印客户欠款总账单'),
-          value: _stmtUnpaidOnly,
-          onChanged: (v) => setState(() => _stmtUnpaidOnly = v),
-        ),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: _printStatement,
-          icon: const Icon(Icons.print),
-          label: Text(_stmtUnpaidOnly ? '打印未付款对账单' : '打印全部对账单'),
         ),
       ],
+    );
+  }
+}
+
+class _DateRangeBanner extends StatelessWidget {
+  const _DateRangeBanner({
+    required this.label,
+    required this.onPick,
+  });
+
+  final String label;
+  final VoidCallback onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          onTap: onPick,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.grey.shade200),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.toolbarBlue.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.calendar_month_outlined,
+                    size: 20,
+                    color: AppColors.toolbarBlue,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '统计时段',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        label,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right, color: Colors.grey.shade400),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AnalyticsTabItem {
+  const _AnalyticsTabItem({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+}
+
+class _AnalyticsSegmentTabs extends StatelessWidget {
+  const _AnalyticsSegmentTabs({
+    required this.controller,
+    required this.tabs,
+  });
+
+  final TabController controller;
+  final List<_AnalyticsTabItem> tabs;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.grey.shade200),
+        ),
+        child: Row(
+          children: List.generate(tabs.length, (i) {
+            final selected = controller.index == i;
+            final t = tabs[i];
+            return Expanded(
+              child: GestureDetector(
+                onTap: () => controller.animateTo(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? AppColors.toolbarBlue
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(9),
+                    boxShadow: selected
+                        ? [
+                            BoxShadow(
+                              color: AppColors.toolbarBlue.withValues(alpha: 0.25),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        t.icon,
+                        size: 20,
+                        color: selected ? Colors.white : Colors.grey.shade600,
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        t.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w500,
+                          color: selected ? Colors.white : Colors.grey.shade700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
+      ),
     );
   }
 }

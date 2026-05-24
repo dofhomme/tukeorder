@@ -11,6 +11,27 @@ import '../models/product.dart';
 import '../models/product_category.dart';
 import '../models/stock_movement.dart';
 import '../utils/trash_key_helper.dart';
+
+int _sqlInt(Object? v) {
+  if (v == null) return 0;
+  if (v is int) return v;
+  if (v is num) return v.toInt();
+  return int.tryParse(v.toString()) ?? 0;
+}
+
+double _sqlDouble(Object? v) {
+  if (v == null) return 0;
+  if (v is double) return v;
+  if (v is num) return v.toDouble();
+  return double.tryParse(v.toString()) ?? 0;
+}
+
+String _sqlStr(Object? v, [String fallback = '']) {
+  if (v == null) return fallback;
+  final s = v.toString().trim();
+  return s.isEmpty ? fallback : s;
+}
+
 /// SQLite 本地数据库服务（单例）
 ///
 /// 三张表：
@@ -21,7 +42,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const _dbVersion = 8;
+  static const _dbVersion = 9;
 
   static const _activeOnly = 'deleted_at IS NULL';
 
@@ -115,7 +136,9 @@ class DatabaseService {
         is_picked_up INTEGER NOT NULL DEFAULT 0,
         is_delivered INTEGER NOT NULL DEFAULT 0,
         pickup_photo_path TEXT,
-        delivery_photo_path TEXT
+        delivery_photo_path TEXT,
+        is_return INTEGER NOT NULL DEFAULT 0,
+        return_for_date INTEGER
       )
     ''');
     await db.execute('CREATE INDEX idx_orders_created ON orders(created_at)');
@@ -229,6 +252,11 @@ class DatabaseService {
           'ALTER TABLE orders ADD COLUMN is_delivered INTEGER NOT NULL DEFAULT 0');
       await db.execute('ALTER TABLE orders ADD COLUMN pickup_photo_path TEXT');
       await db.execute('ALTER TABLE orders ADD COLUMN delivery_photo_path TEXT');
+    }
+    if (oldV < 9) {
+      await db.execute(
+          'ALTER TABLE orders ADD COLUMN is_return INTEGER NOT NULL DEFAULT 0');
+      await db.execute('ALTER TABLE orders ADD COLUMN return_for_date INTEGER');
     }
   }
 
@@ -928,11 +956,11 @@ class DatabaseService {
     );
     final r = rows.first;
     return (
-      orderCount: (r['c'] as num).toInt(),
-      totalAmount: (r['amt'] as num?)?.toDouble() ?? 0,
-      totalQty: (r['qty'] as num).toInt(),
-      unpaidCount: (r['unpaid_c'] as num).toInt(),
-      unpaidAmount: (r['unpaid_amt'] as num?)?.toDouble() ?? 0,
+      orderCount: _sqlInt(r['c']),
+      totalAmount: _sqlDouble(r['amt']),
+      totalQty: _sqlInt(r['qty']),
+      unpaidCount: _sqlInt(r['unpaid_c']),
+      unpaidAmount: _sqlDouble(r['unpaid_amt']),
     );
   }
 
@@ -969,9 +997,9 @@ class DatabaseService {
     );
     return rows
         .map((r) => (
-              name: r['n'] as String,
-              count: (r['c'] as num).toInt(),
-              amount: (r['amt'] as num).toDouble(),
+              name: _sqlStr(r['n'], '未知'),
+              count: _sqlInt(r['c']),
+              amount: _sqlDouble(r['amt']),
             ))
         .toList();
   }
@@ -1008,9 +1036,9 @@ class DatabaseService {
     );
     return rows
         .map((r) => (
-              name: r['n'] as String,
-              count: (r['c'] as num).toInt(),
-              amount: (r['amt'] as num).toDouble(),
+              name: _sqlStr(r['n']),
+              count: _sqlInt(r['c']),
+              amount: _sqlDouble(r['amt']),
             ))
         .toList();
   }
@@ -1039,21 +1067,21 @@ class DatabaseService {
     final clause = where.join(' AND ');
     final rows = await db.rawQuery(
       '''
-      SELECT i.product_code AS code,
+      SELECT COALESCE(NULLIF(TRIM(i.product_code), ''), '(无货号)') AS code,
              COALESCE(SUM(i.quantity), 0) AS qty,
              COALESCE(SUM(i.subtotal), 0) AS amt
       FROM order_items i
       INNER JOIN orders o ON o.id = i.order_id
       WHERE $clause
-      GROUP BY i.product_code ORDER BY amt DESC LIMIT ?
+      GROUP BY code ORDER BY amt DESC LIMIT ?
       ''',
       [...args, limit],
     );
     return rows
         .map((r) => (
-              code: r['code'] as String,
-              qty: (r['qty'] as num).toDouble(),
-              amount: (r['amt'] as num).toDouble(),
+              code: _sqlStr(r['code'], '(无货号)'),
+              qty: _sqlDouble(r['qty']),
+              amount: _sqlDouble(r['amt']),
             ))
         .toList();
   }
@@ -1081,13 +1109,21 @@ class DatabaseService {
       ''',
       args,
     );
-    return rows
-        .map((r) => (
-              day: DateTime.parse(r['d'] as String),
-              count: (r['c'] as num).toInt(),
-              amount: (r['amt'] as num).toDouble(),
-            ))
-        .toList();
+    final out = <({DateTime day, int count, double amount})>[];
+    for (final r in rows) {
+      final dStr = _sqlStr(r['d']);
+      if (dStr.isEmpty) continue;
+      try {
+        out.add((
+          day: DateTime.parse(dStr),
+          count: _sqlInt(r['c']),
+          amount: _sqlDouble(r['amt']),
+        ));
+      } catch (_) {
+        // 跳过 Web/SQLite 偶发的非法日期行
+      }
+    }
+    return out;
   }
 
   Future<List<Order>> ordersForCustomerStatement({

@@ -2,7 +2,8 @@
 enum StockMovementType {
   stockIn('in', '入库'),
   stockOut('out', '出库'),
-  orderOut('order_out', '销售出库');
+  orderOut('order_out', '销售出库'),
+  orderReturn('order_return', '退单入库');
 
   const StockMovementType(this.id, this.label);
   final String id;

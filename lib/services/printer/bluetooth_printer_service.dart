@@ -340,9 +340,6 @@ class BluetoothPrinterService implements PrinterService {
       useTemplateTimeOption: adv.printTime,
     );
     final showAddress = opts.printAddress && address != null && address.isNotEmpty;
-    final totalAmount = adv.roundTotalAmount
-        ? order.totalAmount.roundToDouble()
-        : order.totalAmount;
 
     final mm = await paperWidth();
 
@@ -394,10 +391,29 @@ class BluetoothPrinterService implements PrinterService {
         linefeed: 1,
       ));
     }
+    if (order.isReturn) {
+      list.add(bp.LineText(
+        type: bp.LineText.TYPE_TEXT,
+        content: '★ 退 单 ★',
+        weight: 1,
+        fontZoom: 2,
+        align: bp.LineText.ALIGN_CENTER,
+        linefeed: 1,
+      ));
+      if (order.returnForDate != null) {
+        list.add(bp.LineText(
+          type: bp.LineText.TYPE_TEXT,
+          content: '原单日期: ${Formatters.date(order.returnForDate!)}',
+          align: bp.LineText.ALIGN_CENTER,
+          linefeed: 1,
+        ));
+      }
+    }
     list.add(bp.LineText(
       type: bp.LineText.TYPE_TEXT,
-      content: '销售单',
+      content: order.receiptDocTitle,
       weight: 1,
+      fontZoom: order.isReturn ? 2 : 1,
       align: bp.LineText.ALIGN_CENTER,
       linefeed: 1,
     ));
@@ -488,7 +504,7 @@ class BluetoothPrinterService implements PrinterService {
     ));
     list.add(bp.LineText(
       type: bp.LineText.TYPE_TEXT,
-      content: '合计金额: ¥${Formatters.money(totalAmount)}',
+      content: '合计金额: ¥${Formatters.printTotalMoney(order.totalAmount)}',
       weight: 1,
       fontZoom: 2,
       align: bp.LineText.ALIGN_RIGHT,

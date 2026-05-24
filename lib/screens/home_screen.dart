@@ -68,7 +68,7 @@ class HomeScreen extends StatelessWidget {
     final raw = await sheet.buildOrder();
     if (raw == null) {
       if (context.mounted) {
-        _toast(context, '请先填写商品名和数量');
+        _toast(context, sheet.isReturnMode ? '请先填写退货商品和数量' : '请先填写商品名和数量');
       }
       return false;
     }
@@ -76,7 +76,7 @@ class HomeScreen extends StatelessWidget {
     final order = await _attachCreator(raw);
     if (!alsoPrint) {
       await DatabaseService.instance.saveOrder(order);
-      await _maybeAutoStockOut(context, order);
+      await _maybeAutoStockAdjust(context, order);
       final cloud = await TeamService.instance.uploadOrder(order);
       if (context.mounted) {
         _toast(
@@ -114,14 +114,19 @@ class HomeScreen extends StatelessWidget {
     );
     if (ok && opts.autoSaveOrderAfterPrint) {
       await DatabaseService.instance.saveOrder(order);
-      await _maybeAutoStockOut(context, order);
+      await _maybeAutoStockAdjust(context, order);
       final cloud = await TeamService.instance.uploadOrder(order);
       if (context.mounted && !cloud.ok) {
         _toast(context, '已保存到本机；云端：${cloud.error ?? "上传失败"}');
       }
     }
     if (context.mounted) {
-      _toast(context, ok ? '打印完成' : '打印失败');
+      _toast(
+        context,
+        ok
+            ? (order.isReturn ? '退单打印完成' : '打印完成')
+            : '打印失败',
+      );
     }
     return ok;
   }
@@ -168,17 +173,44 @@ class HomeScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _maybeAutoStockOut(BuildContext context, Order order) async {
+  Future<void> _maybeAutoStockAdjust(BuildContext context, Order order) async {
     await AdvancedSettingsService.instance.load();
     if (!AdvancedSettingsService.instance.current.autoStockOutOnSave) {
       return;
     }
-    final res = await StockService.instance.stockOutForOrder(order);
+    final res = await StockService.instance.applyStockForOrder(order);
     if (!context.mounted || !res.hasWarnings) return;
     final tip = res.warnings.length == 1
         ? res.warnings.first
         : '${res.warnings.first} 等 ${res.warnings.length} 项';
     _toast(context, '库存提示：$tip');
+  }
+
+  Future<void> _startReturnPrint(
+    BuildContext context,
+    SalesSheetProvider sheet,
+  ) async {
+    if (!sheet.isReturnMode) {
+      final picked = await showDatePicker(
+        context: context,
+        helpText: '选择原销售单日期（几号的退单）',
+        initialDate: sheet.returnForDate ?? sheet.sheetDate,
+        firstDate: DateTime(2020),
+        lastDate: DateTime(2035),
+      );
+      if (picked == null || !context.mounted) return;
+      await sheet.startReturnMode(picked);
+      if (context.mounted) {
+        _toast(context, '已开启退单模式，数量自动为负');
+      }
+    }
+    if (sheet.isEmpty) {
+      if (context.mounted) {
+        _toast(context, '请先填写退货商品');
+      }
+      return;
+    }
+    await _saveOrder(context, sheet, alsoPrint: true);
   }
 
   @override
@@ -194,11 +226,16 @@ class HomeScreen extends StatelessWidget {
               customerLabel: customerLabel,
               dateStr: dateStr,
               total: sheet.totalAmount,
+              isReturnMode: sheet.isReturnMode,
+              returnDateLabel: sheet.returnForDate != null
+                  ? Formatters.date(sheet.returnForDate!)
+                  : null,
               onAddCustomer: () => _pickCustomer(context, sheet),
               onEditDate: () => _pickDate(context, sheet),
               onPrint: () async {
                 await _saveOrder(context, sheet, alsoPrint: true);
               },
+              onReturnPrint: () => _startReturnPrint(context, sheet),
               onSaveAs: () async {
                 final ok = await _saveOrder(context, sheet);
                 if (ok && context.mounted) {
@@ -334,9 +371,13 @@ class _AdaptiveSalesTableState extends State<_AdaptiveSalesTable> {
                   key: ObjectKey(sheet.rows[i]),
                   index: i,
                   row: sheet.rows[i],
+                  isReturnMode: sheet.isReturnMode,
                   onChanged: () => sheet.updateRow(i),
                   onSelectProduct: (p) async {
                     await sheet.applyProductToRow(i, p);
+                  },
+                  onLookupProduct: () async {
+                    await sheet.lookupProductAtRow(i);
                   },
                 ),
               ),
@@ -353,9 +394,12 @@ class _ToolbarPanel extends StatelessWidget {
     required this.customerLabel,
     required this.dateStr,
     required this.total,
+    required this.isReturnMode,
+    this.returnDateLabel,
     required this.onAddCustomer,
     required this.onEditDate,
     required this.onPrint,
+    required this.onReturnPrint,
     required this.onSaveAs,
     required this.onSave,
     required this.onExportImage,
@@ -368,9 +412,12 @@ class _ToolbarPanel extends StatelessWidget {
   final String customerLabel;
   final String dateStr;
   final double total;
+  final bool isReturnMode;
+  final String? returnDateLabel;
   final VoidCallback onAddCustomer;
   final VoidCallback onEditDate;
   final VoidCallback onPrint;
+  final VoidCallback onReturnPrint;
   final VoidCallback onSaveAs;
   final VoidCallback onSave;
   final VoidCallback onExportImage;
@@ -382,8 +429,17 @@ class _ToolbarPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: AppColors.toolbarBlue,
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+      decoration: const BoxDecoration(
+        color: AppColors.toolbarBlue,
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x22000000),
+            blurRadius: 6,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       child: SafeArea(
         bottom: false,
         child: Column(
@@ -398,67 +454,136 @@ class _ToolbarPanel extends StatelessWidget {
                     children: [
                       InkWell(
                         onTap: onAddCustomer,
-                        child: Text(
-                          customerLabel,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
+                        borderRadius: BorderRadius.circular(4),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Text(
+                            customerLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ),
                       const SizedBox(height: 4),
                       InkWell(
                         onTap: onEditDate,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '($dateStr)',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 14,
+                        borderRadius: BorderRadius.circular(4),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                dateStr,
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 13,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(
-                              Icons.edit,
-                              color: Colors.white70,
-                              size: 16,
-                            ),
-                          ],
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.calendar_today,
+                                color: Colors.white54,
+                                size: 14,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
-                _ToolbarBtn(
-                  label: '打印',
-                  icon: Icons.print,
-                  large: true,
-                  onTap: onPrint,
+                const SizedBox(width: 12),
+                _ToolbarTotalBadge(total: total, isReturnMode: isReturnMode),
+              ],
+            ),
+            if (isReturnMode) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade800.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.orange.shade200, width: 0.6),
+                ),
+                child: Text(
+                  returnDateLabel != null
+                      ? '退单模式 · 原单 $returnDateLabel'
+                      : '退单模式 · 数量为负',
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _ToolbarPrimaryBtn(
+                    label: '打印',
+                    icon: Icons.print,
+                    onTap: onPrint,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _ToolbarPrimaryBtn(
+                    label: '退单打印',
+                    icon: Icons.assignment_return,
+                    highlight: isReturnMode,
+                    onTap: onReturnPrint,
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                _ToolbarBtn(label: '另存为', icon: Icons.save_as, onTap: onSaveAs),
-                _ToolbarBtn(label: '保存', icon: Icons.save, onTap: onSave),
-                _ToolbarBtn(label: '导出图片', icon: Icons.image, onTap: onExportImage),
-                _ToolbarBtn(label: '入库', icon: Icons.move_to_inbox, onTap: onStockIn),
-                _ToolbarBtn(label: '出库', icon: Icons.outbox, onTap: onStockOut),
-                _ToolbarBtn(label: '恢复', icon: Icons.restore, onTap: onRestore),
-                _ToolbarBtn(label: '清空', icon: Icons.clear_all, onTap: onClear),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '合计 ¥${Formatters.money(total)}',
-              textAlign: TextAlign.right,
-              style: const TextStyle(color: Colors.white, fontSize: 15),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  _ToolbarToolBtn(
+                    label: '保存',
+                    icon: Icons.save_outlined,
+                    onTap: onSave,
+                  ),
+                  _ToolbarToolBtn(
+                    label: '另存',
+                    icon: Icons.save_as_outlined,
+                    onTap: onSaveAs,
+                  ),
+                  _ToolbarToolBtn(
+                    label: '入库',
+                    icon: Icons.move_to_inbox_outlined,
+                    onTap: onStockIn,
+                  ),
+                  _ToolbarToolBtn(
+                    label: '出库',
+                    icon: Icons.outbox_outlined,
+                    onTap: onStockOut,
+                  ),
+                  _ToolbarToolBtn(
+                    label: '恢复',
+                    icon: Icons.restore,
+                    onTap: onRestore,
+                  ),
+                  _ToolbarToolBtn(
+                    label: '清空',
+                    icon: Icons.clear_all,
+                    onTap: onClear,
+                  ),
+                  const SizedBox(width: 2),
+                  _ToolbarShareBtn(onTap: onExportImage),
+                ],
+              ),
             ),
           ],
         ),
@@ -467,46 +592,178 @@ class _ToolbarPanel extends StatelessWidget {
   }
 }
 
-class _ToolbarBtn extends StatelessWidget {
-  const _ToolbarBtn({
+/// 右侧大号合计
+class _ToolbarTotalBadge extends StatelessWidget {
+  const _ToolbarTotalBadge({
+    required this.total,
+    required this.isReturnMode,
+  });
+
+  final double total;
+  final bool isReturnMode;
+
+  @override
+  Widget build(BuildContext context) {
+    final amountColor = isReturnMode || total < 0
+        ? const Color(0xFFFFAB40)
+        : const Color(0xFFFFEB3B);
+
+    return Container(
+      constraints: const BoxConstraints(minWidth: 120),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            isReturnMode ? '退单合计' : '合计',
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              '¥${Formatters.money(total)}',
+              style: TextStyle(
+                color: amountColor,
+                fontSize: 32,
+                fontWeight: FontWeight.w800,
+                height: 1.05,
+                letterSpacing: -0.5,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 主操作：打印 / 退单打印
+class _ToolbarPrimaryBtn extends StatelessWidget {
+  const _ToolbarPrimaryBtn({
     required this.label,
     required this.icon,
     required this.onTap,
-    this.large = false,
+    this.highlight = false,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback onTap;
-  final bool large;
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppColors.toolbarButtonBlue,
-      borderRadius: BorderRadius.circular(6),
+      color: highlight ? Colors.orange.shade700 : Colors.white,
+      borderRadius: BorderRadius.circular(10),
+      elevation: highlight ? 0 : 1,
+      shadowColor: Colors.black26,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(10),
         child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: large ? 20 : 12,
-            vertical: large ? 12 : 8,
-          ),
+          padding: const EdgeInsets.symmetric(vertical: 12),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: Colors.white, size: large ? 22 : 18),
+              Icon(
+                icon,
+                size: 20,
+                color: highlight ? Colors.white : AppColors.toolbarBlue,
+              ),
               const SizedBox(width: 6),
               Text(
                 label,
                 style: TextStyle(
-                  color: Colors.white,
-                  fontSize: large ? 16 : 14,
-                  fontWeight: FontWeight.w600,
+                  color: highlight ? Colors.white : AppColors.toolbarBlue,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 次要工具：图标 + 短标签
+class _ToolbarToolBtn extends StatelessWidget {
+  const _ToolbarToolBtn({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, color: Colors.white, size: 22),
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 分享（原导出图片），仅图标
+class _ToolbarShareBtn extends StatelessWidget {
+  const _ToolbarShareBtn({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: '分享图片',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: const SizedBox(
+            width: 44,
+            height: 44,
+            child: Icon(Icons.share_outlined, color: Colors.white, size: 24),
           ),
         ),
       ),
@@ -761,14 +1018,18 @@ class _SalesRowLine extends StatefulWidget {
     super.key,
     required this.index,
     required this.row,
+    required this.isReturnMode,
     required this.onChanged,
     required this.onSelectProduct,
+    required this.onLookupProduct,
   });
 
   final int index;
   final SalesRowData row;
+  final bool isReturnMode;
   final VoidCallback onChanged;
   final ValueChanged<Product> onSelectProduct;
+  final VoidCallback onLookupProduct;
 
   @override
   State<_SalesRowLine> createState() => _SalesRowLineState();
@@ -779,6 +1040,7 @@ class _SalesRowLineState extends State<_SalesRowLine> {
   late final TextEditingController _unitCtrl;
   late final TextEditingController _qtyCtrl;
   late final TextEditingController _priceCtrl;
+  late final FocusNode _qtyFocusNode;
 
   @override
   void initState() {
@@ -788,6 +1050,7 @@ class _SalesRowLineState extends State<_SalesRowLine> {
     _unitCtrl = TextEditingController(text: r.unit);
     _qtyCtrl = TextEditingController(text: r.quantityText);
     _priceCtrl = TextEditingController(text: r.priceText);
+    _qtyFocusNode = FocusNode();
   }
 
   @override
@@ -806,6 +1069,7 @@ class _SalesRowLineState extends State<_SalesRowLine> {
     _unitCtrl.dispose();
     _qtyCtrl.dispose();
     _priceCtrl.dispose();
+    _qtyFocusNode.dispose();
     super.dispose();
   }
 
@@ -842,12 +1106,15 @@ class _SalesRowLineState extends State<_SalesRowLine> {
             child: ProductNameSuggestField(
               controller: _nameCtrl,
               notebookStyle: true,
+              nextFocusNode: _qtyFocusNode,
               onChanged: (v) {
                 row.productName = v;
                 row.productCode = v.trim();
                 widget.onChanged();
               },
               onProductSelected: widget.onSelectProduct,
+              onFocusLost: widget.onLookupProduct,
+              onSubmitted: widget.onLookupProduct,
             ),
           ),
           const _ColDivider(),
@@ -863,9 +1130,20 @@ class _SalesRowLineState extends State<_SalesRowLine> {
             flex: 2,
             child: _cell(
               _qtyCtrl,
+              focusNode: _qtyFocusNode,
               numeric: true,
+              allowNegative: widget.isReturnMode,
               onChanged: (v) {
-                row.quantityText = v;
+                final next = widget.isReturnMode
+                    ? SalesRowData.normalizeReturnQtyText(v)
+                    : v;
+                if (next != v) {
+                  _qtyCtrl.value = TextEditingValue(
+                    text: next,
+                    selection: TextSelection.collapsed(offset: next.length),
+                  );
+                }
+                row.quantityText = next;
                 widget.onChanged();
               },
             ),
@@ -893,7 +1171,7 @@ class _SalesRowLineState extends State<_SalesRowLine> {
   Widget _totalCell(SalesRowData row) {
     final q = row.quantity;
     final p = row.price;
-    final text = (q != null && p != null && q > 0)
+    final text = (q != null && p != null && q != 0)
         ? Formatters.money(row.subtotal)
         : '';
 
@@ -904,7 +1182,11 @@ class _SalesRowLineState extends State<_SalesRowLine> {
         style: TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.w600,
-          color: text.isEmpty ? Colors.transparent : const Color(0xFFE53935),
+          color: text.isEmpty
+              ? Colors.transparent
+              : (row.subtotal < 0
+                  ? Colors.deepOrange
+                  : const Color(0xFFE53935)),
         ),
       ),
     );
@@ -914,10 +1196,13 @@ class _SalesRowLineState extends State<_SalesRowLine> {
     TextEditingController controller, {
     required ValueChanged<String> onChanged,
     bool numeric = false,
+    bool allowNegative = false,
+    FocusNode? focusNode,
     ValueChanged<String>? onSubmitted,
   }) {
     return TextField(
       controller: controller,
+      focusNode: focusNode,
       expands: true,
       maxLines: null,
       decoration: _notebookInputDecoration,
@@ -925,10 +1210,14 @@ class _SalesRowLineState extends State<_SalesRowLine> {
       textAlign: TextAlign.center,
       textAlignVertical: TextAlignVertical.center,
       keyboardType: numeric
-          ? const TextInputType.numberWithOptions(decimal: true)
+          ? const TextInputType.numberWithOptions(decimal: true, signed: true)
           : TextInputType.text,
       inputFormatters: numeric
-          ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))]
+          ? [
+              FilteringTextInputFormatter.allow(
+                RegExp(allowNegative ? r'-?[0-9.]*' : r'[0-9.]*'),
+              ),
+            ]
           : null,
       onChanged: onChanged,
       onSubmitted: onSubmitted,

@@ -67,13 +67,6 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                 ),
                 const Divider(height: 1),
                 SettingsRadioToggle(
-                  title: '打印总金额抹零：',
-                  subtitle: '开启之后总金额取整数',
-                  value: _s.roundTotalAmount,
-                  onChanged: (v) => _update(_s.copyWith(roundTotalAmount: v)),
-                ),
-                const Divider(height: 1),
-                SettingsRadioToggle(
                   title: '打印条形码：',
                   subtitle: '开启之后打印商品条形码',
                   value: _s.printBarcode,
@@ -86,14 +79,6 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                   value: _s.productNameSuggestions,
                   onChanged: (v) =>
                       _update(_s.copyWith(productNameSuggestions: v)),
-                ),
-                const Divider(height: 1),
-                SettingsRadioToggle(
-                  title: '显示成本利润：',
-                  subtitle: '开启之后首页显示成本利润',
-                  value: _s.showCostProfitOnHome,
-                  onChanged: (v) =>
-                      _update(_s.copyWith(showCostProfitOnHome: v)),
                 ),
                 const Divider(height: 1),
                 SettingsCurrencyPicker(

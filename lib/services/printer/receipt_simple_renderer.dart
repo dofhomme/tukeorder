@@ -9,6 +9,13 @@ class ReceiptSimpleRenderer {
     bool includeTimeLine = true,
   }) {
     final sb = StringBuffer();
+    if (order.isReturn) {
+      sb.writeln('★ 退 单 ★');
+      if (order.returnForDate != null) {
+        sb.writeln('原单日期: ${Formatters.date(order.returnForDate!)}');
+      }
+      sb.writeln('');
+    }
     if ((order.customerName ?? '').isNotEmpty) {
       sb.writeln('客户: ${order.customerName}');
     }
@@ -31,7 +38,7 @@ class ReceiptSimpleRenderer {
     }
     sb.writeln('');
     sb.writeln('合计数量: ${order.totalQuantity}');
-    sb.writeln('合计金额: ¥${Formatters.money(order.totalAmount)}');
+    sb.writeln('合计金额: ¥${Formatters.printTotalMoney(order.totalAmount)}');
     if ((order.remark ?? '').isNotEmpty) {
       sb.writeln('备注: ${order.remark}');
     }

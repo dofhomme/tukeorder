@@ -19,6 +19,8 @@ class Order {
   final bool isDelivered;
   final String? pickupPhotoPath;
   final String? deliveryPhotoPath;
+  final bool isReturn;
+  final DateTime? returnForDate;
 
   Order({
     this.id,
@@ -38,7 +40,12 @@ class Order {
     this.isDelivered = false,
     this.pickupPhotoPath,
     this.deliveryPhotoPath,
+    this.isReturn = false,
+    this.returnForDate,
   }) : createdAt = createdAt ?? DateTime.now();
+
+  /// 小票标题：退单 / 销售单
+  String get receiptDocTitle => isReturn ? '退  单' : '销售单';
 
   Map<String, dynamic> toMap() => {
         'id': id,
@@ -57,6 +64,8 @@ class Order {
         'is_delivered': isDelivered ? 1 : 0,
         'pickup_photo_path': pickupPhotoPath,
         'delivery_photo_path': deliveryPhotoPath,
+        'is_return': isReturn ? 1 : 0,
+        'return_for_date': returnForDate?.millisecondsSinceEpoch,
       };
 
   factory Order.fromMap(Map<String, dynamic> map,
@@ -79,6 +88,10 @@ class Order {
         isDelivered: (map['is_delivered'] as int? ?? 0) == 1,
         pickupPhotoPath: map['pickup_photo_path'] as String?,
         deliveryPhotoPath: map['delivery_photo_path'] as String?,
+        isReturn: (map['is_return'] as int? ?? 0) == 1,
+        returnForDate: map['return_for_date'] != null
+            ? DateTime.fromMillisecondsSinceEpoch(map['return_for_date'] as int)
+            : null,
         items: items,
       );
 
@@ -100,6 +113,8 @@ class Order {
     bool? isDelivered,
     String? pickupPhotoPath,
     String? deliveryPhotoPath,
+    bool? isReturn,
+    DateTime? returnForDate,
     bool clearPickupPhoto = false,
     bool clearDeliveryPhoto = false,
   }) =>
@@ -124,5 +139,7 @@ class Order {
         deliveryPhotoPath: clearDeliveryPhoto
             ? null
             : (deliveryPhotoPath ?? this.deliveryPhotoPath),
+        isReturn: isReturn ?? this.isReturn,
+        returnForDate: returnForDate ?? this.returnForDate,
       );
 }

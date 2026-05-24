@@ -6,6 +6,8 @@ import '../models/order_item.dart';
 import '../models/product.dart';
 import '../services/database_service.dart';
 import '../services/user_price_memory_service.dart';
+import '../services/auth_service.dart';
+import '../services/permission_service.dart';
 import '../utils/formatters.dart';
 import 'cart_provider.dart';
 
@@ -29,7 +31,24 @@ class SalesRowData {
   }
 
   bool get hasContent =>
-      productName.trim().isNotEmpty && (quantity ?? 0) > 0;
+      productName.trim().isNotEmpty && (quantity ?? 0) != 0;
+
+  /// 退单模式下数量输入自动带负号
+  static String normalizeReturnQtyText(String raw) {
+    final t = raw.trim();
+    if (t.isEmpty || t == '-') return raw;
+    if (t.startsWith('-')) return raw;
+    return '-$t';
+  }
+
+  void ensureReturnQuantity() {
+    final q = quantity;
+    if (q == null || q == 0) {
+      quantityText = '-1';
+    } else if (q > 0) {
+      quantityText = '-${q.abs()}';
+    }
+  }
 
   void clear() {
     productCode = '';
@@ -49,12 +68,17 @@ class SalesRowData {
     return c;
   }
 
-  void applyProduct(Product p) {
+  void applyProduct(Product p, {bool resetQuantity = false, bool returnMode = false}) {
     productCode = p.code;
-    productName = p.name;
+    // 首页商品名列实际录入货号；选库商品时填入货号便于开单
+    productName = p.code.isNotEmpty ? p.code : p.name;
     unit = p.unit ?? '';
     priceText = _formatNum(p.price);
-    if (quantityText.isEmpty) quantityText = '1';
+    if (resetQuantity || quantityText.trim().isEmpty) {
+      quantityText = returnMode ? '-1' : '1';
+    } else if (returnMode) {
+      ensureReturnQuantity();
+    }
   }
 
   /// 将当前行的货号与单价写入个人价表（异步，不阻塞 UI）。
@@ -91,6 +115,9 @@ class SalesSheetProvider extends ChangeNotifier {
   String? pickupPhotoPath;
   String? deliveryPhotoPath;
 
+  bool isReturnMode = false;
+  DateTime? returnForDate;
+
   List<SalesRowData>? _undoRows;
   Customer? _undoCustomer;
   DateTime? _undoDate;
@@ -103,6 +130,31 @@ class SalesSheetProvider extends ChangeNotifier {
   bool get isEmpty => filledRowCount == 0;
 
   bool get canRestore => _undoRows != null;
+
+  /// 开启退单模式：选择原单日期，自动写入备注，数量变负
+  Future<void> startReturnMode(DateTime sourceDate) async {
+    isReturnMode = true;
+    returnForDate = DateTime(sourceDate.year, sourceDate.month, sourceDate.day);
+    final phone = await AuthService.instance.loggedInPhone ?? '';
+    final name = PermissionService.profile.displayName;
+    final dateLabel = Formatters.date(returnForDate!);
+    final userPart = [name, phone].where((s) => s.isNotEmpty).join(' ');
+    remark = userPart.isEmpty
+        ? '【$dateLabel退单】'
+        : '【$dateLabel退单】经办：$userPart';
+    for (final row in rows) {
+      if (row.productName.trim().isNotEmpty) {
+        row.ensureReturnQuantity();
+      }
+    }
+    notifyListeners();
+  }
+
+  void exitReturnMode() {
+    isReturnMode = false;
+    returnForDate = null;
+    notifyListeners();
+  }
 
   void selectCustomer(Customer? customer) {
     selectedCustomer = customer;
@@ -163,10 +215,8 @@ class SalesSheetProvider extends ChangeNotifier {
     }
     if (p != null) {
       p = await UserPriceMemoryService.instance.withUserPrice(p);
-      final next = SalesRowData()..applyProduct(p);
-      if (row.quantityText.trim().isNotEmpty) {
-        next.quantityText = row.quantityText;
-      }
+      final next = SalesRowData()
+        ..applyProduct(p, returnMode: isReturnMode);
       rows[index] = next;
       notifyListeners();
     }
@@ -175,7 +225,8 @@ class SalesSheetProvider extends ChangeNotifier {
   Future<void> applyProductToRow(int index, Product p) async {
     if (index < 0 || index >= rows.length) return;
     p = await UserPriceMemoryService.instance.withUserPrice(p);
-    final next = SalesRowData()..applyProduct(p);
+    final next = SalesRowData()
+      ..applyProduct(p, resetQuantity: true, returnMode: isReturnMode);
     rows[index] = next;
     notifyListeners();
   }
@@ -210,6 +261,8 @@ class SalesSheetProvider extends ChangeNotifier {
     isDelivered = false;
     pickupPhotoPath = null;
     deliveryPhotoPath = null;
+    isReturnMode = false;
+    returnForDate = null;
     notifyListeners();
   }
 
@@ -242,7 +295,7 @@ class SalesSheetProvider extends ChangeNotifier {
       if (!r.hasContent) continue;
       final q = r.quantity ?? 0;
       final p = r.price ?? 0;
-      if (q <= 0) continue;
+      if (q == 0) continue;
       // 货号即用户输入（商品名列）；选库商品时 applyProduct 会写入 code
       final code = r.productCode.trim().isNotEmpty
           ? r.productCode.trim()
@@ -261,7 +314,9 @@ class SalesSheetProvider extends ChangeNotifier {
         items.fold(0, (sum, it) => sum + it.quantity.ceil());
 
     final order = Order(
-      orderNo: CartProvider.generateOrderNo(),
+      orderNo: isReturnMode
+          ? 'R${CartProvider.generateOrderNo()}'
+          : CartProvider.generateOrderNo(),
       customerName: selectedCustomer?.name,
       customerPhone: selectedCustomer?.phone,
       remark: remark,
@@ -274,6 +329,8 @@ class SalesSheetProvider extends ChangeNotifier {
       isDelivered: isDelivered,
       pickupPhotoPath: pickupPhotoPath,
       deliveryPhotoPath: deliveryPhotoPath,
+      isReturn: isReturnMode,
+      returnForDate: isReturnMode ? returnForDate : null,
     );
     await UserPriceMemoryService.instance.saveFromOrder(order);
     return order;

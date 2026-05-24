@@ -15,19 +15,22 @@ class StockAdjustResult {
   final String? message;
 }
 
-class StockOrderOutResult {
-  const StockOrderOutResult({
-    this.deducted = 0,
+class StockOrderAdjustResult {
+  const StockOrderAdjustResult({
+    this.adjusted = 0,
     this.skipped = 0,
     this.warnings = const [],
   });
 
-  final int deducted;
+  final int adjusted;
   final int skipped;
   final List<String> warnings;
 
   bool get hasWarnings => warnings.isNotEmpty;
 }
+
+/// 兼容旧调用
+typedef StockOrderOutResult = StockOrderAdjustResult;
 
 /// 商品库存与出入库
 class StockService {
@@ -63,15 +66,15 @@ class StockService {
     return _apply(product, -quantity, StockMovementType.stockOut, remark: remark);
   }
 
-  /// 订单保存后按明细扣减库存（高级设置开启时调用）
-  Future<StockOrderOutResult> stockOutForOrder(Order order) async {
+  /// 开单扣减库存、退单增加库存（高级设置开启时调用）
+  Future<StockOrderAdjustResult> applyStockForOrder(Order order) async {
     final warnings = <String>[];
-    var deducted = 0;
+    var adjusted = 0;
     var skipped = 0;
 
     for (final it in order.items) {
       final qty = it.quantity.round();
-      if (qty <= 0) {
+      if (qty == 0) {
         skipped++;
         continue;
       }
@@ -85,32 +88,57 @@ class StockService {
         continue;
       }
 
-      final before = product.stock ?? 0;
-      if (before < qty) {
-        warnings.add('${product.name} 库存不足（当前 $before，需 $qty）');
+      if (product.stock == null) {
+        skipped++;
         continue;
       }
 
-      final res = await _apply(
-        product,
-        -qty,
-        StockMovementType.orderOut,
-        remark: '订单自动出库',
-        orderNo: order.orderNo,
-      );
-      if (res.ok) {
-        deducted++;
+      if (qty > 0) {
+        final before = product.stock ?? 0;
+        if (before < qty) {
+          warnings.add('${product.name} 库存不足（当前 $before，需 $qty）');
+          continue;
+        }
+        final res = await _apply(
+          product,
+          -qty,
+          StockMovementType.orderOut,
+          remark: '订单自动出库',
+          orderNo: order.orderNo,
+        );
+        if (res.ok) {
+          adjusted++;
+          product = res.product ?? product;
+        } else {
+          warnings.add('${product.name}: ${res.message ?? "出库失败"}');
+        }
       } else {
-        warnings.add('${product.name}: ${res.message ?? "出库失败"}');
+        final inQty = qty.abs();
+        final res = await _apply(
+          product,
+          inQty,
+          StockMovementType.orderReturn,
+          remark: order.isReturn ? '退单自动入库' : '退货自动入库',
+          orderNo: order.orderNo,
+        );
+        if (res.ok) {
+          adjusted++;
+        } else {
+          warnings.add('${product.name}: ${res.message ?? "入库失败"}');
+        }
       }
     }
 
-    return StockOrderOutResult(
-      deducted: deducted,
+    return StockOrderAdjustResult(
+      adjusted: adjusted,
       skipped: skipped,
       warnings: warnings,
     );
   }
+
+  /// 兼容旧方法名
+  Future<StockOrderAdjustResult> stockOutForOrder(Order order) =>
+      applyStockForOrder(order);
 
   Future<List<StockMovement>> recentMovements({int limit = 200}) =>
       DatabaseService.instance.listStockMovements(limit: limit);

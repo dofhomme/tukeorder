@@ -16,6 +16,7 @@ class ProductNameSuggestField extends StatefulWidget {
     required this.onProductSelected,
     this.onSubmitted,
     this.onFocusLost,
+    this.nextFocusNode,
     this.notebookStyle = false,
   });
 
@@ -25,6 +26,8 @@ class ProductNameSuggestField extends StatefulWidget {
   final VoidCallback? onSubmitted;
   /// 失焦时回调（用于自动保存当前输入）
   final VoidCallback? onFocusLost;
+  /// 选中商品后聚焦下一格（如数量）
+  final FocusNode? nextFocusNode;
   final bool notebookStyle;
 
   /// 滚动或其它全局操作时关闭所有浮层。
@@ -38,6 +41,7 @@ class ProductNameSuggestField extends StatefulWidget {
 class _ProductNameSuggestFieldState extends State<ProductNameSuggestField> {
   static final Set<_ProductNameSuggestFieldState> _active =
       <_ProductNameSuggestFieldState>{};
+  static bool _suppressNextFocusLost = false;
 
   final LayerLink _layerLink = LayerLink();
   final FocusNode _focusNode = FocusNode();
@@ -73,7 +77,11 @@ class _ProductNameSuggestFieldState extends State<ProductNameSuggestField> {
   void _onFocusChanged() {
     if (!_focusNode.hasFocus) {
       _removeOverlay();
-      widget.onFocusLost?.call();
+      if (_suppressNextFocusLost) {
+        _suppressNextFocusLost = false;
+      } else {
+        widget.onFocusLost?.call();
+      }
       if (mounted) setState(() {});
     } else {
       _scheduleSearch(widget.controller.text);
@@ -136,8 +144,13 @@ class _ProductNameSuggestFieldState extends State<ProductNameSuggestField> {
   void _pickProduct(Product product) {
     _removeOverlay();
     _lastQuery = '';
+    _suppressNextFocusLost = true;
     widget.onProductSelected(product);
-    _focusNode.unfocus();
+    if (widget.nextFocusNode != null) {
+      widget.nextFocusNode!.requestFocus();
+    } else {
+      _focusNode.unfocus();
+    }
   }
 
   @override
@@ -261,29 +274,46 @@ class _SuggestOverlayPanel extends StatelessWidget {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        p.name,
+                                        p.code.isNotEmpty ? p.code : p.name,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           fontSize: 14,
                                           fontWeight: FontWeight.w600,
+                                          fontFamily: 'monospace',
                                         ),
                                       ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        [
-                                          if (p.code.isNotEmpty) p.code,
-                                          if ((p.spec ?? '').isNotEmpty) p.spec!,
-                                          if ((p.barcode ?? '').isNotEmpty)
-                                            p.barcode!,
-                                        ].join(' · '),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: Colors.grey.shade600,
+                                      if (p.code.isNotEmpty &&
+                                          p.name.isNotEmpty &&
+                                          p.name != p.code) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          p.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.grey.shade600,
+                                          ),
                                         ),
-                                      ),
+                                      ],
+                                      if ((p.spec ?? '').isNotEmpty ||
+                                          (p.barcode ?? '').isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          [
+                                            if ((p.spec ?? '').isNotEmpty) p.spec!,
+                                            if ((p.barcode ?? '').isNotEmpty)
+                                              p.barcode!,
+                                          ].join(' · '),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.grey.shade500,
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -314,7 +344,7 @@ class _SuggestOverlayPanel extends StatelessWidget {
       color: Colors.white,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Text(
-        query.isEmpty ? '输入货号/品名/条码搜索' : '未找到「$query」相关商品',
+        query.isEmpty ? '输入品名/货号/条码搜索' : '未找到「$query」相关货号',
         style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
       ),
     );

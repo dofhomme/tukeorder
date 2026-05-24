@@ -27,42 +27,33 @@ class AdvancedSettings {
     this.showCostOnInput = false,
     this.autoStockOutOnSave = true,
     this.printTime = true,
-    this.roundTotalAmount = true,
     this.printBarcode = true,
     this.productNameSuggestions = true,
-    this.showCostProfitOnHome = true,
     this.currency = AppCurrency.cny,
   });
 
   final bool showCostOnInput;
   final bool autoStockOutOnSave;
   final bool printTime;
-  final bool roundTotalAmount;
   final bool printBarcode;
   final bool productNameSuggestions;
-  final bool showCostProfitOnHome;
   final AppCurrency currency;
 
   AdvancedSettings copyWith({
     bool? showCostOnInput,
     bool? autoStockOutOnSave,
     bool? printTime,
-    bool? roundTotalAmount,
     bool? printBarcode,
     bool? productNameSuggestions,
-    bool? showCostProfitOnHome,
     AppCurrency? currency,
   }) =>
       AdvancedSettings(
         showCostOnInput: showCostOnInput ?? this.showCostOnInput,
         autoStockOutOnSave: autoStockOutOnSave ?? this.autoStockOutOnSave,
         printTime: printTime ?? this.printTime,
-        roundTotalAmount: roundTotalAmount ?? this.roundTotalAmount,
         printBarcode: printBarcode ?? this.printBarcode,
         productNameSuggestions:
             productNameSuggestions ?? this.productNameSuggestions,
-        showCostProfitOnHome:
-            showCostProfitOnHome ?? this.showCostProfitOnHome,
         currency: currency ?? this.currency,
       );
 

@@ -54,7 +54,7 @@ class SettingsScreen extends StatelessWidget {
             context,
             icon: Icons.tune,
             title: '高级设置',
-            subtitle: '成本显示、抹零、币种、联想词',
+            subtitle: '成本显示、币种、联想词',
             page: const AdvancedSettingsScreen(),
           ),
           const _SectionTitle('其他'),

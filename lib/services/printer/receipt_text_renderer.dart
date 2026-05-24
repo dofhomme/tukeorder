@@ -52,7 +52,13 @@ class ReceiptTextRenderer {
     if (phone != null && phone.isNotEmpty) {
       sb.writeln(center('TEL: $phone'));
     }
-    sb.writeln(center('销售单'));
+    sb.writeln(center(order.receiptDocTitle));
+    if (order.isReturn) {
+      sb.writeln(center('★ 退 单 ★'));
+      if (order.returnForDate != null) {
+        sb.writeln(center('原单日期: ${Formatters.date(order.returnForDate!)}'));
+      }
+    }
     sb.writeln(divider());
 
     sb.writeln('单号: ${order.orderNo}');
@@ -87,7 +93,7 @@ class ReceiptTextRenderer {
 
     sb.writeln(divider());
     sb.writeln('合计数量: ${order.totalQuantity}');
-    sb.writeln(right('合计金额: ¥${Formatters.money(order.totalAmount)}'));
+    sb.writeln(right('合计金额: ¥${Formatters.printTotalMoney(order.totalAmount)}'));
 
     if ((order.remark ?? '').isNotEmpty) {
       sb.writeln('备注: ${order.remark}');
