@@ -29,7 +29,7 @@ class AppConfig {
   static const String dbName = 'tuke_kaidan.db';
 
   /// 作者 / 版权所有
-  static const String author = '杭州光峭链贸易';
+  static const String author = '杭州光屿链贸易';
 
   /// 默认平台 API（获取数据 / 注册登录 / 提交档口）
   static const String defaultPlatformApiUrl = 'https://api.imageok.cn';

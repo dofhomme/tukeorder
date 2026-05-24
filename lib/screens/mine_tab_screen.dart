@@ -13,21 +13,17 @@ import '../widgets/app_update_dialog.dart';
 import '../widgets/cloud_sync_action.dart';
 import '../services/local_data_reset_service.dart';
 import '../services/client_id_service.dart';
-import '../services/database_service.dart';
 import '../services/permission_service.dart';
 import '../services/shop_settings_service.dart';
 import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
+import '../utils/platform_helper.dart';
 import 'admin_review_screen.dart';
 import 'admin_users_screen.dart';
-import 'advanced_settings_screen.dart';
 import 'order_history_screen.dart';
-import 'order_analytics_screen.dart';
 import 'printer_settings_screen.dart';
-import 'shop_settings_screen.dart';
 import 'recycle_bin_screen.dart';
-import 'settings_screen.dart';
-import 'stock_movement_screen.dart';
+import 'shop_settings_screen.dart';
 import 'team_screen.dart';
 
 /// 底部栏：我的（资料、常用功能）
@@ -255,13 +251,6 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 onTap: () => _open(const OrderHistoryScreen()),
               ),
               _MenuTile(
-                icon: Icons.analytics_outlined,
-                iconBg: const Color(0xFFE8F5E9),
-                iconColor: const Color(0xFF4CAF50),
-                title: '订单统计',
-                onTap: () => _open(const OrderAnalyticsScreen()),
-              ),
-              _MenuTile(
                 icon: Icons.print,
                 iconBg: const Color(0xFFE3F2FD),
                 iconColor: AppColors.toolbarButtonBlue,
@@ -269,39 +258,11 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 onTap: () => _open(const PrinterSettingsScreen()),
               ),
               _MenuTile(
-                icon: Icons.inventory_2_outlined,
-                iconBg: const Color(0xFFFFF3E0),
-                iconColor: const Color(0xFFFF9800),
-                title: '出入库记录',
-                onTap: () => _open(const StockMovementScreen()),
-              ),
-              _MenuTile(
-                icon: Icons.pie_chart_outline,
-                iconBg: const Color(0xFFE3F2FD),
-                iconColor: AppColors.toolbarButtonBlue,
-                title: '商品统计',
-                onTap: _showProductStats,
-              ),
-              _MenuTile(
                 icon: Icons.delete_outline,
                 iconBg: const Color(0xFFE1F5FE),
                 iconColor: const Color(0xFF03A9F4),
                 title: '回收站',
                 onTap: () => _open(const RecycleBinScreen()),
-              ),
-              _MenuTile(
-                icon: Icons.tune_outlined,
-                iconBg: const Color(0xFFEDE7F6),
-                iconColor: const Color(0xFF673AB7),
-                title: '设置中心',
-                onTap: () => _open(const SettingsScreen()),
-              ),
-              _MenuTile(
-                icon: Icons.settings_outlined,
-                iconBg: const Color(0xFFF5F5F5),
-                iconColor: const Color(0xFF757575),
-                title: '高级设置',
-                onTap: () => _open(const AdvancedSettingsScreen()),
               ),
               if (AppUpdateService.instance.isSupported)
                 _MenuTile(
@@ -344,9 +305,69 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 title: '清除缓存(慎用)',
                 onTap: _confirmClearCache,
               ),
+              _aboutSection(),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _aboutSection() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 16, 8, 8),
+      child: Column(
+        children: [
+          const Divider(height: 1),
+          const SizedBox(height: 16),
+          CircleAvatar(
+            radius: 28,
+            backgroundColor: AppColors.toolbarButtonBlue.withValues(alpha: 0.12),
+            child: const Icon(
+              Icons.receipt_long,
+              color: AppColors.toolbarButtonBlue,
+              size: 32,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            AppConfig.appName,
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            AppConfig.versionFullDisplay,
+            style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+          ),
+          const SizedBox(height: 8),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.store_outlined, size: 22),
+            title: const Text('店铺设置', style: TextStyle(fontSize: 14)),
+            subtitle: const Text('店铺名 / 地址 / 电话', style: TextStyle(fontSize: 12)),
+            trailing: const Icon(Icons.chevron_right, size: 20),
+            onTap: () => _open(const ShopSettingsScreen()),
+          ),
+          if (PlatformHelper.isDemoMode)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                '当前为演示模式，打印仅弹出预览',
+                style: TextStyle(fontSize: 12, color: Colors.orange.shade800),
+              ),
+            ),
+          Text(
+            '© ${DateTime.now().year} ${AppConfig.author}',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${AppConfig.author} 版权所有',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+          ),
+        ],
       ),
     );
   }
@@ -399,27 +420,6 @@ class _MineTabScreenState extends State<MineTabScreen> {
           ),
         ),
         child: const Text('退出登录', style: TextStyle(fontSize: 16)),
-      ),
-    );
-  }
-
-  Future<void> _showProductStats() async {
-    final count = await DatabaseService.instance.productCount();
-    final orders = await DatabaseService.instance.recentOrders(limit: 500);
-    if (!mounted) return;
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('商品统计'),
-        content: Text(
-          '本地商品：$count 个\n历史订单：${orders.length} 笔',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('关闭'),
-          ),
-        ],
       ),
     );
   }

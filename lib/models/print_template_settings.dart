@@ -1,16 +1,28 @@
-/// 小票打印模版类型
+/// 小票打印模版类型（与参考 App 一致）
 enum PrintTemplateType {
-  /// 竖向表格（品名 / 数量 / 单价 / 金额）
+  /// 收银小票：纯文本列表
+  cashierReceipt('cashier', '收银小票'),
+
+  /// 竖向表格：商品 / 产地 / 数量 / 单价 / 金额
   verticalTable('vertical', '竖向表格'),
 
-  /// 简易文本（逐行输出，适合自定义内容）
-  simpleText('simple', '简易文本');
+  /// 横向表格：含单位、备注列
+  horizontalTable('horizontal', '横向表格'),
+
+  /// 收款收据：含大写金额
+  paymentReceipt('payment', '收款收据');
 
   const PrintTemplateType(this.id, this.label);
   final String id;
   final String label;
 
+  /// 是否为默认模版
+  bool get isDefault => this == PrintTemplateType.verticalTable;
+
   static PrintTemplateType fromId(String? id) {
+    if (id == null || id.isEmpty) return PrintTemplateType.verticalTable;
+  // 兼容旧版「简易文本」
+    if (id == 'simple') return PrintTemplateType.cashierReceipt;
     return PrintTemplateType.values.firstWhere(
       (e) => e.id == id,
       orElse: () => PrintTemplateType.verticalTable,

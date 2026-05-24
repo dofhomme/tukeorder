@@ -6,8 +6,6 @@ import '../../models/order.dart';
 import '../../utils/formatters.dart';
 import '../print_template_service.dart';
 import 'printer_service.dart';
-import '../../models/print_template_settings.dart';
-import 'receipt_simple_renderer.dart';
 import 'receipt_text_renderer.dart';
 
 /// 桌面 / Web 演示模式下使用的"模拟打印机"。
@@ -181,42 +179,20 @@ class MockPrinterService implements PrinterService {
       useTemplateTimeOption: true,
     );
     final mm = await paperWidth();
-    final String text;
-    if (template.template == PrintTemplateType.simpleText) {
-      final sb = StringBuffer();
-      if (displayShop.isNotEmpty) {
-        sb.writeln(
-          template.enlargeHeaderFont ? '【 $displayShop 】' : displayShop,
-        );
-      }
-      sb.writeln(Formatters.dateTime(printTime));
-      sb.writeln('');
-      sb.write(ReceiptSimpleRenderer.render(order, printTime: printTime));
-      if (displayFooter.isNotEmpty) {
-        sb.writeln('\n$displayFooter');
-      }
-      if (template.printPaymentQr) {
-        sb.writeln('');
-        if (template.hasWechatQr) sb.writeln('[ 微信收款码 ]');
-        if (template.hasAlipayQr) sb.writeln('[ 支付宝收款码 ]');
-      }
-      text = sb.toString();
-    } else {
-      text = ReceiptTextRenderer.render(
-        order,
-        shopName: displayShop,
-        footer: displayFooter,
-        logoPath: logoPath,
-        address: address,
-        phone: phone,
-        paperWidth: mm,
-        printTime: printTime,
-        enlargeHeader: template.enlargeHeaderFont,
-        printPaymentQr: template.printPaymentQr,
-        hasWechatQr: template.hasWechatQr,
-        hasAlipayQr: template.hasAlipayQr,
-      );
-    }
+    final text = ReceiptTextRenderer.render(
+      order,
+      template: template.template,
+      shopName: displayShop,
+      footer: displayFooter,
+      address: address,
+      phone: phone,
+      paperWidth: mm,
+      printTime: printTime,
+      enlargeHeader: template.enlargeHeaderFont,
+      printPaymentQr: template.printPaymentQr,
+      hasWechatQr: template.hasWechatQr,
+      hasAlipayQr: template.hasAlipayQr,
+    );
     _lastPreview = PrintPreview(
       order: order,
       shopName: displayShop,

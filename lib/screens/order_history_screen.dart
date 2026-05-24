@@ -1,18 +1,37 @@
 import 'package:flutter/material.dart';
 
+import '../config/app_colors.dart';
 import '../models/order.dart';
 import '../services/auth_service.dart';
 import '../services/database_service.dart';
 import '../services/permission_service.dart';
 import '../services/printer/printer.dart';
-import 'order_analytics_screen.dart';
 import '../services/shop_settings_service.dart';
-import '../widgets/order_fulfillment_editor.dart';
+import '../utils/chinese_date_picker.dart';
 import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
-import '../config/app_colors.dart';
-import '../widgets/app_page_ui.dart';
+import '../widgets/order_fulfillment_editor.dart';
 
+/// 按日汇总
+class _DayGroup {
+  _DayGroup({required this.date, required this.orders});
+
+  final DateTime date;
+  final List<Order> orders;
+
+  int get count => orders.length;
+
+  double get totalAmount =>
+      orders.fold(0.0, (sum, o) => sum + o.totalAmount);
+}
+
+enum _PaidFilter { all, paid, unpaid }
+
+enum _ShipFilter { all, shipped, unshipped }
+
+enum _DatePreset { all, today, week, month }
+
+/// 全部订单：按日期汇总列表（参考截图布局）
 class OrderHistoryScreen extends StatefulWidget {
   const OrderHistoryScreen({super.key});
 
@@ -21,14 +40,55 @@ class OrderHistoryScreen extends StatefulWidget {
 }
 
 class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
-  List<Order> _orders = [];
+  static const _rowBg = Color(0xFFE8F4FC);
+
+  final _searchCtrl = TextEditingController();
+
+  List<_DayGroup> _groups = [];
   bool _loading = true;
   String? _loadError;
+  final Set<String> _expandedDays = {};
+
+  late DateTime _rangeFrom;
+  late DateTime _rangeTo;
+  _PaidFilter _paidFilter = _PaidFilter.all;
+  _ShipFilter _shipFilter = _ShipFilter.all;
+  _DatePreset _datePreset = _DatePreset.all;
 
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _rangeTo = DateTime(now.year, now.month, now.day);
+    _rangeFrom = _rangeTo.subtract(const Duration(days: 182));
     _load();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  DateTime _endOfDay(DateTime d) =>
+      DateTime(d.year, d.month, d.day, 23, 59, 59, 999);
+
+  (DateTime from, DateTime to) _effectiveRange() {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    switch (_datePreset) {
+      case _DatePreset.today:
+        return (today, _endOfDay(today));
+      case _DatePreset.week:
+        return (today.subtract(const Duration(days: 6)), _endOfDay(today));
+      case _DatePreset.month:
+        return (today.subtract(const Duration(days: 29)), _endOfDay(today));
+      case _DatePreset.all:
+        return (
+          DateTime(_rangeFrom.year, _rangeFrom.month, _rangeFrom.day),
+          _endOfDay(_rangeTo),
+        );
+    }
   }
 
   Future<void> _load() async {
@@ -37,99 +97,397 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
       _loading = true;
       _loadError = null;
     });
+
     final userId = PermissionService.isTeamMember
         ? await AuthService.instance.userId
         : null;
+    final range = _effectiveRange();
+    final keyword = _searchCtrl.text.trim();
+
     final result = await runDbLoad(
-      () => DatabaseService.instance.recentOrders(
-        limit: 200,
+      () => DatabaseService.instance.queryOrders(
+        from: range.$1,
+        to: range.$2,
         creatorUserId: userId,
+        isPaid: switch (_paidFilter) {
+          _PaidFilter.all => null,
+          _PaidFilter.paid => true,
+          _PaidFilter.unpaid => false,
+        },
+        isShipped: switch (_shipFilter) {
+          _ShipFilter.all => null,
+          _ShipFilter.shipped => true,
+          _ShipFilter.unshipped => false,
+        },
+        searchKeyword: keyword.isEmpty ? null : keyword,
       ),
       fallback: <Order>[],
     );
+
     if (!mounted) return;
+
+    final groups = <String, _DayGroup>{};
+    for (final o in result.data) {
+      final d = DateTime(o.createdAt.year, o.createdAt.month, o.createdAt.day);
+      final key = '${d.year}-${d.month}-${d.day}';
+      groups.putIfAbsent(
+        key,
+        () => _DayGroup(date: d, orders: []),
+      );
+      groups[key]!.orders.add(o);
+    }
+
+    final sorted = groups.values.toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
+
     setState(() {
-      _orders = result.data;
+      _groups = sorted;
       _loadError = result.error;
       _loading = false;
     });
   }
 
+  Future<void> _pickDateRange() async {
+    final from = await showChineseDatePicker(
+      context,
+      helpText: '选择开始日期',
+      initialDate: _rangeFrom,
+      lastDate: _rangeTo,
+    );
+    if (from == null || !mounted) return;
+    final to = await showChineseDatePicker(
+      context,
+      helpText: '选择结束日期',
+      initialDate: _rangeTo.isBefore(from) ? from : _rangeTo,
+      firstDate: from,
+    );
+    if (to == null || !mounted) return;
+    setState(() {
+      _rangeFrom = from;
+      _rangeTo = to;
+      _datePreset = _DatePreset.all;
+    });
+    await _load();
+  }
+
+  String _dayKey(DateTime d) => '${d.year}-${d.month}-${d.day}';
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Colors.white,
       appBar: AppBar(
         title: Text(PermissionService.orderListTitle),
-        actions: [
+        centerTitle: true,
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _dateRangeBar(),
+          _searchBar(),
+          _filterBar(),
+          Expanded(child: _body()),
+        ],
+      ),
+    );
+  }
+
+  Widget _dateRangeBar() {
+    final fromStr = Formatters.date(_rangeFrom);
+    final toStr = Formatters.date(_rangeTo);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '$fromStr / $toStr',
+              style: const TextStyle(fontSize: 15, color: Color(0xFF333333)),
+            ),
+          ),
           IconButton(
-            icon: const Icon(Icons.analytics_outlined),
-            tooltip: '订单统计',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const OrderAnalyticsScreen()),
-              );
-            },
+            icon: const Icon(Icons.edit_outlined, size: 20),
+            tooltip: '修改日期范围',
+            onPressed: _pickDateRange,
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _loadError != null
-              ? _messagePane(
-                  _loadError!,
-                  onRetry: _load,
-                )
-              : _orders.isEmpty
-                  ? _messagePane('暂无订单')
-                  : AppListBody(
-                  child: RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView.separated(
-                    itemCount: _orders.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final o = _orders[i];
-                      return ListTile(
-                        title: Text(o.orderNo,
-                            style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontWeight: FontWeight.bold)),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${Formatters.dateTime(o.createdAt)}'
-                              '${(o.customerName ?? '').isEmpty ? '' : '  /  ${o.customerName}'}'
-                              '${(o.createdByName ?? '').isEmpty ? '' : '  /  ${o.createdByName}'}',
-                            ),
-                            const SizedBox(height: 4),
-                            OrderStatusChips(order: o),
-                          ],
-                        ),
-                        trailing: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              '¥${Formatters.money(o.totalAmount)}',
-                              style: const TextStyle(
-                                color: AppColors.accentRed,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                            ),
-                            Text('共 ${o.totalQuantity} 件',
-                                style: const TextStyle(fontSize: 12)),
-                          ],
-                        ),
-                        onTap: () => _showDetail(o),
-                      );
-                    },
-                  ),
-                ),
-                  ),
     );
+  }
+
+  Widget _searchBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: TextField(
+        controller: _searchCtrl,
+        decoration: InputDecoration(
+          hintText: '客户/产品名称',
+          prefixIcon: const Icon(Icons.search, size: 20),
+          filled: true,
+          fillColor: const Color(0xFFF5F5F5),
+          contentPadding: const EdgeInsets.symmetric(vertical: 0),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(24),
+            borderSide: BorderSide.none,
+          ),
+          suffixIcon: _searchCtrl.text.isEmpty
+              ? null
+              : IconButton(
+                  icon: const Icon(Icons.clear, size: 18),
+                  onPressed: () {
+                    _searchCtrl.clear();
+                    setState(() {});
+                    _load();
+                  },
+                ),
+        ),
+        onSubmitted: (_) => _load(),
+        onChanged: (_) => setState(() {}),
+      ),
+    );
+  }
+
+  Widget _filterBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      child: Row(
+        children: [
+          Expanded(child: _filterChip('收款状态', _paidLabel(), _pickPaidFilter)),
+          Expanded(child: _filterChip('发货状态', _shipLabel(), _pickShipFilter)),
+          Expanded(child: _filterChip('全部日期', _datePresetLabel(), _pickDatePreset)),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterChip(String title, String value, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                value == title ? title : value,
+                style: const TextStyle(fontSize: 13),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const Icon(Icons.keyboard_arrow_down, size: 18),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _paidLabel() => switch (_paidFilter) {
+        _PaidFilter.all => '收款状态',
+        _PaidFilter.paid => '已收款',
+        _PaidFilter.unpaid => '未收款',
+      };
+
+  String _shipLabel() => switch (_shipFilter) {
+        _ShipFilter.all => '发货状态',
+        _ShipFilter.shipped => '已发货',
+        _ShipFilter.unshipped => '未发货',
+      };
+
+  String _datePresetLabel() => switch (_datePreset) {
+        _DatePreset.all => '全部日期',
+        _DatePreset.today => '今天',
+        _DatePreset.week => '近7天',
+        _DatePreset.month => '近30天',
+      };
+
+  Future<void> _pickPaidFilter() async {
+    final v = await _showFilterSheet(
+      title: '收款状态',
+      options: const {
+        _PaidFilter.all: '全部',
+        _PaidFilter.paid: '已收款',
+        _PaidFilter.unpaid: '未收款',
+      },
+      current: _paidFilter,
+    );
+    if (v != null) {
+      setState(() => _paidFilter = v);
+      await _load();
+    }
+  }
+
+  Future<void> _pickShipFilter() async {
+    final v = await _showFilterSheet(
+      title: '发货状态',
+      options: const {
+        _ShipFilter.all: '全部',
+        _ShipFilter.shipped: '已发货',
+        _ShipFilter.unshipped: '未发货',
+      },
+      current: _shipFilter,
+    );
+    if (v != null) {
+      setState(() => _shipFilter = v);
+      await _load();
+    }
+  }
+
+  Future<void> _pickDatePreset() async {
+    final v = await _showFilterSheet(
+      title: '日期',
+      options: const {
+        _DatePreset.all: '全部日期',
+        _DatePreset.today: '今天',
+        _DatePreset.week: '近7天',
+        _DatePreset.month: '近30天',
+      },
+      current: _datePreset,
+    );
+    if (v != null) {
+      setState(() => _datePreset = v);
+      await _load();
+    }
+  }
+
+  Future<T?> _showFilterSheet<T>({
+    required String title,
+    required Map<T, String> options,
+    required T current,
+  }) {
+    return showModalBottomSheet<T>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            ...options.entries.map(
+              (e) => ListTile(
+                title: Text(e.value),
+                trailing: e.key == current
+                    ? const Icon(Icons.check, color: AppColors.toolbarButtonBlue)
+                    : null,
+                onTap: () => Navigator.pop(ctx, e.key),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _body() {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_loadError != null) {
+      return _messagePane(_loadError!, onRetry: _load);
+    }
+    if (_groups.isEmpty) {
+      return _messagePane('暂无订单');
+    }
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView.builder(
+        padding: const EdgeInsets.only(bottom: 16),
+        itemCount: _groups.length,
+        itemBuilder: (_, i) => _dayTile(_groups[i]),
+      ),
+    );
+  }
+
+  Widget _dayTile(_DayGroup g) {
+    final key = _dayKey(g.date);
+    final expanded = _expandedDays.contains(key);
+    final amountStr = _formatAmount(g.totalAmount);
+
+    return Column(
+      children: [
+        Material(
+          color: _rowBg,
+          child: InkWell(
+            onTap: () {
+              setState(() {
+                if (expanded) {
+                  _expandedDays.remove(key);
+                } else {
+                  _expandedDays.add(key);
+                }
+              });
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 100,
+                    child: Text(
+                      Formatters.date(g.date),
+                      style: const TextStyle(fontSize: 15),
+                    ),
+                  ),
+                  Text(
+                    '${g.count} 单',
+                    style: const TextStyle(fontSize: 15),
+                  ),
+                  const Spacer(),
+                  Text(
+                    amountStr,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: g.totalAmount < 0
+                          ? Colors.orange.shade800
+                          : const Color(0xFF4CAF50),
+                    ),
+                  ),
+                  Icon(
+                    expanded
+                        ? Icons.keyboard_arrow_up
+                        : Icons.keyboard_arrow_down,
+                    color: Colors.grey.shade600,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (expanded)
+          ...g.orders.map(
+            (o) => ListTile(
+              dense: true,
+              title: Text(
+                o.customerName?.trim().isNotEmpty == true
+                    ? o.customerName!
+                    : '散客',
+                style: const TextStyle(fontSize: 14),
+              ),
+              subtitle: Text(
+                '${Formatters.dateTime(o.createdAt)}  ·  ${o.shipStatusLabel}',
+                style: const TextStyle(fontSize: 12),
+              ),
+              trailing: Text(
+                '¥ ${Formatters.money(o.totalAmount)}',
+                style: const TextStyle(
+                  color: AppColors.accentRed,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              onTap: () => _showDetail(o),
+            ),
+          ),
+      ],
+    );
+  }
+
+  String _formatAmount(double amount) {
+    final prefix = amount < 0 ? '¥ -' : '¥ ';
+    return '$prefix${Formatters.money(amount.abs())}';
   }
 
   Future<void> _showDetail(Order o) async {
@@ -152,20 +510,31 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(full.orderNo,
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold, fontSize: 16)),
-                        Text(Formatters.dateTime(full.createdAt),
-                            style: const TextStyle(
-                                color: Colors.grey, fontSize: 12)),
+                        Text(
+                          full.orderNo,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                          ),
+                        ),
+                        Text(
+                          Formatters.dateTime(full.createdAt),
+                          style: const TextStyle(
+                            color: Colors.grey,
+                            fontSize: 12,
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  Text('¥${Formatters.money(full.totalAmount)}',
-                      style: const TextStyle(
-                          color: Colors.redAccent,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold)),
+                  Text(
+                    '¥${Formatters.money(full.totalAmount)}',
+                    style: const TextStyle(
+                      color: Colors.redAccent,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -176,7 +545,9 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                 await _load();
                 if (!mounted) return;
                 Navigator.pop(context);
-                _showDetail(await DatabaseService.instance.getOrderWithItems(full.id!) ?? full);
+                final updated =
+                    await DatabaseService.instance.getOrderWithItems(full.id!);
+                if (updated != null && mounted) _showDetail(updated);
               },
             ),
             Expanded(
@@ -193,7 +564,8 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                           : '${it.productName} ${it.spec}',
                     ),
                     subtitle: Text(
-                        '货号 ${it.productCode}  /  ¥${Formatters.money(it.price)} × ${Formatters.qty(it.quantity)}'),
+                      '货号 ${it.productCode}  /  ¥${Formatters.money(it.price)} × ${Formatters.qty(it.quantity)}',
+                    ),
                     trailing: Text('¥${Formatters.money(it.subtotal)}'),
                   );
                 },
@@ -212,37 +584,37 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                           createdByUserId: full.createdByUserId,
                         )
                             ? () async {
-                          final ok = await showDialog<bool>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('删除订单'),
-                              content: const Text(
-                                '确定删除此订单？将移入回收站，可在「我的 → 回收站」恢复或永久删除。',
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx, false),
-                                  child: const Text('取消'),
-                                ),
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx, true),
-                                  child: const Text(
-                                    '删除',
-                                    style: TextStyle(color: Colors.red),
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('删除订单'),
+                                    content: const Text(
+                                      '确定删除此订单？将移入回收站。',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, false),
+                                        child: const Text('取消'),
+                                      ),
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, true),
+                                        child: const Text(
+                                          '删除',
+                                          style: TextStyle(color: Colors.red),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                              ],
-                            ),
-                          );
-                          if (ok != true) return;
-                          await DatabaseService.instance.deleteOrder(full.id!);
-                          if (!mounted) return;
-                          Navigator.pop(context);
-                          _load();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('已移入回收站')),
-                          );
-                        }
+                                );
+                                if (ok != true) return;
+                                await DatabaseService.instance
+                                    .deleteOrder(full.id!);
+                                if (!mounted) return;
+                                Navigator.pop(context);
+                                _load();
+                              }
                             : null,
                       ),
                     ),
@@ -265,7 +637,10 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                           if (!mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                                content: Text(ok ? '已发送至打印机' : '打印失败，请检查连接')),
+                              content: Text(
+                                ok ? '已发送至打印机' : '打印失败，请检查连接',
+                              ),
+                            ),
                           );
                         },
                       ),

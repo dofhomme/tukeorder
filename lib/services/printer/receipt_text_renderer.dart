@@ -1,16 +1,16 @@
 import '../../models/order.dart';
+import '../../models/print_template_settings.dart';
+import '../../utils/chinese_amount.dart';
 import '../../utils/formatters.dart';
+import '../../utils/receipt_item_helper.dart';
 
 /// 把订单渲染成纯文本小票（等宽字体），用于桌面端预览。
-/// 行宽：58mm 纸 ≈ 32 字符；80mm 纸 ≈ 48 字符（按 ASCII 计）。
-///
-/// 中文字符占 2 个英文宽度，这里也做了简单的视觉宽度计算。
 class ReceiptTextRenderer {
   static String render(
     Order order, {
+    PrintTemplateType template = PrintTemplateType.verticalTable,
     String? shopName,
     String? footer,
-    String? logoPath,
     String? address,
     String? phone,
     int paperWidth = 58,
@@ -20,122 +20,237 @@ class ReceiptTextRenderer {
     bool hasWechatQr = false,
     bool hasAlipayQr = false,
   }) {
-    final lineWidth = paperWidth == 80 ? 48 : 32;
+    return switch (template) {
+      PrintTemplateType.cashierReceipt => _cashier(
+          order,
+          shopName: shopName,
+          footer: footer,
+          address: address,
+          phone: phone,
+          paperWidth: paperWidth,
+          printTime: printTime,
+          enlargeHeader: enlargeHeader,
+          printPaymentQr: printPaymentQr,
+          hasWechatQr: hasWechatQr,
+          hasAlipayQr: hasAlipayQr,
+        ),
+      PrintTemplateType.verticalTable => _verticalTable(
+          order,
+          shopName: shopName,
+          footer: footer,
+          address: address,
+          phone: phone,
+          paperWidth: paperWidth,
+          printTime: printTime,
+          enlargeHeader: enlargeHeader,
+          printPaymentQr: printPaymentQr,
+          hasWechatQr: hasWechatQr,
+          hasAlipayQr: hasAlipayQr,
+        ),
+      PrintTemplateType.horizontalTable => _horizontalTable(
+          order,
+          shopName: shopName,
+          footer: footer,
+          paperWidth: paperWidth,
+          printTime: printTime,
+        ),
+      PrintTemplateType.paymentReceipt => _paymentReceipt(
+          order,
+          shopName: shopName,
+          footer: footer,
+          paperWidth: paperWidth,
+          printTime: printTime,
+        ),
+    };
+  }
+
+  static String _cashier(
+    Order order, {
+    String? shopName,
+    String? footer,
+    String? address,
+    String? phone,
+    required int paperWidth,
+    DateTime? printTime,
+    bool enlargeHeader = false,
+    bool printPaymentQr = false,
+    bool hasWechatQr = false,
+    bool hasAlipayQr = false,
+  }) {
     final sb = StringBuffer();
-
-    String center(String s) {
-      final w = _visualWidth(s);
-      if (w >= lineWidth) return s;
-      final pad = (lineWidth - w) ~/ 2;
-      return ' ' * pad + s;
+    _writeHeader(sb, shopName, address, phone, paperWidth, enlargeHeader);
+    _writeCustomerBlock(sb, order, printTime);
+    sb.writeln(_divider(paperWidth));
+    sb.writeln('商品    产地  数量  单价  金额');
+    sb.writeln(_divider(paperWidth));
+    for (final it in order.items) {
+      sb.writeln(
+        '${it.productName}  ${ReceiptItemHelper.originOrDash(it)}  '
+        '${Formatters.qty(it.quantity)}  ${Formatters.money(it.price)}  '
+        '${Formatters.money(it.subtotal)}',
+      );
     }
+    sb.writeln(_divider(paperWidth));
+    _writeTotals(sb, order);
+    _writeFooter(sb, footer, printPaymentQr, hasWechatQr, hasAlipayQr, paperWidth);
+    return sb.toString();
+  }
 
-    String right(String s) {
-      final w = _visualWidth(s);
-      if (w >= lineWidth) return s;
-      return ' ' * (lineWidth - w) + s;
+  static String _verticalTable(
+    Order order, {
+    String? shopName,
+    String? footer,
+    String? address,
+    String? phone,
+    required int paperWidth,
+    DateTime? printTime,
+    bool enlargeHeader = false,
+    bool printPaymentQr = false,
+    bool hasWechatQr = false,
+    bool hasAlipayQr = false,
+  }) {
+    final sb = StringBuffer();
+    _writeHeader(sb, shopName, address, phone, paperWidth, enlargeHeader);
+    _writeCustomerBlock(sb, order, printTime);
+    if (order.isReturn) {
+      sb.writeln(_center('★ 退 单 ★', paperWidth));
     }
-
-    String divider([String c = '-']) => c * lineWidth;
-
-    // Logo 占位（演示模式下文本无法呈现真实图像）
-    if (logoPath != null && logoPath.isNotEmpty) {
-      sb.writeln(center('[ LOGO ]'));
+    sb.writeln(_divider(paperWidth));
+    sb.writeln('商品    产地  数量  单价  金额');
+    sb.writeln(_divider(paperWidth));
+    for (final it in order.items) {
+      sb.writeln(
+        '${it.productName}  ${ReceiptItemHelper.originOrDash(it)}  '
+        '${Formatters.qty(it.quantity)}${it.unit ?? ''}  '
+        '${Formatters.money(it.price)}  ${Formatters.money(it.subtotal)}',
+      );
     }
+    sb.writeln(_divider(paperWidth));
+    _writeTotals(sb, order);
+    if ((order.remark ?? '').isNotEmpty) {
+      sb.writeln('备注: ${order.remark}');
+    }
+    _writeFooter(sb, footer, printPaymentQr, hasWechatQr, hasAlipayQr, paperWidth);
+    return sb.toString();
+  }
+
+  static String _horizontalTable(
+    Order order, {
+    String? shopName,
+    String? footer,
+    required int paperWidth,
+    DateTime? printTime,
+  }) {
+    final sb = StringBuffer();
+    if (shopName != null && shopName.isNotEmpty) sb.writeln(shopName);
+    _writeCustomerBlock(sb, order, printTime);
+    sb.writeln(_divider(paperWidth));
+    for (final it in order.items) {
+      sb.writeln(
+        '${it.productName}  ${it.unit ?? '-'}  ${Formatters.qty(it.quantity)}  '
+        '${Formatters.money(it.price)}  ${Formatters.money(it.subtotal)}',
+      );
+    }
+    sb.writeln('总计大写: ${ChineseAmount.upper(order.totalAmount)}');
+    sb.writeln('总计小写: ¥${Formatters.printTotalMoney(order.totalAmount)}');
+    if (footer != null && footer.isNotEmpty) sb.writeln('\n$footer');
+    return sb.toString();
+  }
+
+  static String _paymentReceipt(
+    Order order, {
+    String? shopName,
+    String? footer,
+    required int paperWidth,
+    DateTime? printTime,
+  }) {
+    final sb = StringBuffer();
+    sb.writeln(_center('收款收据', paperWidth));
+    _writeCustomerBlock(sb, order, printTime);
+    sb.writeln(_divider(paperWidth));
+    sb.writeln('今收到 ${order.customerName ?? ''} 货款');
+    sb.writeln(ChineseAmount.upper(order.totalAmount));
+    sb.writeln('¥${Formatters.printTotalMoney(order.totalAmount)}');
+    sb.writeln('此据一式两份，双方各执一份');
+    if (footer != null && footer.isNotEmpty) sb.writeln('\n$footer');
+    return sb.toString();
+  }
+
+  static void _writeHeader(
+    StringBuffer sb,
+    String? shopName,
+    String? address,
+    String? phone,
+    int paperWidth,
+    bool enlargeHeader,
+  ) {
     if (shopName != null && shopName.isNotEmpty) {
-      final headerLine = enlargeHeader ? '【 $shopName 】' : shopName;
-      sb.writeln(center(headerLine));
+      final line = enlargeHeader ? '【 $shopName 】' : shopName;
+      sb.writeln(_center(line, paperWidth));
     }
     if (address != null && address.isNotEmpty) {
-      sb.writeln(center(address));
+      sb.writeln(_center(address, paperWidth));
     }
-    if (phone != null && phone.isNotEmpty) {
-      sb.writeln(center('TEL: $phone'));
-    }
-    sb.writeln(center(order.receiptDocTitle));
-    if (order.isReturn) {
-      sb.writeln(center('★ 退 单 ★'));
-      if (order.returnForDate != null) {
-        sb.writeln(center('退单日期: ${Formatters.date(order.returnForDate!)}'));
-      }
-    }
-    sb.writeln(divider());
+  }
 
-    sb.writeln('单号: ${order.orderNo}');
-    sb.writeln('时间: ${Formatters.dateTime(printTime ?? order.createdAt)}');
+  static void _writeCustomerBlock(
+    StringBuffer sb,
+    Order order,
+    DateTime? printTime,
+  ) {
     if ((order.customerName ?? '').isNotEmpty) {
       sb.writeln('客户: ${order.customerName}');
     }
     if ((order.customerPhone ?? '').isNotEmpty) {
-      sb.writeln('电话: ${order.customerPhone}');
+      sb.writeln('联系方式: ${order.customerPhone}');
     }
+    sb.writeln('时间: ${Formatters.dateTime(printTime ?? order.createdAt)}');
+  }
+
+  static void _writeTotals(StringBuffer sb, Order order) {
     sb.writeln(
-      '状态: ${order.isPaid ? '已付' : '未付'} / ${order.shipStatusLabel}',
+      '合计    ${Formatters.qty(order.totalQuantity)}    '
+      '${Formatters.money(order.totalAmount)}',
     );
-    if (order.trackingNos.isNotEmpty) {
-      for (final no in order.trackingNos) {
-        sb.writeln('运单: $no');
-      }
-    }
-    sb.writeln(divider());
+    sb.writeln('收款额: ¥${Formatters.printTotalMoney(order.totalAmount)}');
+  }
 
-    // 表头：品名 / 数量×单价 / 小计
-    sb.writeln(_threeColumn('品名', '数量×单价', '小计', lineWidth));
-    sb.writeln(divider());
-
-    for (final it in order.items) {
-      final title = (it.spec ?? '').isEmpty
-          ? it.productName
-          : '${it.productName} ${it.spec}';
-      sb.writeln(title);
-      final mid =
-          '${Formatters.qty(it.quantity)}${it.unit ?? ''} × ${Formatters.money(it.price)}';
-      final right = Formatters.money(it.subtotal);
-      sb.writeln(_threeColumn('', mid, right, lineWidth));
-    }
-
-    sb.writeln(divider());
-    sb.writeln('合计数量: ${order.totalQuantity}');
-    sb.writeln(right('合计金额: ¥${Formatters.printTotalMoney(order.totalAmount)}'));
-
-    if ((order.remark ?? '').isNotEmpty) {
-      sb.writeln('备注: ${order.remark}');
-    }
+  static void _writeFooter(
+    StringBuffer sb,
+    String? footer,
+    bool printPaymentQr,
+    bool hasWechatQr,
+    bool hasAlipayQr,
+    int paperWidth,
+  ) {
     sb.writeln('');
     if (footer != null && footer.isNotEmpty) {
-      sb.writeln(center(footer));
+      sb.writeln(_center(footer, paperWidth));
     }
     if (printPaymentQr) {
       sb.writeln('');
-      if (hasWechatQr) sb.writeln(center('[ 微信收款码 ]'));
-      if (hasAlipayQr) sb.writeln(center('[ 支付宝收款码 ]'));
+      if (hasWechatQr) sb.writeln(_center('[ 微信收款码 ]', paperWidth));
+      if (hasAlipayQr) sb.writeln(_center('[ 支付宝收款码 ]', paperWidth));
     }
-    return sb.toString();
   }
 
-  /// 三列布局（左 / 中 / 右），按视觉宽度对齐
-  static String _threeColumn(String l, String m, String r, int width) {
-    final lW = _visualWidth(l);
-    final mW = _visualWidth(m);
-    final rW = _visualWidth(r);
-    final total = lW + mW + rW;
-    if (total >= width) {
-      return '$l $m $r';
-    }
-    final gap1 = (width - total) ~/ 2;
-    final gap2 = width - total - gap1;
-    return l + ' ' * gap1 + m + ' ' * gap2 + r;
+  static String _divider(int paperWidth) {
+    final w = paperWidth == 80 ? 48 : 32;
+    return '-' * w;
   }
 
-  /// 计算字符串"视觉宽度"：ASCII = 1，其他（中文等）= 2
+  static String _center(String s, int paperWidth) {
+    final lineWidth = paperWidth == 80 ? 48 : 32;
+    final w = _visualWidth(s);
+    if (w >= lineWidth) return s;
+    final pad = (lineWidth - w) ~/ 2;
+    return ' ' * pad + s;
+  }
+
   static int _visualWidth(String s) {
     var w = 0;
     for (final r in s.runes) {
-      if (r > 127) {
-        w += 2;
-      } else {
-        w += 1;
-      }
+      w += r > 127 ? 2 : 1;
     }
     return w;
   }

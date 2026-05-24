@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../config/app_colors.dart';
 import '../widgets/app_page_ui.dart';
+import '../models/advanced_settings.dart';
 import '../models/print_options_settings.dart';
+import '../services/advanced_settings_service.dart';
 import '../services/print_options_service.dart';
 import '../widgets/settings_radio_toggle.dart';
 import 'printer_device_screen.dart';
@@ -17,6 +19,7 @@ class PrinterSettingsScreen extends StatefulWidget {
 
 class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
   PrintOptionsSettings _s = PrintOptionsSettings.defaults;
+  AdvancedSettings _adv = AdvancedSettings.defaults;
   bool _loading = true;
   bool _dirty = false;
 
@@ -28,9 +31,11 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
 
   Future<void> _load() async {
     final s = await PrintOptionsService.instance.load();
+    final adv = await AdvancedSettingsService.instance.load();
     if (mounted) {
       setState(() {
         _s = s;
+        _adv = adv;
         _loading = false;
         _dirty = false;
       });
@@ -54,6 +59,11 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
     }
   }
 
+  Future<void> _updateAdvanced(AdvancedSettings next) async {
+    setState(() => _adv = next);
+    await AdvancedSettingsService.instance.save(next);
+  }
+
   Future<void> _reset() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -68,6 +78,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
     );
     if (ok != true) return;
     await PrintOptionsService.instance.resetDefaults();
+    await AdvancedSettingsService.instance.resetDefaults();
     await _load();
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -102,7 +113,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('打印机设置')),
+      appBar: AppBar(title: const Text('打印设置')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : Column(
@@ -210,6 +221,70 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                       ),
                         ],
                       ),
+                      const SizedBox(height: 8),
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+                        child: Text(
+                          '高级设置',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF666666),
+                          ),
+                        ),
+                      ),
+                      AppSettingsPanel(
+                        children: [
+                          SettingsRadioToggle(
+                            title: '输入商品或扫码自动显示成本：',
+                            subtitle: '开启之后显示我的商品成本',
+                            value: _adv.showCostOnInput,
+                            onChanged: (v) =>
+                                _updateAdvanced(_adv.copyWith(showCostOnInput: v)),
+                          ),
+                          const Divider(height: 1),
+                          SettingsRadioToggle(
+                            title: '订单保存之后自动出库：',
+                            subtitle: '开启之后保存订单同时自动出库',
+                            value: _adv.autoStockOutOnSave,
+                            onChanged: (v) => _updateAdvanced(
+                              _adv.copyWith(autoStockOutOnSave: v),
+                            ),
+                          ),
+                          const Divider(height: 1),
+                          SettingsRadioToggle(
+                            title: '打印时间：',
+                            subtitle: '开启之后打印当前时间',
+                            value: _adv.printTime,
+                            onChanged: (v) =>
+                                _updateAdvanced(_adv.copyWith(printTime: v)),
+                          ),
+                          const Divider(height: 1),
+                          SettingsRadioToggle(
+                            title: '打印条形码：',
+                            subtitle: '开启之后打印商品条形码',
+                            value: _adv.printBarcode,
+                            onChanged: (v) =>
+                                _updateAdvanced(_adv.copyWith(printBarcode: v)),
+                          ),
+                          const Divider(height: 1),
+                          SettingsRadioToggle(
+                            title: '商品名联想词：',
+                            subtitle: '开启之后会有联想词提示',
+                            value: _adv.productNameSuggestions,
+                            onChanged: (v) => _updateAdvanced(
+                              _adv.copyWith(productNameSuggestions: v),
+                            ),
+                          ),
+                          const Divider(height: 1),
+                          SettingsCurrencyPicker(
+                            value: _adv.currency,
+                            onChanged: (c) =>
+                                _updateAdvanced(_adv.copyWith(currency: c)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
                     ],
                   ),
                 ),

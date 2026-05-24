@@ -1036,8 +1036,11 @@ class DatabaseService {
     DateTime? to,
     int? creatorUserId,
     bool? isPaid,
+    bool? isShipped,
     String? customerKeyword,
-    int limit = 500,
+    String? productKeyword,
+    String? searchKeyword,
+    int limit = 5000,
   }) async {
     final db = await database;
     final where = <String>[_activeOnly];
@@ -1059,11 +1062,46 @@ class DatabaseService {
       where.add('is_paid = ?');
       args.add(isPaid ? 1 : 0);
     }
-    if (customerKeyword != null && customerKeyword.trim().isNotEmpty) {
-      final kw = '%${customerKeyword.trim()}%';
-      where.add('(customer_name LIKE ? OR customer_phone LIKE ?)');
-      args.add(kw);
-      args.add(kw);
+    if (isShipped != null) {
+      if (isShipped) {
+        where.add('(is_shipped = 1 OR is_delivered = 1)');
+      } else {
+        where.add('(is_shipped = 0 AND is_delivered = 0)');
+      }
+    }
+    final search = searchKeyword?.trim();
+    if (search != null && search.isNotEmpty) {
+      final like = '%$search%';
+      where.add(
+        '''(
+          customer_name LIKE ? OR customer_phone LIKE ?
+          OR id IN (
+            SELECT order_id FROM order_items
+            WHERE product_name LIKE ? OR product_code LIKE ?
+          )
+        )''',
+      );
+      args.addAll([like, like, like, like]);
+    } else {
+      final kw = customerKeyword?.trim();
+      if (kw != null && kw.isNotEmpty) {
+        final like = '%$kw%';
+        where.add('(customer_name LIKE ? OR customer_phone LIKE ?)');
+        args.add(like);
+        args.add(like);
+      }
+      final pk = productKeyword?.trim();
+      if (pk != null && pk.isNotEmpty) {
+        final like = '%$pk%';
+        where.add(
+          '''id IN (
+            SELECT order_id FROM order_items
+            WHERE product_name LIKE ? OR product_code LIKE ?
+          )''',
+        );
+        args.add(like);
+        args.add(like);
+      }
     }
 
     final rows = await db.query(

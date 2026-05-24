@@ -7,12 +7,14 @@ import '../models/print_template_settings.dart';
 import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as img_preview;
 import '../providers/printer_provider.dart';
+import '../services/payment_qr_service.dart';
 import '../services/print_template_service.dart';
 import '../services/printer/printer.dart';
 import '../utils/formatters.dart';
 import '../utils/permission_helper.dart';
 import '../utils/platform_helper.dart';
 import '../widgets/receipt_template_preview.dart';
+import 'payment_qr_scan_screen.dart';
 import 'print_template_sheet.dart';
 
 /// 连接蓝牙打印机
@@ -431,25 +433,87 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
 
   Future<void> _pickPaymentQr({required bool wechat}) async {
     if (_template == null) return;
+
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.qr_code_scanner),
+              title: Text(wechat ? '扫描微信收款码' : '扫描支付宝收款码'),
+              subtitle: const Text('识别后自动生成可支付的二维码'),
+              onTap: () => Navigator.pop(ctx, 'scan'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('从相册选择收款码图片'),
+              subtitle: const Text('识别图片中的二维码并绑定'),
+              onTap: () => Navigator.pop(ctx, 'gallery'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+
     try {
-      final picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 512,
-        maxHeight: 512,
-        imageQuality: 92,
-      );
-      if (picked == null) return;
-      setState(() {
-        _template = wechat
-            ? _template!.copyWith(wechatQrPath: picked.path)
-            : _template!.copyWith(alipayQrPath: picked.path);
-      });
+      if (action == 'scan') {
+        if (!PlatformHelper.isMobile) {
+          _toast('当前环境请从相册选择收款码图片');
+          return;
+        }
+        final payload = await Navigator.push<String>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => PaymentQrScanScreen(wechat: wechat),
+          ),
+        );
+        if (payload == null) return;
+        final path = await PaymentQrService.instance.bindFromPayload(
+          payload,
+          wechat: wechat,
+        );
+        if (!mounted) return;
+        setState(() {
+          _template = wechat
+              ? _template!.copyWith(wechatQrPath: path)
+              : _template!.copyWith(alipayQrPath: path);
+        });
+        _toast('已绑定${wechat ? '微信' : '支付宝'}收款码');
+      } else {
+        final picked = await ImagePicker().pickImage(
+          source: ImageSource.gallery,
+          maxWidth: 1200,
+          imageQuality: 95,
+        );
+        if (picked == null) return;
+        final path = await PaymentQrService.instance.bindFromImageFile(
+          picked.path,
+          wechat: wechat,
+        );
+        if (!mounted) return;
+        setState(() {
+          _template = wechat
+              ? _template!.copyWith(wechatQrPath: path)
+              : _template!.copyWith(alipayQrPath: path);
+        });
+        _toast('已识别并生成${wechat ? '微信' : '支付宝'}收款码');
+      }
+    } on PaymentQrException catch (e) {
+      if (!mounted) return;
+      _toast(e.message);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('选图失败: $e')),
-      );
+      _toast('绑定失败: $e');
     }
+  }
+
+  void _toast(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg)),
+    );
   }
 
   Future<void> _save() async {
@@ -570,7 +634,7 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
                   onChanged: (v) =>
                       setState(() => _template = t.copyWith(enlargeHeaderFont: v)),
                 ),
-                const Text('足部', style: TextStyle(fontWeight: FontWeight.w600)),
+                const Text('底部', style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _footerCtrl,
@@ -593,7 +657,7 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '上传微信、支付宝收款码图片，保存后打印小票时会印在底部',
+                  '扫描或上传微信、支付宝收款码，自动识别并生成标准二维码，保存后打印在小票底部',
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                 ),
                 SwitchListTile(
@@ -682,13 +746,15 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
           const SizedBox(height: 8),
           SizedBox(
             width: double.infinity,
-            child: OutlinedButton(
+            child: FilledButton.icon(
               onPressed: onPick,
-              style: OutlinedButton.styleFrom(
+              icon: const Icon(Icons.qr_code_scanner, size: 18),
+              style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 visualDensity: VisualDensity.compact,
+                backgroundColor: accent,
               ),
-              child: Text(hasImage ? '更换' : '选择图片'),
+              label: Text(hasImage ? '重新绑定' : '扫描绑定'),
             ),
           ),
           if (hasImage)

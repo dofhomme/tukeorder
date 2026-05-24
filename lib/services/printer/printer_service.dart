@@ -81,7 +81,7 @@ abstract class PrinterService {
   /// 打印一张销售单。
   /// - [shopName] 打印在小票顶部（一般是店铺名）
   /// - [footer] 打印在小票底部口号
-  /// - [logoPath] 店铺 Logo 图片本地路径（PNG/JPG），传了就会打印在最顶部
+  /// - [logoPath] 保留参数兼容；蓝牙打印仅输出文本，不打印 Logo 图片
   /// - [address] / [phone] 店铺地址、电话（打印在抬头下方）
   Future<bool> printOrder(
     Order order, {
