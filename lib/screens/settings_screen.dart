@@ -8,7 +8,6 @@ import 'order_history_screen.dart';
 import 'printer_settings_screen.dart';
 import 'product_list_screen.dart';
 import 'shop_settings_screen.dart';
-import 'sync_settings_screen.dart';
 
 /// 设置中心：店铺资料、云端同步、打印、订单历史等
 class SettingsScreen extends StatelessWidget {
@@ -48,16 +47,9 @@ class SettingsScreen extends StatelessWidget {
           const _SectionTitle('数据'),
           _tile(
             context,
-            icon: Icons.cloud_download_outlined,
-            title: '网商园档口数据',
-            subtitle: '提交档口，管理员审核后下载商品（可选）',
-            page: const SyncSettingsScreen(),
-          ),
-          _tile(
-            context,
             icon: Icons.inventory_2_outlined,
             title: '本地商品库',
-            subtitle: '查看已下载的商品',
+            subtitle: '查看本地与云端同步的商品',
             page: const ProductListScreen(),
           ),
           const _SectionTitle('打印'),

@@ -18,7 +18,6 @@ import '../services/shop_settings_service.dart';
 import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
 import '../utils/platform_helper.dart';
-import 'admin_review_screen.dart';
 import 'admin_users_screen.dart';
 import 'order_history_screen.dart';
 import 'printer_settings_screen.dart';
@@ -330,9 +329,9 @@ class _MineTabScreenState extends State<MineTabScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          Text(
+          const Text(
             AppConfig.appName,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 4),
           Text(
@@ -386,13 +385,6 @@ class _MineTabScreenState extends State<MineTabScreen> {
             const Text(
               '管理员',
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-            ),
-            _MenuTile(
-              icon: Icons.admin_panel_settings,
-              iconBg: const Color(0xFFE3F2FD),
-              iconColor: AppColors.toolbarButtonBlue,
-              title: '审核数据',
-              onTap: () => _open(const AdminReviewScreen()),
             ),
             _MenuTile(
               icon: Icons.people_outline,

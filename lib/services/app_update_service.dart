@@ -12,7 +12,7 @@ import '../models/app_update_info.dart';
 import '../utils/platform_detect_stub.dart'
     if (dart.library.io) '../utils/platform_detect_io.dart' as detect;
 import 'platform_api.dart';
-import 'stall_apply_service.dart';
+import 'platform_config_service.dart';
 
 /// 检查云端 APK 版本；支持从 API 服务器 App 内下载并安装
 class AppUpdateService {
@@ -64,7 +64,7 @@ class AppUpdateService {
       }
     }
 
-    final base = await StallApplyService.instance.ensurePlatformBaseUrl();
+    final base = await PlatformConfigService.instance.ensurePlatformBaseUrl();
     try {
       final res = await _dio.get<Map<String, dynamic>>(
         '$base/api/v1/app/version',

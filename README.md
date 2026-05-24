@@ -6,7 +6,7 @@
 >
 > 在电脑上可用 Chrome **预览**（`http://localhost:7357`），无需打印机也能体验全流程。
 >
-> 技术栈：`Flutter 3.22+` · `bluetooth_print_v2` · `sqflite` · `dio` · `provider`
+> 技术栈：`Flutter 3.22+` · `print_bluetooth_thermal` · `sqflite` · `dio` · `provider`
 
 | 操作 | 命令 / 地址 |
 | --- | --- |
@@ -21,8 +21,8 @@
 | 模式 | 用途 | 平台 | 蓝牙 | SQLite |
 | --- | --- | --- | --- | --- |
 | **桌面预览模式** | 在电脑上看 UI 效果、模拟打印 | Windows / macOS / Linux | 模拟设备 | FFI 后端 |
-| **真机调试模式** | 用 Android 真机连蓝牙打印机 | Android | bluetooth_print_v2 | 原生 |
-| **发布模式** | 打成 APK 安装到员工手机 | Android (release) | bluetooth_print_v2 | 原生 |
+| **真机调试模式** | 用 Android 真机连蓝牙打印机 | Android | print_bluetooth_thermal | 原生 |
+| **发布模式** | 打成 APK 安装到员工手机 | Android (release) | print_bluetooth_thermal | 原生 |
 
 App 启动后自动检测平台：
 - **手机端**：正常扫描/连接蓝牙打印机
@@ -38,7 +38,7 @@ App 启动后自动检测平台：
 | 商品库 | 首页 → 本地商品库 | 浏览/搜索本地 SQLite 中的商品 |
 | 订单历史 | 首页 → 订单历史 | 查看历史订单、补打小票、删除 |
 | 蓝牙打印机 | 首页 → 打印机 | 扫描/连接热敏打印机，58mm/80mm 切换，打印自检 |
-| 数据同步 | 首页 → 同步数据 | 配置 API 地址 → 一键拉取商品 JSON → 写入本地库 |
+| 云端同步 | 设置 → 同步云端数据 | 商品、分类、店铺、订单、个人偏好双向同步（默认 `https://api.imageok.cn`） |
 
 特色：
 - 启动后自动重连上次配对的打印机
@@ -63,7 +63,8 @@ App 启动后自动检测平台：
     ├── models/                          # Product / Order / OrderItem
     ├── services/
     │   ├── database_service.dart        # SQLite（自动适配桌面 FFI）
-    │   ├── sync_service.dart            # dio + SharedPreferences 同步
+    │   ├── team_service.dart            # 团队云端同步（dio + SharedPreferences）
+    │   ├── platform_config_service.dart # 平台 API URL 配置
     │   └── printer/
     │       ├── printer_service.dart     # 抽象接口
     │       ├── bluetooth_printer_service.dart  # Android/iOS 真打印
@@ -77,7 +78,6 @@ App 启动后自动检测平台：
     │   ├── product_list_screen.dart
     │   ├── order_history_screen.dart
     │   ├── printer_settings_screen.dart
-    │   ├── sync_settings_screen.dart
     │   └── print_preview_dialog.dart    # 演示模式下弹出的小票预览
     └── utils/
         ├── platform_helper.dart         # 平台判定
@@ -281,61 +281,27 @@ App 内会在两处显示版本号：
 
 ## 5. 远程接口约定
 
-### 5.1 接口返回格式（兼容多种）
+服务端代码在 `server/`（Python 3.7 + Flask + Gunicorn + MySQL），默认部署地址 `https://api.imageok.cn`。
+端到端的部署、表结构、同步链路见：
 
-`同步设置` 页面中配置的 URL 应当响应 `GET` 请求，返回 JSON：
+- **[docs/APP_API_DB_LINK.md](docs/APP_API_DB_LINK.md)** — App↔API↔MySQL 总览
+- **[docs/BACKEND_CENTOS.md](docs/BACKEND_CENTOS.md)** — CentOS 7 + MariaDB + systemd + Nginx 完整流程
 
-**结构 1：纯数组**
-```json
-[
-  { "code": "A001", "name": "可乐", "spec": "330ml", "unit": "瓶", "price": 3.5, "stock": 120 },
-  { "code": "A002", "name": "雪碧", "spec": "330ml", "unit": "瓶", "price": 3.5, "stock": 80 }
-]
-```
+关键路由（client 端在 `lib/services/team_service.dart` 实现）：
 
-**结构 2：对象包裹**
-```json
-{ "code": 0, "msg": "ok", "data": [ { "code": "A001", "name": "可乐", "price": 3.5 } ] }
-```
+| 用途 | 路径 |
+|------|------|
+| 注册 / 登录 | `POST /api/v1/auth/register \| login` |
+| 商品同步 | `GET/POST /api/v1/team/catalog` |
+| 店铺设置 | `GET/POST /api/v1/team/shop` |
+| 订单同步 | `GET/POST /api/v1/team/orders` |
+| 团队成员 | `GET/POST /api/v1/team/member/*` |
+| 个人偏好 | `GET/POST /api/v1/team/app-prefs` |
+| 健康检查 | `GET /api/v1/health \| health/db \| health/team` |
+| APK 下载 | `GET /downloads/tukorder.apk` 或 `/api/v1/app/apk` |
+| 版本信息 | `GET /api/v1/app/version` |
 
-> 包裹字段名也兼容 `data` / `products` / `list` / `items` / `rows`
-
-### 5.2 字段名兼容（任选其一）
-
-| 内部字段 | 接口可用字段名 |
-| --- | --- |
-| 货号（唯一键） | `code` / `货号` |
-| 品名 | `name` / `品名` |
-| 规格 | `spec` / `规格` |
-| 单位 | `unit` / `单位` |
-| 售价 | `price` / `价格` |
-| 分类 | `category` / `分类` |
-| 库存 | `stock` / `库存` |
-| 条码 | `barcode` / `条码` |
-| 备注 | `remark` / `备注` |
-
-### 5.3 鉴权
-
-设置 Token 后，请求会自动加上 `Authorization: Bearer <token>` 头。如需其它鉴权方式，改 `lib/services/sync_service.dart` 的 `headers` 即可。
-
-### 5.4 没有后端时的本地 mock
-
-```powershell
-npm i -g json-server
-
-# 在某个目录创建 db.json：
-# {
-#   "products": [
-#     { "code": "A001", "name": "可口可乐", "spec": "330ml", "unit": "瓶", "price": 3.5 },
-#     { "code": "A002", "name": "百事可乐", "spec": "330ml", "unit": "瓶", "price": 3 }
-#   ]
-# }
-
-json-server --watch db.json --port 3000 --host 0.0.0.0
-```
-
-- **电脑预览**：填 `http://localhost:3000/products`
-- **手机连同一 WiFi**：填 `http://<你电脑的IP>:3000/products`
+平台 URL 持久化在 `PlatformConfigService`（SharedPreferences key `platform.base_url`），默认 `https://api.imageok.cn`。
 
 ---
 

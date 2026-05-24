@@ -546,7 +546,7 @@ class _ProductListScreenState extends State<ProductListScreen> {
     }
     if (_display.isEmpty) {
       return _emptyPane(
-        _isPicking ? '没有匹配的商品' : '暂无商品\n可点「新增」添加，或到「获取数据」同步',
+        _isPicking ? '没有匹配的商品' : '暂无商品\n可点「新增」添加，或在「设置 → 同步云端数据」拉取',
         showAdd: !_isPicking && _canManage,
       );
     }

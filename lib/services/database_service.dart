@@ -775,23 +775,6 @@ class DatabaseService {
     });
   }
 
-  /// 清空本地业务数据（订单、明细、商品、分类、库存、定向价、客户库等）。
-  ///
-  /// 仅在「换账号」场景下调用，避免上一个账号的本地数据被同步到新账号云端，
-  /// 造成数据互相污染。客户偏好（recentUsed）一并清理；SharedPreferences
-  /// 中的店铺信息/打印模板等设置保留，由调用方按需清理。
-  Future<void> wipeBusinessData() async {
-    final db = await database;
-    await db.transaction((txn) async {
-      await txn.delete('order_items');
-      await txn.delete('orders');
-      await txn.delete('stock_movements');
-      await txn.delete('user_product_prices');
-      await txn.delete('products');
-      await txn.delete('product_categories');
-    });
-  }
-
   Future<int> orderCount() async {
     final db = await database;
     final r = await db.rawQuery(

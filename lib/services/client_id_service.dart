@@ -1,7 +1,8 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
-/// 本机唯一用户标识（提交档口申请时带给平台，便于管理员对应）
+/// 本机唯一用户标识：注册 / 登录时与 `users.client_id` 绑定，
+/// 用于团队同步、管理员接口、APK 自更新等场景识别同一台设备。
 class ClientIdService {
   ClientIdService._();
   static final ClientIdService instance = ClientIdService._();

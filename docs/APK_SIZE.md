@@ -13,7 +13,7 @@
 Flutter 只打包 `lib/` + `pubspec.yaml` 里声明的 `assets/`。以下目录**不会**进入 APK：
 
 - `server/`、`tool/`、`docs/`
-- 根目录调试快照（已通过 `.gitignore` 屏蔽 `tool/_wsy_*`）
+- 根目录调试快照（统一放 `tool/_scratch/`，已通过 `.gitignore` 屏蔽）
 - `test/`（除非写进 assets）
 - `build/app/outputs/symbols/`（CI 构建后已删除，不上传）
 - `web/`（仅 `flutter build web` 时使用）

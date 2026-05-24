@@ -31,18 +31,14 @@ class AppConfig {
   /// 作者 / 版权所有
   static const String author = '杭州光屿链贸易';
 
-  /// 默认平台 API（获取数据 / 注册登录 / 提交档口）
+  /// 默认平台 API（注册登录、云端同步、自动更新检查）
   static const String defaultPlatformApiUrl = 'https://api.imageok.cn';
 
-  /// 平台管理员手机号（登录后显示「审核数据」）
+  /// 平台管理员手机号（登录后显示「用户管理」等管理员入口）
   static const String adminPhone = '13429142148';
 
   /// 客服微信（「我的」页展示）
   static const String customerServiceWechat = '15158056698';
-
-  /// 购买打印机链接（「复制链接」）
-  static const String printerPurchaseUrl =
-      'https://www.wsy.com/printer299';
 
   /// 默认 APK 直链（API 服务器托管，App 内下载）
   static const String defaultApkDownloadUrl =

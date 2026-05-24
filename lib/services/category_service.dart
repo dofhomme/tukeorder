@@ -6,7 +6,7 @@ import 'client_id_service.dart';
 import 'database_service.dart';
 import 'permission_service.dart';
 import 'platform_api.dart';
-import 'stall_apply_service.dart';
+import 'platform_config_service.dart';
 
 /// 商品分类：本地 SQLite + 云端同步（老板上传，成员拉取）
 class CategoryService {
@@ -16,7 +16,7 @@ class CategoryService {
   final Dio _dio = PlatformApi.dio();
 
   Future<String?> _baseUrl() async {
-    var base = await StallApplyService.instance.getPlatformBaseUrl();
+    var base = await PlatformConfigService.instance.getPlatformBaseUrl();
     if (base == null || base.isEmpty) {
       base = PlatformApi.defaultBaseUrl;
     }

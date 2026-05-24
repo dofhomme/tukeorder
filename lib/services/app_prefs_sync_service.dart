@@ -6,7 +6,7 @@ import 'auth_service.dart';
 import 'client_id_service.dart';
 import 'customer_service.dart';
 import 'platform_api.dart';
-import 'stall_apply_service.dart';
+import 'platform_config_service.dart';
 
 /// 客户、打印模版、蓝牙等本地设置 — 登录后云端备份/恢复
 class AppPrefsSyncService {
@@ -29,7 +29,7 @@ class AppPrefsSyncService {
   static const _kPrinterPaperWidth = 'printer.paper_width';
 
   Future<String?> _baseUrl() async {
-    var base = await StallApplyService.instance.getPlatformBaseUrl();
+    var base = await PlatformConfigService.instance.getPlatformBaseUrl();
     if (base == null || base.isEmpty) {
       base = PlatformApi.defaultBaseUrl;
     }

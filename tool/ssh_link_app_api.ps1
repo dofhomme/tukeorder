@@ -21,4 +21,4 @@ scp "$root\tool\fix_api_port_1314.sh" "${SshHost}:${remote}/tool/fix_api_port_13
 ssh $SshHost "sed -i 's/\r$//' $remote/tool/remote_fix_integration.sh && chmod +x $remote/tool/remote_fix_integration.sh && bash $remote/tool/remote_fix_integration.sh"
 
 Write-Host ""
-Write-Host "联动就绪。App 端：获取数据 -> https://api.imageok.cn -> 注册登录 -> 提交档口" -ForegroundColor Green
+Write-Host "联动就绪。App 端：注册登录 -> https://api.imageok.cn -> 团队同步" -ForegroundColor Green

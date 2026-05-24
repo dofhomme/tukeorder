@@ -8,7 +8,7 @@ import 'client_id_service.dart';
 import 'customer_service.dart';
 import 'database_service.dart';
 import 'platform_api.dart';
-import 'stall_apply_service.dart';
+import 'platform_config_service.dart';
 import 'team_service.dart';
 class AuthService {
   AuthService._();
@@ -78,7 +78,7 @@ class AuthService {
     if (prev == null || prev.isEmpty) return false;
     if (prev.trim() == newPhone.trim()) return false;
     try {
-      await DatabaseService.instance.wipeBusinessData();
+      await DatabaseService.instance.clearAllBusinessData();
       await CustomerService.instance.wipeAll();
     } catch (_) {
       // 即使清理失败也不阻断登录，但会留下日志（debug 模式）
@@ -87,7 +87,7 @@ class AuthService {
   }
 
   Future<String> _baseUrl() =>
-      StallApplyService.instance.ensurePlatformBaseUrl();
+      PlatformConfigService.instance.ensurePlatformBaseUrl();
 
   Future<Response<Map<String, dynamic>>> _postAuth(
     String path,

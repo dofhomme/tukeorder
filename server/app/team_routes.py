@@ -386,20 +386,6 @@ def register_team_routes(app, ok, fail):
                     (owner_id,),
                 )
                 rows = cur.fetchall()
-                if not rows:
-                    cur.execute(
-                        'SELECT code, price FROM user_products WHERE user_id=%s ORDER BY code',
-                        (owner_id,),
-                    )
-                    up_rows = cur.fetchall()
-                    return ok([
-                        {
-                            'code': r['code'],
-                            'name': r['code'],
-                            'price': float(r['price']),
-                        }
-                        for r in up_rows
-                    ])
         finally:
             conn.close()
         return ok([

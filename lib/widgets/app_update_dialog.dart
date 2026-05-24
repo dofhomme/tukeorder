@@ -221,9 +221,9 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               child: Text(inApp ? '下载并安装' : '浏览器下载'),
             ),
           if (_downloading && !info.forceUpdate)
-            TextButton(
+            const TextButton(
               onPressed: null,
-              child: const Text('下载中…'),
+              child: Text('下载中…'),
             ),
         ],
       ),

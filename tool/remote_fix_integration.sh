@@ -72,18 +72,15 @@ curl -sf "http://127.0.0.1:$PORT/api/v1/health/db" && echo ""
 curl -sf "https://api.imageok.cn/api/v1/health" && echo "" || echo "WARN: 公网 health 失败"
 curl -sf "https://api.imageok.cn/api/v1/health/db" && echo "" || echo "WARN: 公网 health/db 失败"
 
-echo "========== 6. 联动测试（注册+档口） =========="
+echo "========== 6. 联动测试（注册） =========="
 CID="test-link-$(date +%s)"
 PHONE="1390000$(printf '%04d' $((RANDOM%10000)))"
 curl -sf -X POST "http://127.0.0.1:$PORT/api/v1/auth/register" \
   -H 'Content-Type: application/json' \
   -d "{\"phone\":\"$PHONE\",\"password\":\"test123456\",\"clientId\":\"$CID\"}" && echo ""
-curl -sf -X POST "http://127.0.0.1:$PORT/api/v1/stall/apply" \
-  -H 'Content-Type: application/json' \
-  -d "{\"clientId\":\"$CID\",\"stallUrl\":\"https://www.wsy.com/113154\",\"stallId\":\"113154\"}" && echo ""
 
 mysql -h"$DB_HOST" -u"$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" -e \
-  "SELECT u.phone, s.stall_url, s.status FROM users u JOIN stall_applications s ON s.user_id=u.id WHERE u.client_id='$CID' LIMIT 1;" 2>/dev/null
+  "SELECT id, phone, client_id, created_at FROM users WHERE client_id='$CID' LIMIT 1;" 2>/dev/null
 
 systemctl status "$SERVICE" --no-pager | head -8
 echo "DONE — App 平台地址填: https://api.imageok.cn"

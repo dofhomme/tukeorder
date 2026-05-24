@@ -15,7 +15,7 @@ import 'permission_service.dart';
 import 'platform_api.dart';
 import 'shop_logo_storage.dart';
 import 'shop_settings_service.dart';
-import 'stall_apply_service.dart';
+import 'platform_config_service.dart';
 import 'app_prefs_sync_service.dart';
 
 /// 团队：成员管理、云端同步商品/店铺/订单。
@@ -28,7 +28,7 @@ class TeamService {
   final Dio _dio = PlatformApi.dio();
 
   Future<String?> _baseUrl() async {
-    var base = await StallApplyService.instance.getPlatformBaseUrl();
+    var base = await PlatformConfigService.instance.getPlatformBaseUrl();
     if (base == null || base.isEmpty) {
       base = PlatformApi.defaultBaseUrl;
     }

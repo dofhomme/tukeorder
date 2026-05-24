@@ -127,7 +127,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('删除用户'),
-        content: Text('确定删除 ${user.phone}？\n将同时删除其档口申请与商品数据。'),
+        content: Text('确定删除 ${user.phone}？\n将同时删除其团队成员关联与商品数据。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
