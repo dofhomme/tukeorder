@@ -1,4 +1,4 @@
-import 'package:bluetooth_print_v2/bluetooth_print_model.dart' as bp;
+import 'dart:typed_data';
 
 import '../../models/order.dart';
 import '../../models/order_item.dart';
@@ -7,12 +7,15 @@ import '../../models/print_options_settings.dart';
 import '../../utils/chinese_amount.dart';
 import '../../utils/formatters.dart';
 import '../../utils/receipt_item_helper.dart';
+import 'esc_pos_builder.dart';
 
-/// 按打印模版生成蓝牙 ESC/POS 行列表
+/// 按打印模版生成蓝牙热敏 ESC/POS 字节流。
+///
+/// 字符宽度按可视列数计算（汉字按 2 列），保证表格对齐。
 class ReceiptBluetoothBuilder {
   ReceiptBluetoothBuilder._();
 
-  static List<bp.LineText> build({
+  static Uint8List build({
     required Order order,
     required PrintTemplateSettings template,
     required PrintOptionsSettings opts,
@@ -23,246 +26,179 @@ class ReceiptBluetoothBuilder {
     String? address,
     String? phone,
   }) {
-    return switch (template.template) {
-      PrintTemplateType.cashierReceipt => _cashier(
-          order: order,
-          template: template,
-          displayShop: displayShop,
-          displayFooter: displayFooter,
-          printTime: printTime,
-          paperWidthMm: paperWidthMm,
-          address: address,
-          phone: phone,
-          showAddress: opts.printAddress,
-        ),
-      PrintTemplateType.verticalTable => _verticalTable(
-          order: order,
-          template: template,
-          opts: opts,
-          displayShop: displayShop,
-          displayFooter: displayFooter,
-          printTime: printTime,
-          paperWidthMm: paperWidthMm,
-          address: address,
-          phone: phone,
-          showAddress: opts.printAddress,
-        ),
-      PrintTemplateType.horizontalTable => _horizontalTable(
-          order: order,
-          template: template,
-          displayShop: displayShop,
-          displayFooter: displayFooter,
-          printTime: printTime,
-          paperWidthMm: paperWidthMm,
-        ),
-      PrintTemplateType.paymentReceipt => _paymentReceipt(
-          order: order,
-          template: template,
-          displayShop: displayShop,
-          displayFooter: displayFooter,
-          printTime: printTime,
-          paperWidthMm: paperWidthMm,
-        ),
-    };
+    final b = EscPosBuilder(paperWidthMm: paperWidthMm);
+    switch (template.template) {
+      case PrintTemplateType.cashierReceipt:
+        _cashier(b, order, template, displayShop, displayFooter, printTime,
+            address: address, phone: phone, showAddress: opts.printAddress);
+        break;
+      case PrintTemplateType.verticalTable:
+        _verticalTable(b, order, template, opts, displayShop, displayFooter,
+            printTime,
+            address: address, phone: phone, showAddress: opts.printAddress);
+        break;
+      case PrintTemplateType.horizontalTable:
+        _horizontalTable(
+            b, order, template, displayShop, displayFooter, printTime);
+        break;
+      case PrintTemplateType.paymentReceipt:
+        _paymentReceipt(
+            b, order, template, displayShop, displayFooter, printTime);
+        break;
+    }
+    b.feedAndFinish();
+    return b.build();
   }
 
-  static List<bp.LineText> _cashier({
-    required Order order,
-    required PrintTemplateSettings template,
-    required String displayShop,
-    required String displayFooter,
-    required DateTime printTime,
-    required int paperWidthMm,
+  // ============== 模版 ==============
+
+  static void _cashier(
+    EscPosBuilder b,
+    Order order,
+    PrintTemplateSettings template,
+    String displayShop,
+    String displayFooter,
+    DateTime printTime, {
     String? address,
     String? phone,
     required bool showAddress,
   }) {
-    final list = <bp.LineText>[];
-    final lw = _lineWidth(paperWidthMm);
-    _appendHeaderBlock(
-      list,
-      displayShop: displayShop,
-      template: template,
-      order: order,
-      printTime: printTime,
-      address: address,
-      phone: phone,
-      showAddress: showAddress,
-      useContactLabel: true,
-    );
-    list.add(_divider(lw));
-    list.add(_text('商品    产地  数量  单价  金额'));
-    list.add(_divider(lw));
+    final lw = _lineWidth(b.paperWidthMm);
+    _header(b, displayShop, template, order, printTime,
+        address: address, phone: phone, showAddress: showAddress);
+    b.divider();
+    b.text('商品    产地  数量  单价  金额');
+    b.divider();
     for (final it in order.items) {
-      list.add(_text(_cashierItemLine(it, lw)));
+      b.text(_clip(_cashierItem(it), lw));
     }
-    list.add(_divider(lw));
-    _appendTotals(list, order, paperWidthMm);
-    _appendFooter(list, displayFooter, template);
-    return list;
+    b.divider();
+    _totals(b, order);
+    _footer(b, displayFooter);
   }
 
-  static List<bp.LineText> _verticalTable({
-    required Order order,
-    required PrintTemplateSettings template,
-    required PrintOptionsSettings opts,
-    required String displayShop,
-    required String displayFooter,
-    required DateTime printTime,
-    required int paperWidthMm,
+  static void _verticalTable(
+    EscPosBuilder b,
+    Order order,
+    PrintTemplateSettings template,
+    PrintOptionsSettings opts,
+    String displayShop,
+    String displayFooter,
+    DateTime printTime, {
     String? address,
     String? phone,
     required bool showAddress,
   }) {
-    final list = <bp.LineText>[];
-    final lw = _lineWidth(paperWidthMm);
-
-    _appendHeaderBlock(
-      list,
-      displayShop: displayShop,
-      template: template,
-      order: order,
-      printTime: printTime,
-      address: address,
-      phone: phone,
-      showAddress: showAddress,
-      useContactLabel: true,
-    );
+    final lw = _lineWidth(b.paperWidthMm);
+    _header(b, displayShop, template, order, printTime,
+        address: address, phone: phone, showAddress: showAddress);
     if (order.isReturn) {
-      list.add(_text('★ 退 单 ★', center: true, bold: true, zoom: 2));
+      b.text('★ 退 单 ★', align: EscAlign.center, bold: true, zoom: 2);
     }
-    list.add(_divider(lw));
-    list.add(_text('商品    产地  数量  单价  金额'));
-    list.add(_divider(lw));
-
+    b.divider();
+    b.text('商品    产地  数量  单价  金额');
+    b.divider();
     for (var i = 0; i < order.items.length; i++) {
       final it = order.items[i];
       var name = it.productName;
       if (opts.printLineNumber) name = '${i + 1}.$name';
-      list.add(_text(_verticalItemLine(it, name, lw)));
+      b.text(_clip(_verticalItem(it, name), lw));
     }
-
-    list.add(_divider(lw));
-    list.add(_text(
+    b.divider();
+    b.text(
       '合计    ${Formatters.qty(order.totalQuantity)}    ${Formatters.money(order.totalAmount)}',
-    ));
-    list.add(_text(
+    );
+    b.text(
       '收款额: ¥${Formatters.printTotalMoney(order.totalAmount)}',
       bold: true,
-    ));
+    );
     if ((order.remark ?? '').isNotEmpty) {
-      list.add(_text('备注: ${order.remark}'));
+      b.text('备注: ${order.remark}');
     }
-    _appendFooter(list, displayFooter, template);
-    return list;
+    _footer(b, displayFooter);
   }
 
-  static String _verticalItemLine(OrderItem it, String name, int lw) {
-    final line =
-        '$name  ${ReceiptItemHelper.originOrDash(it)}  '
-        '${Formatters.qty(it.quantity)}${it.unit ?? ''}  '
-        '${Formatters.money(it.price)}  ${Formatters.money(it.subtotal)}';
-    return line.length > lw ? line.substring(0, lw) : line;
-  }
-
-  static List<bp.LineText> _horizontalTable({
-    required Order order,
-    required PrintTemplateSettings template,
-    required String displayShop,
-    required String displayFooter,
-    required DateTime printTime,
-    required int paperWidthMm,
-  }) {
-    final list = <bp.LineText>[];
-    final lw = _lineWidth(paperWidthMm);
+  static void _horizontalTable(
+    EscPosBuilder b,
+    Order order,
+    PrintTemplateSettings template,
+    String displayShop,
+    String displayFooter,
+    DateTime printTime,
+  ) {
     if (displayShop.isNotEmpty) {
-      list.add(_text(
-        displayShop,
-        center: true,
-        bold: true,
-        zoom: template.enlargeHeaderFont ? 2 : 1,
-      ));
+      b.text(displayShop,
+          align: EscAlign.center,
+          bold: true,
+          zoom: template.enlargeHeaderFont ? 2 : 1);
     }
-    _appendCustomerBlock(list, order, printTime, useContactLabel: true);
-    list.add(_divider(lw));
-    list.add(_text('商品  单位  数量  单价  金额'));
-    list.add(_divider(lw));
+    _customerBlock(b, order, printTime, useContactLabel: true);
+    b.divider();
+    b.text('商品  单位  数量  单价  金额');
+    b.divider();
     for (final it in order.items) {
-      list.add(_text(
+      b.text(
         '${it.productName}  ${it.unit ?? '-'}  '
         '${Formatters.qty(it.quantity)}  ${Formatters.money(it.price)}  '
         '${Formatters.money(it.subtotal)}',
-      ));
+      );
     }
-    list.add(_divider(lw));
-    list.add(_text('总计大写: ${ChineseAmount.upper(order.totalAmount)}'));
-    list.add(_text(
+    b.divider();
+    b.text('总计大写: ${ChineseAmount.upper(order.totalAmount)}');
+    b.text(
       '总计小写: ¥${Formatters.printTotalMoney(order.totalAmount)}',
       bold: true,
-    ));
-    _appendFooter(list, displayFooter, template);
-    return list;
+    );
+    _footer(b, displayFooter);
   }
 
-  static List<bp.LineText> _paymentReceipt({
-    required Order order,
-    required PrintTemplateSettings template,
-    required String displayShop,
-    required String displayFooter,
-    required DateTime printTime,
-    required int paperWidthMm,
-  }) {
-    final list = <bp.LineText>[];
-    final lw = _lineWidth(paperWidthMm);
-    list.add(_text('收款收据', center: true, bold: true, zoom: 2));
-    _appendCustomerBlock(list, order, printTime, useContactLabel: true);
-    list.add(_divider(lw));
-    list.add(_text('今收到 ${order.customerName ?? ''} 货款'));
-    list.add(_text(ChineseAmount.upper(order.totalAmount), center: true, bold: true, zoom: 2));
-    list.add(_text(
-      '¥${Formatters.printTotalMoney(order.totalAmount)}',
-      center: true,
-      bold: true,
-    ));
-    list.add(_divider(lw));
-    list.add(_text('此据一式两份，双方各执一份', center: true));
-    _appendFooter(list, displayFooter, template);
-    return list;
+  static void _paymentReceipt(
+    EscPosBuilder b,
+    Order order,
+    PrintTemplateSettings template,
+    String displayShop,
+    String displayFooter,
+    DateTime printTime,
+  ) {
+    b.text('收款收据', align: EscAlign.center, bold: true, zoom: 2);
+    _customerBlock(b, order, printTime, useContactLabel: true);
+    b.divider();
+    b.text('今收到 ${order.customerName ?? ''} 货款');
+    b.text(ChineseAmount.upper(order.totalAmount),
+        align: EscAlign.center, bold: true, zoom: 2);
+    b.text('¥${Formatters.printTotalMoney(order.totalAmount)}',
+        align: EscAlign.center, bold: true);
+    b.divider();
+    b.text('此据一式两份，双方各执一份', align: EscAlign.center);
+    _footer(b, displayFooter);
   }
 
-  static void _appendHeaderBlock(
-    List<bp.LineText> list, {
-    required String displayShop,
-    required PrintTemplateSettings template,
-    required Order order,
-    required DateTime printTime,
+  // ============== 公共片段 ==============
+
+  static void _header(
+    EscPosBuilder b,
+    String displayShop,
+    PrintTemplateSettings template,
+    Order order,
+    DateTime printTime, {
     String? address,
     String? phone,
     required bool showAddress,
-    required bool useContactLabel,
   }) {
     if (displayShop.isNotEmpty) {
-      list.add(_text(
-        displayShop,
-        center: true,
-        bold: true,
-        zoom: template.enlargeHeaderFont ? 2 : 1,
-      ));
+      b.text(displayShop,
+          align: EscAlign.center,
+          bold: true,
+          zoom: template.enlargeHeaderFont ? 2 : 1);
     }
     if (showAddress && address != null && address.isNotEmpty) {
-      list.add(_text(address, center: true));
+      b.text(address, align: EscAlign.center);
     }
-    _appendCustomerBlock(
-      list,
-      order,
-      printTime,
-      useContactLabel: useContactLabel,
-      phone: phone,
-    );
+    _customerBlock(b, order, printTime, useContactLabel: true, phone: phone);
   }
 
-  static void _appendCustomerBlock(
-    List<bp.LineText> list,
+  static void _customerBlock(
+    EscPosBuilder b,
     Order order,
     DateTime printTime, {
     required bool useContactLabel,
@@ -270,71 +206,73 @@ class ReceiptBluetoothBuilder {
   }) {
     final customer = order.customerName?.trim();
     if (customer != null && customer.isNotEmpty) {
-      list.add(_text('客户: $customer'));
+      b.text('客户: $customer');
     }
     final contact = order.customerPhone?.trim();
     if (contact != null && contact.isNotEmpty) {
-      list.add(_text('${useContactLabel ? '联系方式' : '电话'}: $contact'));
+      b.text('${useContactLabel ? '联系方式' : '电话'}: $contact');
     } else if (phone != null && phone.isNotEmpty) {
-      list.add(_text('${useContactLabel ? '联系方式' : '电话'}: $phone'));
+      b.text('${useContactLabel ? '联系方式' : '电话'}: $phone');
     }
-    list.add(_text('时间: ${Formatters.dateTime(printTime)}'));
+    b.text('时间: ${Formatters.dateTime(printTime)}');
   }
 
-  static void _appendTotals(List<bp.LineText> list, Order order, int mm) {
-    list.add(_text(
+  static void _totals(EscPosBuilder b, Order order) {
+    b.text(
       '合计    ${Formatters.qty(order.totalQuantity)}    ${Formatters.money(order.totalAmount)}',
-    ));
-    list.add(_text(
+    );
+    b.text(
       '收款额: ¥${Formatters.printTotalMoney(order.totalAmount)}',
       bold: true,
-    ));
+    );
   }
 
-  static void _appendFooter(
-    List<bp.LineText> list,
-    String displayFooter,
-    PrintTemplateSettings template,
-  ) {
-    list.add(bp.LineText(linefeed: 1));
+  static void _footer(EscPosBuilder b, String displayFooter) {
+    b.linefeed();
     if (displayFooter.isNotEmpty) {
-      list.add(_text(displayFooter, center: true));
+      b.text(displayFooter, align: EscAlign.center);
     }
-    list.add(bp.LineText(linefeed: 1));
-    list.add(bp.LineText(linefeed: 1));
-    list.add(bp.LineText(linefeed: 1));
+    b.linefeed(2);
   }
 
-  static String _cashierItemLine(OrderItem it, int lw) {
-    final origin = ReceiptItemHelper.originOrDash(it);
-    final line =
-        '${it.productName}  $origin  ${Formatters.qty(it.quantity)}  '
-        '${Formatters.money(it.price)}  ${Formatters.money(it.subtotal)}';
-    return line.length > lw ? line.substring(0, lw) : line;
-  }
+  // ============== 工具 ==============
 
   static int _lineWidth(int mm) => mm == 80 ? 48 : 32;
 
-  static bp.LineText _divider(int lw) => _text('-' * lw, center: true);
+  static String _cashierItem(OrderItem it) {
+    final origin = ReceiptItemHelper.originOrDash(it);
+    return '${it.productName}  $origin  ${Formatters.qty(it.quantity)}  '
+        '${Formatters.money(it.price)}  ${Formatters.money(it.subtotal)}';
+  }
 
-  static bp.LineText _text(
-    String content, {
-    bool center = false,
-    bool alignRight = false,
-    bool bold = false,
-    int zoom = 1,
-  }) =>
-      bp.LineText(
-        type: bp.LineText.TYPE_TEXT,
-        content: content,
-        weight: bold ? 1 : 0,
-        fontZoom: zoom,
-        align: center
-            ? bp.LineText.ALIGN_CENTER
-            : alignRight
-                ? bp.LineText.ALIGN_RIGHT
-                : bp.LineText.ALIGN_LEFT,
-        linefeed: 1,
-      );
+  static String _verticalItem(OrderItem it, String name) {
+    return '$name  ${ReceiptItemHelper.originOrDash(it)}  '
+        '${Formatters.qty(it.quantity)}${it.unit ?? ''}  '
+        '${Formatters.money(it.price)}  ${Formatters.money(it.subtotal)}';
+  }
 
+  /// 按"可视列宽"裁剪（汉字算 2 列）
+  static String _clip(String line, int lineWidth) {
+    if (_visualWidth(line) <= lineWidth) return line;
+    final sb = StringBuffer();
+    var w = 0;
+    for (final r in line.runes) {
+      final cw = _runeWidth(r);
+      if (w + cw > lineWidth) break;
+      sb.writeCharCode(r);
+      w += cw;
+    }
+    return sb.toString();
+  }
+
+  static int _visualWidth(String s) {
+    var w = 0;
+    for (final r in s.runes) {
+      w += _runeWidth(r);
+    }
+    return w;
+  }
+
+  static int _runeWidth(int r) =>
+      (r >= 0x4E00 && r <= 0x9FFF) || (r >= 0x3000 && r <= 0x303F) ? 2 : 1;
 }

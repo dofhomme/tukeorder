@@ -1,50 +1,39 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:bluetooth_print_v2/bluetooth_print_v2.dart';
-import 'package:bluetooth_print_v2/bluetooth_print_model.dart' as bp;
+import 'package:image/image.dart' as img;
+import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../models/order.dart';
 import '../../models/print_template_settings.dart';
 import '../../utils/formatters.dart';
 import '../../utils/permission_helper.dart';
-import '../../utils/thermal_image_utils.dart';
 import '../advanced_settings_service.dart';
 import '../print_options_service.dart';
 import '../print_template_service.dart';
+import 'esc_pos_builder.dart';
 import 'printer_service.dart';
 import 'receipt_bluetooth_builder.dart';
 import 'receipt_text_renderer.dart';
 
-/// 真实蓝牙打印机实现（仅 Android / iOS）。
+/// 真实蓝牙热敏打印（Android / iOS）。
 ///
-/// 用 `bluetooth_print_v2` 完成扫描、连接、ESC/POS 打印。
+/// 直接调 `print_bluetooth_thermal` 写 ESC/POS 原始字节，
+/// 配合自家 [EscPosBuilder] 完成 GBK 中文输出。
 class BluetoothPrinterService implements PrinterService {
-  BluetoothPrinterService() {
-    _printer.state.listen((state) {
-      _connected = state == BluetoothPrint.CONNECTED;
-      _connectionController.add(_connected);
-    });
-
-    // 转换底层 BluetoothDevice → 中性 PrinterDevice
-    _printer.scanResults.listen((list) {
-      final mapped = list
-          .map((d) => PrinterDevice(name: d.name, address: d.address))
-          .toList();
-      _scanController.add(mapped);
-    });
-  }
+  BluetoothPrinterService();
 
   static const _kLastDeviceAddress = 'printer.last_address';
   static const _kLastDeviceName = 'printer.last_name';
   static const _kPaperWidth = 'printer.paper_width';
 
-  final BluetoothPrint _printer = BluetoothPrint.instance;
+  // 蓝牙 SPP 单包写入上限（不同机型 20~512），分块发送保证可靠。
+  static const _kChunkBytes = 200;
 
-  final _scanController =
-      StreamController<List<PrinterDevice>>.broadcast();
+  final _scanController = StreamController<List<PrinterDevice>>.broadcast();
+  final _scanningController = StreamController<bool>.broadcast();
   final _connectionController = StreamController<bool>.broadcast();
   final _printController = StreamController<PrintPreview>.broadcast();
 
@@ -52,6 +41,8 @@ class BluetoothPrinterService implements PrinterService {
   PrinterDevice? _currentDevice;
   PrintPreview? _lastPreview;
   String? _scanHint;
+  bool _scanning = false;
+  Timer? _connWatch;
 
   @override
   String? get scanHint => _scanHint;
@@ -60,7 +51,7 @@ class BluetoothPrinterService implements PrinterService {
   Stream<List<PrinterDevice>> get scanResults => _scanController.stream;
 
   @override
-  Stream<bool> get isScanning => _printer.isScanning;
+  Stream<bool> get isScanning => _scanningController.stream;
 
   @override
   Stream<bool> get connectionStream => _connectionController.stream;
@@ -85,100 +76,117 @@ class BluetoothPrinterService implements PrinterService {
   @override
   Future<bool> startScan({Duration timeout = const Duration(seconds: 12)}) async {
     _scanHint = null;
+    _scanningController.add(true);
+    _scanning = true;
+
     final perm = await PermissionHelper.requestBluetoothPermissions();
     if (!perm) {
       _scanHint = '未获得蓝牙权限。请到 设置→应用→图可开单打印→权限，打开「附近设备/蓝牙」';
+      _scanningController.add(false);
+      _scanning = false;
       return false;
     }
     try {
-      final available = await _printer.isAvailable;
-      if (available != true) {
-        _scanHint = '本手机不支持蓝牙';
-        return false;
-      }
-      final on = await _printer.isOn;
-      if (on != true) {
+      final ok = await PrintBluetoothThermal.bluetoothEnabled;
+      if (!ok) {
         _scanHint = '请先打开手机蓝牙开关';
+        _scanController.add(const []);
+        _scanningController.add(false);
+        _scanning = false;
         return false;
       }
-      await _printer.startScan(timeout: timeout);
-      _scanHint = '若列表仍为空：请先在手机「设置→蓝牙」里配对打印机（PIN 常见 0000），再点右上角刷新';
+      final list = await PrintBluetoothThermal.pairedBluetooths;
+      final mapped = list
+          .map((d) => PrinterDevice(name: d.name, address: d.macAdress))
+          .toList();
+      _scanController.add(mapped);
+      if (mapped.isEmpty) {
+        _scanHint = '未找到已配对的打印机。请先到「手机设置 → 蓝牙」配对（PIN 常见 0000 / 1234），再回这里刷新。';
+      } else {
+        _scanHint = null;
+      }
+      _scanningController.add(false);
+      _scanning = false;
       return true;
     } catch (e) {
       _scanHint = '扫描失败: $e';
+      _scanningController.add(false);
+      _scanning = false;
       return false;
     }
   }
 
   @override
-  Future<void> stopScan() => _printer.stopScan();
+  Future<void> stopScan() async {
+    if (_scanning) {
+      _scanning = false;
+      _scanningController.add(false);
+    }
+  }
 
   @override
   Future<bool> connect(PrinterDevice device) async {
-    if (device.address == null || device.address!.isEmpty) {
+    final addr = device.address;
+    if (addr == null || addr.isEmpty) {
       _scanHint = '设备地址无效';
       return false;
     }
     try {
-      await stopScan();
-      final native = bp.BluetoothDevice()
-        ..name = device.name
-        ..address = device.address!;
-      await _printer.connect(native);
+      // 先断开旧连接，防止系统层面残留
+      try {
+        await PrintBluetoothThermal.disconnect;
+      } catch (_) {}
 
-      // 等待真正连上（插件 connect 立即返回，状态异步更新）
-      final ok = await _waitConnected(const Duration(seconds: 12));
+      final ok =
+          await PrintBluetoothThermal.connect(macPrinterAddress: addr);
       if (ok) {
+        _connected = true;
         _currentDevice = device;
         await _persistDevice(device);
+        _connectionController.add(true);
         _scanHint = null;
+        _startConnectionWatch();
         return true;
       }
-      _scanHint = '连接超时。请确认：①已在系统蓝牙里配对 ②打印机已开机 ③PIN 试 0000/1234';
+      _scanHint = '连接失败。请确认：①已在系统蓝牙里配对 ②打印机已开机有纸 ③距离较近';
+      _connected = false;
+      _connectionController.add(false);
       return false;
     } catch (e) {
-      _scanHint = '连接失败: $e';
-      print('[Printer] connect error: $e');
+      _scanHint = '连接异常: $e';
+      _connected = false;
+      _connectionController.add(false);
       return false;
     }
   }
 
-  Future<bool> _waitConnected(Duration timeout) async {
-    if (_connected) return true;
-    final completer = Completer<bool>();
-    late StreamSubscription<int> sub;
-    sub = _printer.state.listen((state) {
-      if (state == BluetoothPrint.CONNECTED) {
-        _connected = true;
-        _connectionController.add(true);
-        if (!completer.isCompleted) completer.complete(true);
-      }
+  void _startConnectionWatch() {
+    _connWatch?.cancel();
+    _connWatch = Timer.periodic(const Duration(seconds: 5), (_) async {
+      try {
+        final ok = await PrintBluetoothThermal.connectionStatus;
+        if (ok != _connected) {
+          _connected = ok;
+          _connectionController.add(ok);
+        }
+        if (!ok) {
+          _connWatch?.cancel();
+          _connWatch = null;
+        }
+      } catch (_) {}
     });
-    try {
-      final connected = await _printer.isConnected;
-      if (connected == true) {
-        _connected = true;
-        _connectionController.add(true);
-        return true;
-      }
-      return await completer.future.timeout(
-        timeout,
-        onTimeout: () => false,
-      );
-    } finally {
-      await sub.cancel();
-    }
   }
 
   @override
   Future<void> disconnect() async {
+    _connWatch?.cancel();
+    _connWatch = null;
     try {
-      await _printer.disconnect();
-    } finally {
-      _currentDevice = null;
-      _connected = false;
-      _connectionController.add(false);
-    }
+      await PrintBluetoothThermal.disconnect;
+    } catch (_) {}
+    _currentDevice = null;
+    _connected = false;
+    _connectionController.add(false);
   }
 
   @override
@@ -187,35 +195,9 @@ class BluetoothPrinterService implements PrinterService {
     final addr = prefs.getString(_kLastDeviceAddress);
     final name = prefs.getString(_kLastDeviceName);
     if (addr == null || addr.isEmpty) return false;
-
     final ok = await PermissionHelper.requestBluetoothPermissions();
     if (!ok) return false;
-
-    final completer = Completer<bool>();
-    late StreamSubscription sub;
-    sub = _printer.scanResults.listen((list) async {
-      for (final d in list) {
-        if (d.address == addr) {
-          await _printer.stopScan();
-          await sub.cancel();
-          final connected =
-              await connect(PrinterDevice(name: d.name, address: d.address));
-          if (!completer.isCompleted) completer.complete(connected);
-          return;
-        }
-      }
-    });
-
-    await _printer.startScan(timeout: const Duration(seconds: 6));
-    Future.delayed(const Duration(seconds: 7), () async {
-      if (!completer.isCompleted) {
-        await sub.cancel();
-        completer.complete(false);
-      }
-    });
-
-    print('[Printer] auto reconnect: $name ($addr)');
-    return completer.future;
+    return connect(PrinterDevice(name: name, address: addr));
   }
 
   Future<void> _persistDevice(PrinterDevice device) async {
@@ -226,7 +208,7 @@ class BluetoothPrinterService implements PrinterService {
     await prefs.setString(_kLastDeviceName, device.name ?? '');
   }
 
-  // ============== 纸张设置 ==============
+  // ============== 纸宽 ==============
 
   @override
   Future<int> paperWidth() async {
@@ -240,125 +222,90 @@ class BluetoothPrinterService implements PrinterService {
     await prefs.setInt(_kPaperWidth, mm);
   }
 
-  // ============== 打印 ==============
+  // ============== 打印核心 ==============
 
-  int _lineWidthForPaper(int mm) => mm == 80 ? 48 : 32;
-
-  /// 按纸宽折行，避免单行过长导致热敏机乱码或不换行
-  Iterable<String> _wrapTextLines(String text, int lineWidth) sync* {
-    for (final raw in text.split('\n')) {
-      final line = raw.replaceAll('\r', '');
-      if (line.isEmpty) {
-        yield '';
-        continue;
+  Future<void> _ensureReady() async {
+    final ok = await PrintBluetoothThermal.connectionStatus;
+    if (ok) {
+      if (!_connected) {
+        _connected = true;
+        _connectionController.add(true);
       }
-      var i = 0;
-      while (i < line.length) {
-        final end = i + lineWidth < line.length ? i + lineWidth : line.length;
-        yield line.substring(i, end);
-        i = end;
-      }
-    }
-  }
-
-  bp.LineText _textLine(
-    String content, {
-    bool center = false,
-    bool bold = false,
-    int zoom = 1,
-    int linefeed = 1,
-  }) =>
-      bp.LineText(
-        type: bp.LineText.TYPE_TEXT,
-        content: content,
-        weight: bold ? 1 : 0,
-        fontZoom: zoom,
-        align: center ? bp.LineText.ALIGN_CENTER : bp.LineText.ALIGN_LEFT,
-        linefeed: linefeed,
-      );
-
-  /// 单次 printReceipt（插件每次调用都会初始化+切纸，不可分批）
-  Future<void> _printReceiptOnce(List<bp.LineText> lines) async {
-    if (lines.isEmpty) return;
-    const config = <String, dynamic>{};
-    await _printer.printReceipt(config, lines);
-    // 插件 fire-and-forget，按行数等待 native 线程发完数据
-    final waitMs = (900 + lines.length * 120).clamp(1200, 15000);
-    await Future<void>.delayed(Duration(milliseconds: waitMs));
-  }
-
-  Future<void> _ensureReadyToPrint() async {
-    final pluginConnected = await _printer.isConnected;
-    if (pluginConnected == true) {
-      _connected = true;
-      _connectionController.add(true);
       return;
     }
     if (_currentDevice != null) {
-      final ok = await connect(_currentDevice!);
-      if (ok) {
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-        return;
-      }
+      final reconnected = await connect(_currentDevice!);
+      if (reconnected) return;
     }
     _connected = false;
     _connectionController.add(false);
-    throw StateError('打印机未连接，请重新点「连接」后再试');
+    throw StateError('打印机未连接，请到「打印机」页面重新连接');
+  }
+
+  /// 分块写入 + 间隔，避免蓝牙缓冲溢出。
+  Future<bool> _writeBytes(List<int> data) async {
+    if (data.isEmpty) return true;
+    for (var i = 0; i < data.length; i += _kChunkBytes) {
+      final end =
+          i + _kChunkBytes < data.length ? i + _kChunkBytes : data.length;
+      final chunk = data.sublist(i, end);
+      final ok = await PrintBluetoothThermal.writeBytes(chunk);
+      if (!ok) return false;
+      // 给打印机回执时间；最后一块不等
+      if (end < data.length) {
+        await Future<void>.delayed(const Duration(milliseconds: 35));
+      }
+    }
+    return true;
   }
 
   @override
   Future<void> printSelfTest() async {
-    await _ensureReadyToPrint();
+    await _ensureReady();
     final mm = await paperWidth();
-    final lineWidth = _lineWidthForPaper(mm);
-    final now = Formatters.dateTime(DateTime.now());
-
-    final list = <bp.LineText>[
-      _textLine('图可开单打印', center: true, bold: true, zoom: 2),
-      _textLine('打印机测试页', center: true, bold: true),
-      _textLine('-' * lineWidth, center: true),
-      _textLine(now, center: true),
-      _textLine('纸宽: ${mm}mm', center: true),
-      _textLine('若看到此行，说明中文打印正常', center: true),
-      _textLine('ABCDEFG 1234567890', center: true),
-      bp.LineText(linefeed: 3),
-    ];
-    await _printReceiptOnce(list);
+    final b = EscPosBuilder(paperWidthMm: mm);
+    b.text('图可开单打印', align: EscAlign.center, bold: true, zoom: 2);
+    b.text('打印机测试页', align: EscAlign.center, bold: true);
+    b.divider();
+    b.text(Formatters.dateTime(DateTime.now()), align: EscAlign.center);
+    b.text('纸宽: ${mm}mm', align: EscAlign.center);
+    b.divider();
+    b.text('中文测试：欢迎使用图可开单！', align: EscAlign.center);
+    b.text('英数测试：ABCDEFG 1234567890', align: EscAlign.center);
+    b.text('符号测试：¥ ★ ✓ ※', align: EscAlign.center);
+    b.feedAndFinish();
+    await _writeBytes(b.build());
   }
 
   @override
   Future<bool> printRawText(String text) async {
     if (text.trim().isEmpty) return false;
-    await _ensureReadyToPrint();
+    await _ensureReady();
     final template = await PrintTemplateService.instance.loadWithDefaults();
     final mm = await paperWidth();
-    final lineWidth = _lineWidthForPaper(mm);
-    final list = <bp.LineText>[];
+    final b = EscPosBuilder(paperWidthMm: mm);
 
     if (template.headerTitle.isNotEmpty) {
-      list.add(_textLine(
+      b.text(
         template.headerTitle,
-        center: true,
+        align: EscAlign.center,
         bold: true,
         zoom: template.enlargeHeaderFont ? 2 : 1,
-      ));
+      );
     }
-    final timeStr = Formatters.dateTime(template.effectiveTime);
-    list.add(_textLine(timeStr, center: true));
-    list.add(_textLine('-' * lineWidth, center: true));
-
-    for (final line in _wrapTextLines(text, lineWidth)) {
-      list.add(_textLine(line));
-    }
-
+    b.text(Formatters.dateTime(template.effectiveTime),
+        align: EscAlign.center);
+    b.divider();
+    b.textBlock(text);
     if (template.footerText.isNotEmpty) {
-      list.add(bp.LineText(linefeed: 1));
-      list.add(_textLine(template.footerText, center: true));
+      b.linefeed();
+      b.text(template.footerText, align: EscAlign.center);
     }
-    list.add(bp.LineText(linefeed: 2));
+    b.feedAndFinish();
 
     try {
-      await _printReceiptOnce(list);
+      final ok = await _writeBytes(b.build());
+      if (!ok) return false;
       _lastPreview = PrintPreview(
         order: Order(orderNo: 'CUSTOM', totalAmount: 0, totalQuantity: 0),
         shopName: template.headerTitle,
@@ -369,6 +316,7 @@ class BluetoothPrinterService implements PrinterService {
       _printController.add(_lastPreview!);
       return true;
     } catch (e) {
+      // ignore: avoid_print
       print('[Printer] printRawText error: $e');
       return false;
     }
@@ -383,7 +331,7 @@ class BluetoothPrinterService implements PrinterService {
     String? address,
     String? phone,
   }) async {
-    await _ensureReadyToPrint();
+    await _ensureReady();
 
     final template = await PrintTemplateService.instance.loadWithDefaults();
     await PrintOptionsService.instance.load();
@@ -403,7 +351,7 @@ class BluetoothPrinterService implements PrinterService {
     );
     final mm = await paperWidth();
 
-    var list = ReceiptBluetoothBuilder.build(
+    final receiptBytes = ReceiptBluetoothBuilder.build(
       order: order,
       template: template,
       opts: opts,
@@ -416,13 +364,14 @@ class BluetoothPrinterService implements PrinterService {
     );
 
     try {
-      await _printReceiptOnce(list);
+      final ok = await _writeBytes(receiptBytes);
+      if (!ok) return false;
 
       if (template.printPaymentQr) {
-        final qrLines = await _buildPaymentQrLines(template, mm);
-        if (qrLines.isNotEmpty) {
-          await Future<void>.delayed(const Duration(milliseconds: 800));
-          await _printReceiptOnce(qrLines);
+        final qrBytes = await _buildPaymentQrBytes(template, mm);
+        if (qrBytes.isNotEmpty) {
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          await _writeBytes(qrBytes);
         }
       }
 
@@ -450,51 +399,47 @@ class BluetoothPrinterService implements PrinterService {
       _printController.add(_lastPreview!);
       return true;
     } catch (e) {
+      // ignore: avoid_print
       print('[Printer] print error: $e');
       return false;
     }
   }
 
-  Future<List<bp.LineText>> _buildPaymentQrLines(
+  Future<Uint8List> _buildPaymentQrBytes(
     PrintTemplateSettings template,
     int paperWidthMm,
   ) async {
-    final list = <bp.LineText>[];
+    final b = EscPosBuilder(paperWidthMm: paperWidthMm);
+    var added = false;
 
-    Future<void> addOne(String? path, String label) async {
+    void addOne(String? path, String label) {
       if (path == null || path.isEmpty) return;
+      final file = File(path);
+      if (!file.existsSync()) return;
       try {
-        final file = File(path);
-        if (!file.existsSync()) return;
         final raw = file.readAsBytesSync();
-        final prepared = ThermalImageUtils.prepareQrForPrint(
-          raw,
-          paperWidthMm: paperWidthMm,
-        );
-        if (prepared == null || prepared.isEmpty) return;
-        list.add(bp.LineText(linefeed: 1));
-        list.add(bp.LineText(
-          type: bp.LineText.TYPE_TEXT,
-          content: label,
-          align: bp.LineText.ALIGN_CENTER,
-          linefeed: 1,
-        ));
-        list.add(bp.LineText(
-          type: bp.LineText.TYPE_IMAGE,
-          content: base64Encode(prepared),
-          align: bp.LineText.ALIGN_CENTER,
-          linefeed: 2,
-        ));
+        final decoded = img.decodeImage(raw);
+        if (decoded == null) return;
+        // 控制收款码大小，58mm 约 240px，80mm 约 320px
+        final target = paperWidthMm >= 80 ? 320 : 240;
+        final resized = img.copyResize(decoded,
+            width: target, height: target, interpolation: img.Interpolation.average);
+        b.linefeed();
+        b.text(label, align: EscAlign.center, bold: true);
+        b.image(resized);
+        added = true;
       } catch (e) {
+        // ignore: avoid_print
         print('[Printer] payment qr error ($label): $e');
       }
     }
 
-    await addOne(template.wechatQrPath, '微信收款');
-    await addOne(template.alipayQrPath, '支付宝收款');
-    if (list.isNotEmpty) {
-      list.add(bp.LineText(linefeed: 2));
+    addOne(template.wechatQrPath, '微信收款');
+    addOne(template.alipayQrPath, '支付宝收款');
+    if (added) {
+      b.feedAndFinish();
+      return b.build();
     }
-    return list;
+    return Uint8List(0);
   }
 }

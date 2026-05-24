@@ -2,7 +2,7 @@ import 'dart:async';
 
 import '../../models/order.dart';
 
-/// 抽象的"打印机设备"（屏蔽底层 bluetooth_print_v2 的 BluetoothDevice）
+/// 抽象的"打印机设备"（屏蔽底层 print_bluetooth_thermal 的 BluetoothInfo）
 class PrinterDevice {
   final String? name;
   final String? address;

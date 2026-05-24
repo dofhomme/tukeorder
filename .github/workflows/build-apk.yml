@@ -53,14 +53,11 @@ jobs:
       - name: 拉取依赖
         run: flutter pub get
 
-      - name: 修补 bluetooth_print_v2（jcenter / 旧 Gradle 兼容）
-        run: bash tool/patch_android_plugins.sh
-
-      - name: 校验蓝牙插件 import（必须是 bluetooth_print_v2）
+      - name: 校验蓝牙打印 import（必须是 print_bluetooth_thermal）
         run: |
-          grep -q "package:bluetooth_print_v2/" lib/services/printer/bluetooth_printer_service.dart
-          ! grep -q "package:bluetooth_print/" lib/services/printer/bluetooth_printer_service.dart
-          echo "bluetooth_print_v2 imports OK"
+          grep -q "package:print_bluetooth_thermal/" lib/services/printer/bluetooth_printer_service.dart
+          ! grep -q "package:bluetooth_print_v2/" lib/services/printer/bluetooth_printer_service.dart
+          echo "print_bluetooth_thermal imports OK"
 
       - name: 静态检查
         run: flutter analyze lib test --no-fatal-infos
