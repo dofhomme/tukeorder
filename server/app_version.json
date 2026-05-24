@@ -1,7 +1,7 @@
 {
-  "version": "1.0.6",
-  "build": 7,
+  "version": "1.0.7",
+  "build": 8,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "V1.0.6：蓝牙小票打印修复、客户管理与云端同步"
+  "notes": "1. 新增 Windows 电脑版安装包（与手机端共用同一账号、同步商品与订单）\n2. 蓝牙设备列表新增打印机自动识别与分组，真打印机置顶显示\n3. 新增「找回丢失的打印机」引导，应对换电池、长时间未连接等情况\n4. 多项稳定性改进"
 }

@@ -28,8 +28,10 @@ $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 Set-Location $root
 
 # ---------- 1. 读 pubspec.yaml ----------
+# 关键：必须显式指定 -Encoding UTF8，否则 Windows PowerShell 5.x 默认按 ANSI(GBK)
+# 读取 UTF-8 文件，会把中文字符破坏成乱码后再以 UTF-8 写回。
 $pubspecPath = 'pubspec.yaml'
-$pubspec = Get-Content $pubspecPath -Raw
+$pubspec = Get-Content $pubspecPath -Raw -Encoding UTF8
 if ($pubspec -notmatch '(?m)^version:\s*(\d+)\.(\d+)\.(\d+)\+(\d+)') {
     Write-Host '❌ pubspec.yaml 中找不到 X.Y.Z+N 格式的 version' -ForegroundColor Red
     exit 1
@@ -70,7 +72,7 @@ Write-Host '  ✔ pubspec.yaml'
 # ---------- 4. 更新 app_config.dart ----------
 $configPath = 'lib/config/app_config.dart'
 if (Test-Path $configPath) {
-    $c = Get-Content $configPath -Raw
+    $c = Get-Content $configPath -Raw -Encoding UTF8
     $c = $c -replace "static const String appVersion = '[^']*';", "static const String appVersion = '$newVersion';"
     $c = $c -replace 'static const int buildNumber = \d+;', "static const int buildNumber = $newBuild;"
     Write-Utf8NoBom -Path $configPath -Content $c
@@ -107,15 +109,16 @@ $noteLine
 "@
 
 if (Test-Path $changelogPath) {
-    $old = Get-Content $changelogPath -Raw
+    $old = Get-Content $changelogPath -Raw -Encoding UTF8
     # 在第一个 "## [" 之前插入
     if ($old -match '(?ms)^(.*?)(\r?\n## \[)') {
         $head = $matches[1]
         $tail = $old.Substring($head.Length)
         $newContent = $head + "`n$entry" + $tail
-        Set-Content -Path $changelogPath -Value $newContent -NoNewline
+        Write-Utf8NoBom -Path $changelogPath -Content $newContent
     } else {
-        Add-Content -Path $changelogPath -Value "`n$entry"
+        $merged = $old + "`n$entry"
+        Write-Utf8NoBom -Path $changelogPath -Content $merged
     }
     Write-Host '  ✔ CHANGELOG.md'
 }

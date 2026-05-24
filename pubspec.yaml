@@ -1,7 +1,7 @@
 name: kaidan_printer
 description: "?????? App ? ?????? + ????? + ??????"
 publish_to: 'none'
-version: 1.0.6+7
+version: 1.0.7+8
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -31,8 +31,8 @@ dependencies:
   qr: ^4.0.0
   image: ^4.8.0
 
-  # Windows 桌面端蓝牙热敏打印（仅在 Windows 构建时编译 native，
-  # Android/iOS 构建会跳过其 Win32 SPP 部分）。
+  # Windows 妗岄潰绔摑鐗欑儹鏁忔墦鍗帮紙浠呭湪 Windows 鏋勫缓鏃剁紪璇?native锛?
+  # Android/iOS 鏋勫缓浼氳烦杩囧叾 Win32 SPP 閮ㄥ垎锛夈€?
   flutter_thermal_printer_windows: ^0.0.1
 
 dev_dependencies:
@@ -40,7 +40,7 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^4.0.0
   flutter_launcher_icons: ^0.14.3
-  # 桌面/Web 预览仅在开发时使用，不进 Android APK
+  # 妗岄潰/Web 棰勮浠呭湪寮€鍙戞椂浣跨敤锛屼笉杩?Android APK
   sqflite_common_ffi: ^2.3.3
   sqflite_common_ffi_web: ^0.4.5+1
 
@@ -55,5 +55,5 @@ flutter_launcher_icons:
 
 flutter:
   uses-material-design: true
-  # 注意：web/sqlite3.wasm 仅供 Web 预览使用，
-  # 通过 web/index.html 直接由浏览器加载，不打包进 Android/iOS APK 以减小体积。
+  # 娉ㄦ剰锛歸eb/sqlite3.wasm 浠呬緵 Web 棰勮浣跨敤锛?
+  # 閫氳繃 web/index.html 鐩存帴鐢辨祻瑙堝櫒鍔犺浇锛屼笉鎵撳寘杩?Android/iOS APK 浠ュ噺灏忎綋绉€?
