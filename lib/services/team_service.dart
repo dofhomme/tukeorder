@@ -62,30 +62,16 @@ class TeamService {
     await restoreCachedProfile();
   }
 
-  /// 登录后同步前确保团队角色（网络失败时按老板处理）
+  /// 登录后同步前确保团队角色：
+  /// - 优先使用云端 `/team/me` 的最新角色；
+  /// - 网络失败但本地有缓存角色 → 沿用缓存；
+  /// - 缓存也没有 → 保持 `TeamRole.none`（**绝不**再默认成 owner，
+  ///   否则成员断网会误获老板权限，泄露老板的商品/订单/店铺数据）。
   Future<void> ensureProfileForSync() async {
     await restoreCachedProfile();
-    final refresh = await refreshProfile();
-    if (PermissionService.profile.role != TeamRole.none) return;
-
-    if (!await AuthService.instance.isLoggedIn) return;
-
-    final userId = await AuthService.instance.userId;
-    final phone = await AuthService.instance.loggedInPhone;
-    if (userId == null) return;
-
-    await _saveProfile(TeamProfile(
-      role: TeamRole.owner,
-      userId: userId,
-      phone: phone,
-      displayName: phone ?? '',
-      ownerUserId: userId,
-      ownerPhone: phone,
-      isAdmin: await AuthService.instance.isAdmin,
-    ));
-    if (refresh.error != null) {
-      print('[Team] refreshProfile failed, fallback owner: ${refresh.error}');
-    }
+    await refreshProfile();
+    // 不再做任何 owner fallback：调用方应通过 PermissionService 判断
+    // 当 role == none 时阻断需权限的写操作并提示用户检查网络后重试。
   }
 
   Future<({bool ok, String? error})> refreshProfile() async {
@@ -601,7 +587,13 @@ class TeamService {
     );
   }
 
-  /// 双向同步云端数据：老板上传本地后拉取；成员上传订单后拉取
+  /// 双向同步云端数据：老板上传本地后拉取；成员上传订单后拉取。
+  ///
+  /// 关键修复：
+  /// - 老板 push 硬失败时仍执行 pull 会用残缺的云端快照覆盖本地。
+  ///   现在 push 失败则**立即返回**，让用户先解决上传问题再拉取，
+  ///   避免本地未上传完的订单被云端版本「清零」。
+  /// - 成员订单上传失败不阻塞拉取（订单是增量上传，不会破坏本地）。
   Future<({bool ok, String? error, String? message})> syncCloudData() async {
     if (!await AuthService.instance.isLoggedIn) {
       return (ok: false, error: '未登录', message: null);
@@ -619,11 +611,15 @@ class TeamService {
 
     if (profile.isOwner) {
       final push = await pushAllToCloud();
-      if (push.ok) {
-        if (push.summary.isNotEmpty) parts.add(push.summary);
-      } else {
-        parts.add('上传失败：${push.error ?? "未知错误"}');
+      if (!push.ok) {
+        // 上传失败时拒绝拉取，否则会用云端旧版覆盖本地新数据
+        return (
+          ok: false,
+          error: push.error ?? '上传失败',
+          message: '上传失败：${push.error ?? "未知错误"}',
+        );
       }
+      if (push.summary.isNotEmpty) parts.add(push.summary);
     } else if (profile.isMember) {
       final orders = await uploadAllLocalOrders();
       if (orders.count > 0) {

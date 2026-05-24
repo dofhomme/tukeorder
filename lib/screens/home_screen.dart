@@ -107,14 +107,12 @@ class HomeScreen extends StatelessWidget {
     }
 
     final shop = await ShopSettingsService.instance.load();
-    // 抬头/足部/模版类型以「打印模版设置」为准；店铺仅提供 Logo、地址、电话
-    final ok = await Printer.instance.printOrder(
-      order,
-      logoPath: shop.logoPath,
-      address: shop.address,
-      phone: shop.phone,
-    );
-    if (ok && opts.autoSaveOrderAfterPrint) {
+
+    // 关键修复：原逻辑允许「打印但不保存」，会出现「小票出了但订单历史
+    // / 云端 / 库存全部丢失」的严重业务漏洞。改为：除非用户显式关闭
+    // 「打印后自动保存」，否则**先保存再打印**，确保即使打印中途故障也有
+    // 落地数据；用户显式关闭时则强提示后再打印。
+    if (opts.autoSaveOrderAfterPrint) {
       await DatabaseService.instance.saveOrder(order);
       if (context.mounted) {
         await _maybeAutoStockAdjust(context, order);
@@ -124,11 +122,20 @@ class HomeScreen extends StatelessWidget {
         _toast(context, '已保存到本机；云端：${cloud.error ?? "上传失败"}');
       }
     }
+
+    // 抬头/足部/模版类型以「打印模版设置」为准；店铺仅提供 Logo、地址、电话
+    final ok = await Printer.instance.printOrder(
+      order,
+      logoPath: shop.logoPath,
+      address: shop.address,
+      phone: shop.phone,
+    );
     if (context.mounted) {
+      final suffix = opts.autoSaveOrderAfterPrint ? '' : '（未保存到订单）';
       _toast(
         context,
         ok
-            ? (order.isReturn ? '退单打印完成' : '打印完成')
+            ? '${order.isReturn ? "退单打印完成" : "打印完成"}$suffix'
             : '打印失败',
       );
     }

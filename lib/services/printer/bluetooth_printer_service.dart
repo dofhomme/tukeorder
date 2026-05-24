@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -43,6 +43,22 @@ class BluetoothPrinterService implements PrinterService {
   String? _scanHint;
   bool _scanning = false;
   Timer? _connWatch;
+  bool _watchChecking = false;
+
+  // 串行化所有蓝牙写操作（connect/disconnect/print），
+  // 防止打印中途被「连接/断开/测试页」打断造成 ESC/POS 字节流交错乱码。
+  Future<void> _opChain = Future<void>.value();
+  Future<T> _runExclusive<T>(Future<T> Function() task) {
+    final completer = Completer<T>();
+    _opChain = _opChain.then((_) async {
+      try {
+        completer.complete(await task());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 
   @override
   String? get scanHint => _scanHint;
@@ -125,44 +141,47 @@ class BluetoothPrinterService implements PrinterService {
   }
 
   @override
-  Future<bool> connect(PrinterDevice device) async {
-    final addr = device.address;
-    if (addr == null || addr.isEmpty) {
-      _scanHint = '设备地址无效';
-      return false;
-    }
-    try {
-      // 先断开旧连接，防止系统层面残留
-      try {
-        await PrintBluetoothThermal.disconnect;
-      } catch (_) {}
+  Future<bool> connect(PrinterDevice device) => _runExclusive(() async {
+        final addr = device.address;
+        if (addr == null || addr.isEmpty) {
+          _scanHint = '设备地址无效';
+          return false;
+        }
+        try {
+          // 先断开旧连接，防止系统层面残留
+          try {
+            await PrintBluetoothThermal.disconnect;
+          } catch (_) {}
 
-      final ok =
-          await PrintBluetoothThermal.connect(macPrinterAddress: addr);
-      if (ok) {
-        _connected = true;
-        _currentDevice = device;
-        await _persistDevice(device);
-        _connectionController.add(true);
-        _scanHint = null;
-        _startConnectionWatch();
-        return true;
-      }
-      _scanHint = '连接失败。请确认：①已在系统蓝牙里配对 ②打印机已开机有纸 ③距离较近';
-      _connected = false;
-      _connectionController.add(false);
-      return false;
-    } catch (e) {
-      _scanHint = '连接异常: $e';
-      _connected = false;
-      _connectionController.add(false);
-      return false;
-    }
-  }
+          final ok =
+              await PrintBluetoothThermal.connect(macPrinterAddress: addr);
+          if (ok) {
+            _connected = true;
+            _currentDevice = device;
+            await _persistDevice(device);
+            _connectionController.add(true);
+            _scanHint = null;
+            _startConnectionWatch();
+            return true;
+          }
+          _scanHint = '连接失败。请确认：①已在系统蓝牙里配对 ②打印机已开机有纸 ③距离较近';
+          _connected = false;
+          _connectionController.add(false);
+          return false;
+        } catch (e) {
+          _scanHint = '连接异常: $e';
+          _connected = false;
+          _connectionController.add(false);
+          return false;
+        }
+      });
 
   void _startConnectionWatch() {
     _connWatch?.cancel();
     _connWatch = Timer.periodic(const Duration(seconds: 5), (_) async {
+      // 避免上次检查未结束、定时器又触发新一次，造成两路并发查询蓝牙状态
+      if (_watchChecking) return;
+      _watchChecking = true;
       try {
         final ok = await PrintBluetoothThermal.connectionStatus;
         if (ok != _connected) {
@@ -173,21 +192,25 @@ class BluetoothPrinterService implements PrinterService {
           _connWatch?.cancel();
           _connWatch = null;
         }
-      } catch (_) {}
+      } catch (_) {
+        // ignore: 蓝牙状态查询失败不影响业务
+      } finally {
+        _watchChecking = false;
+      }
     });
   }
 
   @override
-  Future<void> disconnect() async {
-    _connWatch?.cancel();
-    _connWatch = null;
-    try {
-      await PrintBluetoothThermal.disconnect;
-    } catch (_) {}
-    _currentDevice = null;
-    _connected = false;
-    _connectionController.add(false);
-  }
+  Future<void> disconnect() => _runExclusive(() async {
+        _connWatch?.cancel();
+        _connWatch = null;
+        try {
+          await PrintBluetoothThermal.disconnect;
+        } catch (_) {}
+        _currentDevice = null;
+        _connected = false;
+        _connectionController.add(false);
+      });
 
   @override
   Future<bool> tryAutoReconnect() async {
@@ -260,67 +283,69 @@ class BluetoothPrinterService implements PrinterService {
   }
 
   @override
-  Future<void> printSelfTest() async {
-    await _ensureReady();
-    final mm = await paperWidth();
-    final b = EscPosBuilder(paperWidthMm: mm);
-    b.text('图可开单打印', align: EscAlign.center, bold: true, zoom: 2);
-    b.text('打印机测试页', align: EscAlign.center, bold: true);
-    b.divider();
-    b.text(Formatters.dateTime(DateTime.now()), align: EscAlign.center);
-    b.text('纸宽: ${mm}mm', align: EscAlign.center);
-    b.divider();
-    b.text('中文测试：欢迎使用图可开单！', align: EscAlign.center);
-    b.text('英数测试：ABCDEFG 1234567890', align: EscAlign.center);
-    b.text('符号测试：¥ ★ ✓ ※', align: EscAlign.center);
-    b.feedAndFinish();
-    await _writeBytes(b.build());
-  }
+  Future<void> printSelfTest() => _runExclusive(() async {
+        await _ensureReady();
+        final mm = await paperWidth();
+        final b = EscPosBuilder(paperWidthMm: mm);
+        b.text('图可开单打印', align: EscAlign.center, bold: true, zoom: 2);
+        b.text('打印机测试页', align: EscAlign.center, bold: true);
+        b.divider();
+        b.text(Formatters.dateTime(DateTime.now()), align: EscAlign.center);
+        b.text('纸宽: ${mm}mm', align: EscAlign.center);
+        b.divider();
+        b.text('中文测试：欢迎使用图可开单！', align: EscAlign.center);
+        b.text('英数测试：ABCDEFG 1234567890', align: EscAlign.center);
+        b.text('符号测试：¥ ★ ✓ ※', align: EscAlign.center);
+        b.feedAndFinish();
+        await _writeBytes(b.build());
+      });
 
   @override
-  Future<bool> printRawText(String text) async {
-    if (text.trim().isEmpty) return false;
-    await _ensureReady();
-    final template = await PrintTemplateService.instance.loadWithDefaults();
-    final mm = await paperWidth();
-    final b = EscPosBuilder(paperWidthMm: mm);
+  Future<bool> printRawText(String text) => _runExclusive(() async {
+        if (text.trim().isEmpty) return false;
+        await _ensureReady();
+        final template =
+            await PrintTemplateService.instance.loadWithDefaults();
+        final mm = await paperWidth();
+        final b = EscPosBuilder(paperWidthMm: mm);
 
-    if (template.headerTitle.isNotEmpty) {
-      b.text(
-        template.headerTitle,
-        align: EscAlign.center,
-        bold: true,
-        zoom: template.enlargeHeaderFont ? 2 : 1,
-      );
-    }
-    b.text(Formatters.dateTime(template.effectiveTime),
-        align: EscAlign.center);
-    b.divider();
-    b.textBlock(text);
-    if (template.footerText.isNotEmpty) {
-      b.linefeed();
-      b.text(template.footerText, align: EscAlign.center);
-    }
-    b.feedAndFinish();
+        if (template.headerTitle.isNotEmpty) {
+          b.text(
+            template.headerTitle,
+            align: EscAlign.center,
+            bold: true,
+            zoom: template.enlargeHeaderFont ? 2 : 1,
+          );
+        }
+        b.text(Formatters.dateTime(template.effectiveTime),
+            align: EscAlign.center);
+        b.divider();
+        b.textBlock(text);
+        if (template.footerText.isNotEmpty) {
+          b.linefeed();
+          b.text(template.footerText, align: EscAlign.center);
+        }
+        b.feedAndFinish();
 
-    try {
-      final ok = await _writeBytes(b.build());
-      if (!ok) return false;
-      _lastPreview = PrintPreview(
-        order: Order(orderNo: 'CUSTOM', totalAmount: 0, totalQuantity: 0),
-        shopName: template.headerTitle,
-        footer: template.footerText,
-        paperWidth: mm,
-        text: text,
-      );
-      _printController.add(_lastPreview!);
-      return true;
-    } catch (e) {
-      // ignore: avoid_print
-      print('[Printer] printRawText error: $e');
-      return false;
-    }
-  }
+        try {
+          final ok = await _writeBytes(b.build());
+          if (!ok) return false;
+          _lastPreview = PrintPreview(
+            order: Order(orderNo: 'CUSTOM', totalAmount: 0, totalQuantity: 0),
+            shopName: template.headerTitle,
+            footer: template.footerText,
+            paperWidth: mm,
+            text: text,
+          );
+          _printController.add(_lastPreview!);
+          return true;
+        } catch (e) {
+          if (kDebugMode) {
+            debugPrint('[Printer] printRawText error: $e');
+          }
+          return false;
+        }
+      });
 
   @override
   Future<bool> printOrder(
@@ -330,80 +355,83 @@ class BluetoothPrinterService implements PrinterService {
     String? logoPath,
     String? address,
     String? phone,
-  }) async {
-    await _ensureReady();
+  }) =>
+      _runExclusive(() async {
+        await _ensureReady();
 
-    final template = await PrintTemplateService.instance.loadWithDefaults();
-    await PrintOptionsService.instance.load();
-    await AdvancedSettingsService.instance.load();
-    final opts = PrintOptionsService.instance.current;
-    final adv = AdvancedSettingsService.instance.current;
-    final displayShop = template.headerTitle.isNotEmpty
-        ? template.headerTitle
-        : (shopName?.trim() ?? '');
-    final displayFooter = template.footerText.isNotEmpty
-        ? template.footerText
-        : (footer?.trim() ?? '');
-    final printTime = Formatters.receiptPrintTime(
-      orderCreatedAt: order.createdAt,
-      templatePrintTime: template.printTime,
-      useTemplateTimeOption: adv.printTime,
-    );
-    final mm = await paperWidth();
+        final template =
+            await PrintTemplateService.instance.loadWithDefaults();
+        await PrintOptionsService.instance.load();
+        await AdvancedSettingsService.instance.load();
+        final opts = PrintOptionsService.instance.current;
+        final adv = AdvancedSettingsService.instance.current;
+        final displayShop = template.headerTitle.isNotEmpty
+            ? template.headerTitle
+            : (shopName?.trim() ?? '');
+        final displayFooter = template.footerText.isNotEmpty
+            ? template.footerText
+            : (footer?.trim() ?? '');
+        final printTime = Formatters.receiptPrintTime(
+          orderCreatedAt: order.createdAt,
+          templatePrintTime: template.printTime,
+          useTemplateTimeOption: adv.printTime,
+        );
+        final mm = await paperWidth();
 
-    final receiptBytes = ReceiptBluetoothBuilder.build(
-      order: order,
-      template: template,
-      opts: opts,
-      displayShop: displayShop,
-      displayFooter: displayFooter,
-      printTime: printTime,
-      paperWidthMm: mm,
-      address: address,
-      phone: phone,
-    );
+        final receiptBytes = ReceiptBluetoothBuilder.build(
+          order: order,
+          template: template,
+          opts: opts,
+          displayShop: displayShop,
+          displayFooter: displayFooter,
+          printTime: printTime,
+          paperWidthMm: mm,
+          address: address,
+          phone: phone,
+        );
 
-    try {
-      final ok = await _writeBytes(receiptBytes);
-      if (!ok) return false;
+        try {
+          final ok = await _writeBytes(receiptBytes);
+          if (!ok) return false;
 
-      if (template.printPaymentQr) {
-        final qrBytes = await _buildPaymentQrBytes(template, mm);
-        if (qrBytes.isNotEmpty) {
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-          await _writeBytes(qrBytes);
+          if (template.printPaymentQr) {
+            final qrBytes = await _buildPaymentQrBytes(template, mm);
+            if (qrBytes.isNotEmpty) {
+              await Future<void>.delayed(const Duration(milliseconds: 200));
+              await _writeBytes(qrBytes);
+            }
+          }
+
+          final text = ReceiptTextRenderer.render(
+            order,
+            template: template.template,
+            shopName: displayShop,
+            footer: displayFooter,
+            address: address,
+            phone: phone,
+            paperWidth: mm,
+            printTime: printTime,
+            enlargeHeader: template.enlargeHeaderFont,
+            printPaymentQr: template.printPaymentQr,
+            hasWechatQr: template.hasWechatQr,
+            hasAlipayQr: template.hasAlipayQr,
+          );
+          _lastPreview = PrintPreview(
+            order: order,
+            shopName: displayShop,
+            footer: displayFooter,
+            paperWidth: mm,
+            text: text,
+          );
+          _printController.add(_lastPreview!);
+          return true;
+        } catch (e) {
+          if (kDebugMode) {
+            debugPrint('[Printer] print error: $e');
+          }
+          return false;
         }
-      }
-
-      final text = ReceiptTextRenderer.render(
-        order,
-        template: template.template,
-        shopName: displayShop,
-        footer: displayFooter,
-        address: address,
-        phone: phone,
-        paperWidth: mm,
-        printTime: printTime,
-        enlargeHeader: template.enlargeHeaderFont,
-        printPaymentQr: template.printPaymentQr,
-        hasWechatQr: template.hasWechatQr,
-        hasAlipayQr: template.hasAlipayQr,
-      );
-      _lastPreview = PrintPreview(
-        order: order,
-        shopName: displayShop,
-        footer: displayFooter,
-        paperWidth: mm,
-        text: text,
-      );
-      _printController.add(_lastPreview!);
-      return true;
-    } catch (e) {
-      // ignore: avoid_print
-      print('[Printer] print error: $e');
-      return false;
-    }
-  }
+      });
 
   Future<Uint8List> _buildPaymentQrBytes(
     PrintTemplateSettings template,
@@ -429,8 +457,9 @@ class BluetoothPrinterService implements PrinterService {
         b.image(resized);
         added = true;
       } catch (e) {
-        // ignore: avoid_print
-        print('[Printer] payment qr error ($label): $e');
+        if (kDebugMode) {
+          debugPrint('[Printer] payment qr error ($label): $e');
+        }
       }
     }
 

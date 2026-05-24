@@ -59,6 +59,14 @@ class CustomerService {
     await prefs.setString(_key, encoded);
   }
 
+  /// 换账号时彻底清空本地客户库 + 最近选用记录
+  Future<void> wipeAll() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_key);
+    await prefs.remove(_recentUsedKey);
+    await prefs.remove(_hiddenRecentKey);
+  }
+
   Future<Customer> add({required String name, String? phone}) async {
     final list = await _loadRaw();
     final c = Customer(

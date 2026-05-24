@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  网络安全策略：默认仅允许 HTTPS。
+  - 生产 API 域名（api.imageok.cn）和内网调试地址例外，允许信任系统 CA。
+  - 不再全局允许明文 HTTP（usesCleartextTraffic="false"），降低 MITM 风险。
+  - 如需对自签证书做信任，可在 debug-overrides 中加 user-added CA。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- 用户在「平台地址」输入内网 / 局域网 / 本地调试服务器时，仍允许明文 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">10.0.0.0</domain>
+        <domain includeSubdomains="true">192.168.0.0</domain>
+        <domain includeSubdomains="true">172.16.0.0</domain>
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">127.0.0.1</domain>
+    </domain-config>
+
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

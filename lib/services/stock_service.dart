@@ -33,6 +33,9 @@ class StockOrderAdjustResult {
 typedef StockOrderOutResult = StockOrderAdjustResult;
 
 /// 商品库存与出入库
+///
+/// 关键改动：所有库存增减都通过 `DatabaseService.adjustStockAtomic` 在单一事务
+/// 内完成（条件 UPDATE + 流水写入），避免并发开单/快速点击导致超卖。
 class StockService {
   StockService._();
   static final StockService instance = StockService._();
@@ -55,13 +58,6 @@ class StockService {
   }) async {
     if (quantity <= 0) {
       return const StockAdjustResult(ok: false, message: '数量须大于 0');
-    }
-    final before = product.stock ?? 0;
-    if (before < quantity) {
-      return StockAdjustResult(
-        ok: false,
-        message: '库存不足（当前 $before）',
-      );
     }
     return _apply(product, -quantity, StockMovementType.stockOut, remark: remark);
   }
@@ -93,39 +89,24 @@ class StockService {
         continue;
       }
 
-      if (qty > 0) {
-        final before = product.stock ?? 0;
-        if (before < qty) {
-          warnings.add('${product.name} 库存不足（当前 $before，需 $qty）');
-          continue;
-        }
-        final res = await _apply(
-          product,
-          -qty,
-          StockMovementType.orderOut,
-          remark: '订单自动出库',
-          orderNo: order.orderNo,
-        );
-        if (res.ok) {
-          adjusted++;
-          product = res.product ?? product;
-        } else {
-          warnings.add('${product.name}: ${res.message ?? "出库失败"}');
-        }
+      final type = qty > 0
+          ? StockMovementType.orderOut
+          : StockMovementType.orderReturn;
+      final remark = qty > 0
+          ? '订单自动出库'
+          : (order.isReturn ? '退单自动入库' : '退货自动入库');
+
+      final res = await _apply(
+        product,
+        -qty, // 卖出为正数量 → 库存 -qty；退货为负数量 → 库存 +qty
+        type,
+        remark: remark,
+        orderNo: order.orderNo,
+      );
+      if (res.ok) {
+        adjusted++;
       } else {
-        final inQty = qty.abs();
-        final res = await _apply(
-          product,
-          inQty,
-          StockMovementType.orderReturn,
-          remark: order.isReturn ? '退单自动入库' : '退货自动入库',
-          orderNo: order.orderNo,
-        );
-        if (res.ok) {
-          adjusted++;
-        } else {
-          warnings.add('${product.name}: ${res.message ?? "入库失败"}');
-        }
+        warnings.add('${product.name}: ${res.message ?? "调整失败"}');
       }
     }
 
@@ -162,31 +143,22 @@ class StockService {
     if (product.id == null) {
       return const StockAdjustResult(ok: false, message: '商品数据无效');
     }
-
-    final before = product.stock ?? 0;
-    final after = before + delta;
-    if (after < 0) {
-      return StockAdjustResult(ok: false, message: '库存不足（当前 $before）');
+    if (delta == 0) {
+      return StockAdjustResult(ok: true, product: product);
     }
-
-    final updated = product.copyWith(stock: after);
-    await DatabaseService.instance.updateProduct(updated);
-
-    await DatabaseService.instance.insertStockMovement(
-      StockMovement(
-        productId: product.id,
-        productCode: product.code,
-        productName: product.name,
-        type: type,
-        quantity: delta.abs(),
-        stockBefore: before,
-        stockAfter: after,
-        remark: remark,
-        orderNo: orderNo,
-        createdAt: DateTime.now(),
-      ),
+    final res = await DatabaseService.instance.adjustStockAtomic(
+      productId: product.id!,
+      delta: delta,
+      type: type,
+      remark: remark,
+      orderNo: orderNo,
     );
-
-    return StockAdjustResult(ok: true, product: updated);
+    if (!res.ok) {
+      return StockAdjustResult(ok: false, message: res.message);
+    }
+    return StockAdjustResult(
+      ok: true,
+      product: product.copyWith(stock: res.after),
+    );
   }
 }

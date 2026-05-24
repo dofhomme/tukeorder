@@ -127,10 +127,22 @@ class AppUpdateService {
       return await openDownload(target);
     }
 
+    // 按 file_paths.xml 收窄到 apk/ 子目录（与 FileProvider 暴露范围一致），
+    // 避免暴露应用其它私有文件给安装器。
     final dir = await getTemporaryDirectory();
-    final file = File('${dir.path}/tukorder_update.apk');
+    final apkDir = Directory('${dir.path}/apk');
+    if (!await apkDir.exists()) {
+      await apkDir.create(recursive: true);
+    }
+    final file = File('${apkDir.path}/tukorder_update.apk');
     if (await file.exists()) {
       await file.delete();
+    }
+
+    Future<void> cleanupBroken() async {
+      try {
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
     }
 
     try {
@@ -151,13 +163,33 @@ class AppUpdateService {
         },
       );
     } catch (e) {
+      // 防止半成品 APK 残留误导用户
+      await cleanupBroken();
       return '下载失败：${PlatformApi.errorMessage(e)}';
     }
 
-    if (!await file.exists()) return '下载失败，未找到安装包';
+    if (!await file.exists()) {
+      return '下载失败，未找到安装包';
+    }
     final size = await file.length();
     if (size < 512 * 1024) {
+      await cleanupBroken();
       return '下载失败，安装包不完整（${(size / 1024).toStringAsFixed(0)} KB）';
+    }
+    // 简单魔数校验（APK = ZIP，前 4 字节应为 0x50 0x4B 0x03 0x04）
+    try {
+      final head = await file.openRead(0, 4).first;
+      if (head.length < 4 ||
+          head[0] != 0x50 ||
+          head[1] != 0x4B ||
+          head[2] != 0x03 ||
+          head[3] != 0x04) {
+        await cleanupBroken();
+        return '下载文件不是有效的 APK 安装包';
+      }
+    } catch (_) {
+      await cleanupBroken();
+      return '校验安装包失败，请重试';
     }
 
     onProgress?.call(1.0);

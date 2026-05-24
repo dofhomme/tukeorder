@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  FileProvider 暴露目录收窄：
+  - 仅限「apk/」子目录，用于应用内自动更新的 APK 文件。
+  - 避免暴露应用全部内部存储（含 SQLite、SharedPreferences、订单图片等）。
+  - 若需要分享订单截图/收款码，可再单独加 share/ 子目录。
+-->
 <paths>
-    <cache-path name="apk_cache" path="." />
-    <external-cache-path name="apk_external_cache" path="." />
-    <files-path name="apk_files" path="." />
+    <cache-path name="apk_cache" path="apk/" />
+    <files-path name="apk_files" path="apk/" />
+    <external-cache-path name="apk_external_cache" path="apk/" />
 </paths>

@@ -29,6 +29,11 @@ ios/Flutter/Flutter.podspec
 ios/Runner.xcworkspace/xcuserdata/
 ios/Runner.xcodeproj/xcuserdata/
 
+# Flutter 桌面平台 ephemeral 缓存（每次 pub get 重新生成）
+windows/flutter/ephemeral/
+linux/flutter/ephemeral/
+macos/Flutter/ephemeral/
+
 # 打包产物
 release/
 .setup-backup/
@@ -37,7 +42,21 @@ release/
 *.log
 .DS_Store
 Thumbs.db
+flutter_*.log
 
-# GitHub Actions 部署密钥（勿提交）
+# 密钥与凭据（严禁提交）
+server/.env
+server/logs/
+*.pem
+*.key
+.env
+.env.*
+!*.env.example
+
+# GitHub Actions 部署密钥
 tool/github_deploy_key
 tool/github_deploy_key.pub
+
+# 一次性调试脚本/抓包样本（如有重新生成请放 tool/_scratch/）
+tool/_wsy_*
+tool/_scratch/

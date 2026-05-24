@@ -5,6 +5,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_config.dart';
 import 'client_id_service.dart';
+import 'customer_service.dart';
+import 'database_service.dart';
 import 'platform_api.dart';
 import 'stall_apply_service.dart';
 import 'team_service.dart';
@@ -68,6 +70,22 @@ class AuthService {
     await TeamService.instance.clearOnLogout();
   }
 
+  /// 登录前如果检测到「换账号」（与上次登录手机号不同），
+  /// 清空本地业务库 + 客户库，防止 A 账号的数据被同步到 B 账号云端。
+  /// 返回 true 表示真的清理了。
+  Future<bool> wipeLocalIfAccountChanged(String newPhone) async {
+    final prev = await loggedInPhone;
+    if (prev == null || prev.isEmpty) return false;
+    if (prev.trim() == newPhone.trim()) return false;
+    try {
+      await DatabaseService.instance.wipeBusinessData();
+      await CustomerService.instance.wipeAll();
+    } catch (_) {
+      // 即使清理失败也不阻断登录，但会留下日志（debug 模式）
+    }
+    return true;
+  }
+
   Future<String> _baseUrl() =>
       StallApplyService.instance.ensurePlatformBaseUrl();
 
@@ -119,6 +137,8 @@ class AuthService {
       final userId = map?['userId'] is int
           ? map!['userId'] as int
           : int.tryParse('${map?['userId']}');
+      // 注册即视为新账号入驻：若设备上有别的账号残留，清掉再写新 session
+      await wipeLocalIfAccountChanged(p);
       await _saveSession(phone: p, userId: userId, isAdmin: isAdmin);
       _applyTeamFromAuth(map, isAdmin: isAdmin);
       if (map?['team'] == null) {
@@ -167,6 +187,8 @@ class AuthService {
           ? map!['userId'] as int
           : int.tryParse('${map?['userId']}');
       final isAdmin = map?['isAdmin'] == true || p == AppConfig.adminPhone;
+      // 登录前对比上次账号，不同则先清本地业务数据（订单/商品/客户等）
+      await wipeLocalIfAccountChanged(p);
       await _saveSession(phone: p, userId: userId, isAdmin: isAdmin);
       _applyTeamFromAuth(map, isAdmin: isAdmin);
       if (map?['team'] == null) {

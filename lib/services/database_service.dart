@@ -659,6 +659,83 @@ class DatabaseService {
     return db.insert('stock_movements', m.toMap()..remove('id'));
   }
 
+  /// 原子化调整库存：
+  /// - 在单一事务中完成「读旧库存 → 校验 → 写新库存 → 记录流水」；
+  /// - 出库时使用条件更新 `stock = stock - qty WHERE stock >= qty`，
+  ///   保证多端并发下不会超卖；
+  /// - 返回 `(after, ok, message)`，失败时 `ok=false` 且不写流水。
+  ///
+  /// `delta` > 0 入库，< 0 出库。
+  Future<({bool ok, int after, String? message})> adjustStockAtomic({
+    required int productId,
+    required int delta,
+    required StockMovementType type,
+    String? remark,
+    String? orderNo,
+  }) async {
+    if (delta == 0) {
+      return (ok: true, after: 0, message: '数量为 0');
+    }
+    final db = await database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'products',
+        columns: ['id', 'code', 'name', 'stock'],
+        where: 'id = ? AND $_activeOnly',
+        whereArgs: [productId],
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        return (ok: false, after: 0, message: '商品不存在');
+      }
+      final code = _sqlStr(rows.first['code']);
+      final name = _sqlStr(rows.first['name']);
+      final rawStock = rows.first['stock'];
+      if (rawStock == null) {
+        return (ok: false, after: 0, message: '该商品未启用库存管理');
+      }
+      final before = _sqlInt(rawStock);
+
+      final int updated;
+      if (delta > 0) {
+        updated = await txn.rawUpdate(
+          'UPDATE products SET stock = stock + ?, updated_at = ? '
+          'WHERE id = ? AND deleted_at IS NULL',
+          [delta, DateTime.now().toIso8601String(), productId],
+        );
+      } else {
+        final need = -delta;
+        updated = await txn.rawUpdate(
+          'UPDATE products SET stock = stock - ?, updated_at = ? '
+          'WHERE id = ? AND deleted_at IS NULL AND stock >= ?',
+          [need, DateTime.now().toIso8601String(), productId, need],
+        );
+      }
+      if (updated == 0) {
+        return (ok: false, after: before, message: '库存不足（当前 $before）');
+      }
+
+      final after = before + delta;
+      await txn.insert(
+        'stock_movements',
+        StockMovement(
+          productId: productId,
+          productCode: code,
+          productName: name,
+          type: type,
+          quantity: delta.abs(),
+          stockBefore: before,
+          stockAfter: after,
+          remark: remark,
+          orderNo: orderNo,
+          createdAt: DateTime.now(),
+        ).toMap()
+          ..remove('id'),
+      );
+      return (ok: true, after: after, message: null);
+    });
+  }
+
   Future<List<StockMovement>> listStockMovements({int limit = 200}) async {
     final db = await database;
     final rows = await db.query(
@@ -698,6 +775,23 @@ class DatabaseService {
     });
   }
 
+  /// 清空本地业务数据（订单、明细、商品、分类、库存、定向价、客户库等）。
+  ///
+  /// 仅在「换账号」场景下调用，避免上一个账号的本地数据被同步到新账号云端，
+  /// 造成数据互相污染。客户偏好（recentUsed）一并清理；SharedPreferences
+  /// 中的店铺信息/打印模板等设置保留，由调用方按需清理。
+  Future<void> wipeBusinessData() async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('order_items');
+      await txn.delete('orders');
+      await txn.delete('stock_movements');
+      await txn.delete('user_product_prices');
+      await txn.delete('products');
+      await txn.delete('product_categories');
+    });
+  }
+
   Future<int> orderCount() async {
     final db = await database;
     final r = await db.rawQuery(
@@ -706,9 +800,27 @@ class DatabaseService {
     return Sqflite.firstIntValue(r) ?? 0;
   }
 
-  /// 按单号合并云端订单（重装后拉取、多端同步）
+  /// 按单号合并云端订单（重装后拉取、多端同步）。
+  ///
+  /// 关键策略：**云端只承载"账面"字段**（单号、客户、明细、金额、创建者），
+  /// 本地维护的履约/状态字段（`is_paid`、`is_shipped`、`tracking_nos`、`is_return`、
+  /// `payment_method`、`shipped_at`、`paid_at`、`fulfillment_note` 等）**绝不** 被
+  /// 云端拉取覆盖，避免本地标记的"已付/已发货"在同步后回归未付。
   Future<int> upsertOrderFromCloud(Order order) async {
     final db = await database;
+    // 仅保留这些"账面"字段做覆盖，其它字段（特别是履约状态）保留本地原值
+    const cloudWritable = {
+      'order_no',
+      'customer_id',
+      'customer_name',
+      'customer_phone',
+      'remark',
+      'total_amount',
+      'total_quantity',
+      'created_by_user_id',
+      'created_at',
+      'updated_at',
+    };
     return db.transaction<int>((txn) async {
       final existing = await txn.query(
         'orders',
@@ -716,13 +828,22 @@ class DatabaseService {
         whereArgs: [order.orderNo],
         limit: 1,
       );
-      final map = order.toMap()..remove('id');
+      final fullMap = order.toMap()..remove('id');
       late final int orderId;
       if (existing.isEmpty) {
-        orderId = await txn.insert('orders', map);
+        // 首次落地，按云端写全量（履约字段以模型默认值入库即可）
+        orderId = await txn.insert('orders', fullMap);
       } else {
         orderId = existing.first['id'] as int;
-        await txn.update('orders', map, where: 'id = ?', whereArgs: [orderId]);
+        // 只更新云端权威字段，保留本地履约状态
+        final partial = <String, Object?>{};
+        fullMap.forEach((k, v) {
+          if (cloudWritable.contains(k)) partial[k] = v;
+        });
+        if (partial.isNotEmpty) {
+          await txn.update('orders', partial,
+              where: 'id = ?', whereArgs: [orderId]);
+        }
         await txn.delete(
           'order_items',
           where: 'order_id = ?',

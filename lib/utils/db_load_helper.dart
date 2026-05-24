@@ -21,7 +21,7 @@ String dbLoadErrorMessage(Object e) {
   if (msg.contains('sqlite3.wasm') ||
       msg.contains('SqfliteFfiWeb') ||
       msg.contains('WasmSqlite3')) {
-    return 'Web 数据库组件加载失败，请重启预览（需 assets/web/sqlite3.wasm）';
+    return 'Web 数据库组件加载失败，请重启预览（需 web/sqlite3.wasm）';
   }
   if (msg.contains('TimeoutException') || msg.contains('打开本地数据库超时')) {
     return '打开本地数据库超时，请重试';
