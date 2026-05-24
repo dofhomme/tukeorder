@@ -292,7 +292,7 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
           ..._byDay.map(
             (d) => ListTile(
               dense: true,
-              title: Text(DateFormat('MM-dd E', 'zh_CN').format(d.day)),
+              title: Text(DateFormat('MM-dd').format(d.day)),
               trailing: Text(
                 '${d.count}单  ¥${Formatters.money(d.amount)}',
                 style: const TextStyle(fontWeight: FontWeight.w600),
