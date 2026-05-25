@@ -2,10 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter_thermal_printer_windows/flutter_thermal_printer_windows.dart'
-    as winp;
 import 'package:image/image.dart' as img;
+import 'package:serial_port_win32/serial_port_win32.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:win32/win32.dart' show CBR_9600, NOPARITY, ONESTOPBIT;
 
 import '../../models/order.dart';
 import '../../models/print_template_settings.dart';
@@ -19,43 +19,48 @@ import 'printer_service.dart';
 import 'receipt_bluetooth_builder.dart';
 import 'receipt_text_renderer.dart';
 
-/// Windows 桌面端蓝牙热敏打印实现。
+/// Windows 桌面端蓝牙热敏打印实现 —— 通过标准虚拟 COM 串口落地。
 ///
-/// 依赖 `flutter_thermal_printer_windows`（Win32 SPP / Bluetooth Classic），
-/// 适用于 GP-58、XP-58、佳博、芯烨等市售经典蓝牙热敏机。
+/// 工作原理：
+/// 用户在「Windows 设置 → 蓝牙和其它设备」配对热敏打印机后，Windows
+/// 会自动分配一个**出站 COM 端口**（Outgoing COM port），驱动栈是
+/// 系统内置的 Bluetooth SPP（rfcomm.sys）。我们用 Win32 串口 API
+/// 直接 [SerialPort.open] 这个 COM 端口写字节，完全绕过 WinRT
+/// Bluetooth 自定义 socket 层，OEM 兼容性最好（任何 SPP 打印机都能用）。
 ///
-/// 关键约束：
-/// - 打印机必须先在 **Windows 设置 → 蓝牙** 中完成系统级配对，
-///   插件随后才能通过 SPP UUID 发现并连接。
-/// - ESC/POS 字节流通过 [EscPosBuilder] / [ReceiptBluetoothBuilder] 生成，
-///   与 Android 端 [BluetoothPrinterService] 共用同一套打印模板。
+/// 识别哪个 COM 是蓝牙 SPP 打印机：通过 [PortInfo.hardwareID]，
+/// 蓝牙串口的 hardwareID 形如：
+///   `BTHENUM\{00001101-0000-1000-8000-00803F9B55FB}_LOCALMFG&0000`
+/// 其中 `00001101` 是蓝牙 SPP UUID。
 class WindowsBluetoothPrinterService implements PrinterService {
   WindowsBluetoothPrinterService();
 
-  static const _kLastDeviceId = 'printer.win.last_id';
-  static const _kLastDeviceName = 'printer.win.last_name';
-  static const _kLastDeviceMac = 'printer.win.last_mac';
+  static const _kLastPortName = 'printer.win.last_com';
+  static const _kLastFriendlyName = 'printer.win.last_friendly';
   static const _kPaperWidth = 'printer.paper_width';
 
-  final winp.ThermalPrinterWindows _api = winp.ThermalPrinterWindows.instance;
+  /// 蓝牙 SPP 服务 UUID 在 hardwareID 中的特征。
+  static final RegExp _bthenumSpp = RegExp(
+    r'BTHENUM.*0000?1101[-_]?0000[-_]?1000[-_]?8000[-_]?00805F9B34FB',
+    caseSensitive: false,
+  );
 
   final _scanController = StreamController<List<PrinterDevice>>.broadcast();
   final _scanningController = StreamController<bool>.broadcast();
   final _connectionController = StreamController<bool>.broadcast();
   final _printController = StreamController<PrintPreview>.broadcast();
 
-  /// 缓存最近扫描结果，便于 [connect] 通过 [PrinterDevice.address]（= BT id）
-  /// 反查底层 [winp.BluetoothPrinter] 完整对象。
-  final Map<String, winp.BluetoothPrinter> _knownPrinters = {};
+  /// 端口名 (COMx) → PortInfo 的缓存，[connect] 用 [PrinterDevice.address]
+  /// (= 端口名) 反查完整信息。
+  final Map<String, PortInfo> _knownPorts = {};
 
   bool _connected = false;
   PrinterDevice? _currentDevice;
-  winp.BluetoothPrinter? _connectedPrinter;
+  SerialPort? _port;
   PrintPreview? _lastPreview;
   String? _scanHint;
-  StreamSubscription<winp.ConnectionState>? _stateSub;
 
-  // 串行化所有蓝牙写操作，避免并发 connect/print 互相打断 ESC/POS 字节流。
+  // 串行化所有串口写操作，避免并发打印互相打断 ESC/POS 字节流。
   Future<void> _opChain = Future<void>.value();
   Future<T> _runExclusive<T>(Future<T> Function() task) {
     final completer = Completer<T>();
@@ -96,38 +101,23 @@ class WindowsBluetoothPrinterService implements PrinterService {
   @override
   Stream<PrintPreview> get printStream => _printController.stream;
 
-  // ============== 扫描 ==============
+  // ============== 扫描（= 列出所有可用 COM 端口） ==============
 
   @override
   Future<bool> startScan({
-    Duration timeout = const Duration(seconds: 12),
+    Duration timeout = const Duration(seconds: 6),
   }) async {
     _scanHint = null;
     _scanningController.add(true);
     try {
-      // 先优先列出系统已配对设备（多数用户期望的体验是「我在 Windows 设置
-      // 里配对过了，App 里直接看到」），再追加附近未配对的发现结果。
-      final paired = await _safePaired();
-      final discovered = await _safeScan(timeout);
-
-      final merged = <String, winp.BluetoothPrinter>{};
-      for (final p in paired) {
-        merged[p.id] = p;
-      }
-      for (final p in discovered) {
-        merged.putIfAbsent(p.id, () => p);
-      }
-      _knownPrinters
+      // 异步保护：getPortsWithFullMessages 内部是同步 Win32 调用，
+      // 用 compute 不划算（数据量小），直接调即可，但用 try/catch 兜底。
+      final infos = _safeListPorts();
+      _knownPorts
         ..clear()
-        ..addAll(merged);
+        ..addEntries(infos.map((p) => MapEntry(p.portName, p)));
 
-      final devices = merged.values
-          .map((p) => PrinterDevice(
-                name: p.name.isNotEmpty ? p.name : p.macAddress,
-                address: p.id,
-                isLikelyPrinter: PrinterNameDetector.isLikelyPrinter(p.name),
-              ))
-          .toList();
+      final devices = infos.map(_toDevice).toList();
       devices.sort((a, b) {
         if (a.isLikelyPrinter != b.isLikelyPrinter) {
           return a.isLikelyPrinter ? -1 : 1;
@@ -135,14 +125,17 @@ class WindowsBluetoothPrinterService implements PrinterService {
         return (a.name ?? '').compareTo(b.name ?? '');
       });
       _scanController.add(devices);
+
       final printerCount = devices.where((d) => d.isLikelyPrinter).length;
       if (devices.isEmpty) {
-        _scanHint =
-            '未找到蓝牙热敏打印机。请先在「Windows 设置 → 蓝牙和其它设备」中配对，'
-            '然后回到本页面点「扫描」刷新。';
+        _scanHint = '未找到任何串口（COM）。请先在「Windows 设置 → 蓝牙和其它设备」'
+            '中配对你的蓝牙热敏打印机，配对后系统会自动分配一个 COM 端口，然后回到本页面点「扫描」刷新。';
       } else if (printerCount == 0) {
-        _scanHint = '已配对 ${devices.length} 个设备但未识别到打印机。'
-            '若型号特殊可直接选中尝试连接，或在 Windows 设置中重新配对。';
+        _scanHint = '已检测到 ${devices.length} 个 COM 端口，但未识别到蓝牙打印机。\n'
+            '提示：在「设置 → 蓝牙和其它设备 → 更多蓝牙设置 → COM 端口」标签页里，'
+            '找到"传出"方向、且对应打印机的端口号，回到本页面手动选择。';
+      } else {
+        _scanHint = null;
       }
       _scanningController.add(false);
       return true;
@@ -154,27 +147,47 @@ class WindowsBluetoothPrinterService implements PrinterService {
     }
   }
 
-  Future<List<winp.BluetoothPrinter>> _safePaired() async {
+  List<PortInfo> _safeListPorts() {
     try {
-      return await _api.getPairedPrinters();
+      return SerialPort.getPortsWithFullMessages();
     } catch (e) {
-      if (kDebugMode) debugPrint('[WinPrinter] paired failed: $e');
-      return const [];
+      if (kDebugMode) debugPrint('[WinPrinter] list ports failed: $e');
+      // Fallback：只拿端口名，friendlyName 留空
+      try {
+        return SerialPort.getAvailablePorts()
+            .map((name) => PortInfo(
+                  portName: name,
+                  friendlyName: name,
+                  hardwareID: '',
+                  manufactureName: '',
+                  deviceInstanceId: '',
+                ))
+            .toList();
+      } catch (e2) {
+        if (kDebugMode) debugPrint('[WinPrinter] getAvailablePorts failed: $e2');
+        return const [];
+      }
     }
   }
 
-  Future<List<winp.BluetoothPrinter>> _safeScan(Duration timeout) async {
-    try {
-      return await _api.scanForPrinters(timeout: timeout);
-    } catch (e) {
-      if (kDebugMode) debugPrint('[WinPrinter] scan failed: $e');
-      return const [];
-    }
+  PrinterDevice _toDevice(PortInfo info) {
+    // 显示名优先：friendlyName 已包含 "蓝牙链接上的标准串行 (COM3)" 这种信息
+    final fname = info.friendlyName.isNotEmpty
+        ? info.friendlyName
+        : info.portName;
+    final isBtSpp = _bthenumSpp.hasMatch(info.hardwareID);
+    // 名称关键字匹配（在某些定制驱动下 hardwareID 可能不带 BTHENUM）
+    final isPrinterByName = PrinterNameDetector.isLikelyPrinter(fname) ||
+        PrinterNameDetector.isLikelyPrinter(info.friendlyName);
+    return PrinterDevice(
+      name: fname,
+      address: info.portName,
+      isLikelyPrinter: isBtSpp || isPrinterByName,
+    );
   }
 
   @override
   Future<void> stopScan() async {
-    // 当前插件不暴露中止扫描接口，只更新 UI 状态。
     _scanningController.add(false);
   }
 
@@ -182,89 +195,67 @@ class WindowsBluetoothPrinterService implements PrinterService {
 
   @override
   Future<bool> connect(PrinterDevice device) => _runExclusive(() async {
-        final id = device.address;
-        if (id == null || id.isEmpty) {
-          _scanHint = '设备 ID 无效';
+        final portName = device.address;
+        if (portName == null || portName.isEmpty) {
+          _scanHint = '端口号无效';
           return false;
         }
-        var printer = _knownPrinters[id];
-        printer ??= await _resolvePrinter(id);
-        if (printer == null) {
-          _scanHint = '未找到该设备，请先扫描或在 Windows 设置中配对';
-          return false;
-        }
+        // 同一端口先关后开（防止之前的句柄遗留）
+        await _safeClose();
         try {
-          if (!printer.isPaired) {
-            await _api.pairPrinter(printer);
+          // 9600 是最通用的蓝牙 SPP 速率，绝大多数热敏机适用。
+          // 实际速率由打印机的蓝牙模块固定，串口波特率对 SPP 虚拟通道
+          // 而言只是 host 端形式参数，不会真正影响传输速率。
+          final port = SerialPort(
+            portName,
+            openNow: false,
+            BaudRate: CBR_9600,
+            ByteSize: 8,
+            StopBits: ONESTOPBIT,
+            Parity: NOPARITY,
+            ReadIntervalTimeout: 100,
+            ReadTotalTimeoutConstant: 200,
+            ReadTotalTimeoutMultiplier: 0,
+          );
+          // open() 失败会 throw；成功后 isOpened 为 true
+          await port.open();
+          if (!port.isOpened) {
+            _scanHint = '$portName 打开失败：可能被其他程序占用，'
+                '或蓝牙打印机未通电/已断开配对';
+            _connected = false;
+            _connectionController.add(false);
+            return false;
           }
-          await _api.connect(printer);
-          await _bindCurrent(device, printer);
+          _port = port;
+          _currentDevice = device;
+          _connected = true;
+          _scanHint = null;
+          _connectionController.add(true);
+          await _persist(device);
           return true;
-        } on winp.ThermalPrinterException catch (e) {
-          _scanHint = '连接失败：${e.message}';
-          _connected = false;
-          _connectionController.add(false);
-          return false;
         } catch (e) {
-          _scanHint = '连接异常：${_friendly(e)}';
+          _scanHint = '连接 $portName 失败：${_friendly(e)}\n\n'
+              '常见原因：① 该 COM 端口被其他程序占用（关掉串口调试助手等）；'
+              '② 蓝牙打印机未开机或已断开；'
+              '③ Windows 蓝牙服务异常（重启蓝牙服务后再试）。';
           _connected = false;
           _connectionController.add(false);
           return false;
         }
       });
 
-  Future<void> _bindCurrent(
-    PrinterDevice device,
-    winp.BluetoothPrinter printer,
-  ) async {
-    _connectedPrinter = printer;
-    _currentDevice = device.copyWith(
-      name: printer.name.isNotEmpty ? printer.name : device.name,
-    );
-    _connected = true;
-    _scanHint = null;
-    _connectionController.add(true);
-    await _persistDevice(printer);
-    _watchConnectionState(printer);
-  }
-
-  Future<winp.BluetoothPrinter?> _resolvePrinter(String id) async {
-    final paired = await _safePaired();
-    for (final p in paired) {
-      _knownPrinters[p.id] = p;
-      if (p.id == id) return p;
-    }
-    return null;
-  }
-
-  void _watchConnectionState(winp.BluetoothPrinter printer) {
-    _stateSub?.cancel();
+  Future<void> _safeClose() async {
+    final p = _port;
+    if (p == null) return;
     try {
-      _stateSub = _api.getConnectionStateStream(printer).listen((state) {
-        final connected = state == winp.ConnectionState.connected;
-        if (connected != _connected) {
-          _connected = connected;
-          _connectionController.add(connected);
-        }
-      }, onError: (Object e) {
-        if (kDebugMode) debugPrint('[WinPrinter] state stream error: $e');
-      });
-    } catch (e) {
-      if (kDebugMode) debugPrint('[WinPrinter] watch failed: $e');
-    }
+      if (p.isOpened) p.close();
+    } catch (_) {}
+    _port = null;
   }
 
   @override
   Future<void> disconnect() => _runExclusive(() async {
-        await _stateSub?.cancel();
-        _stateSub = null;
-        final p = _connectedPrinter;
-        if (p != null) {
-          try {
-            await _api.disconnect(p);
-          } catch (_) {}
-        }
-        _connectedPrinter = null;
+        await _safeClose();
         _currentDevice = null;
         _connected = false;
         _connectionController.add(false);
@@ -273,19 +264,19 @@ class WindowsBluetoothPrinterService implements PrinterService {
   @override
   Future<bool> tryAutoReconnect() async {
     final prefs = await SharedPreferences.getInstance();
-    final id = prefs.getString(_kLastDeviceId);
-    final name = prefs.getString(_kLastDeviceName);
-    if (id == null || id.isEmpty) return false;
-    final printer = await _resolvePrinter(id);
-    if (printer == null) return false;
-    return connect(PrinterDevice(name: name ?? printer.name, address: id));
+    final name = prefs.getString(_kLastPortName);
+    final friendly = prefs.getString(_kLastFriendlyName);
+    if (name == null || name.isEmpty) return false;
+    // 仅当系统当前确实存在这个端口时才尝试，避免无意义的 open 失败
+    final exists = _safeListPorts().any((p) => p.portName == name);
+    if (!exists) return false;
+    return connect(PrinterDevice(name: friendly ?? name, address: name));
   }
 
-  Future<void> _persistDevice(winp.BluetoothPrinter printer) async {
+  Future<void> _persist(PrinterDevice device) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kLastDeviceId, printer.id);
-    await prefs.setString(_kLastDeviceName, printer.name);
-    await prefs.setString(_kLastDeviceMac, printer.macAddress);
+    await prefs.setString(_kLastPortName, device.address ?? '');
+    await prefs.setString(_kLastFriendlyName, device.name ?? '');
   }
 
   // ============== 纸宽 ==============
@@ -305,27 +296,47 @@ class WindowsBluetoothPrinterService implements PrinterService {
   // ============== 打印 ==============
 
   Future<void> _ensureReady() async {
-    if (_connected && _connectedPrinter != null) return;
-    if (_connectedPrinter != null) {
-      try {
-        await _api.connect(_connectedPrinter!);
-        _connected = true;
-        _connectionController.add(true);
-        return;
-      } catch (_) {}
+    if (_connected && _port != null && _port!.isOpened) return;
+    // 端口意外关闭时尝试重开
+    final dev = _currentDevice;
+    if (dev != null) {
+      final ok = await connect(dev);
+      if (ok) return;
     }
-    throw StateError('打印机未连接，请到「打印机」页面重新连接');
+    throw StateError('打印机未连接，请到「打印机」页面重新连接 COM 端口');
   }
 
+  /// 写一段字节流到串口。大块数据**分片写入**，避免某些蓝牙模块
+  /// 单帧 MTU 限制（典型 RFCOMM MTU = 990 / 1013 字节）丢失数据。
   Future<bool> _sendBytes(Uint8List bytes) async {
-    final printer = _connectedPrinter;
-    if (printer == null) return false;
-    try {
-      await _api.printRawBytes(printer, bytes);
-      return true;
-    } on winp.ThermalPrinterException catch (e) {
-      if (kDebugMode) debugPrint('[WinPrinter] sendBytes failed: ${e.message}');
+    final port = _port;
+    if (port == null || !port.isOpened) {
+      if (kDebugMode) debugPrint('[WinPrinter] sendBytes: port not open');
       return false;
+    }
+    if (bytes.isEmpty) return true;
+    try {
+      const chunkSize = 512;
+      var offset = 0;
+      while (offset < bytes.length) {
+        final end = (offset + chunkSize) > bytes.length
+            ? bytes.length
+            : offset + chunkSize;
+        final chunk = bytes.sublist(offset, end);
+        final ok = await port.writeBytesFromUint8List(chunk);
+        if (!ok) {
+          if (kDebugMode) {
+            debugPrint('[WinPrinter] writeBytes returned false @offset=$offset');
+          }
+          return false;
+        }
+        // 给蓝牙 SPP 一点喘息空间；某些 OEM 模块连续大量写入会丢包
+        if (end < bytes.length) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        offset = end;
+      }
+      return true;
     } catch (e) {
       if (kDebugMode) debugPrint('[WinPrinter] sendBytes error: $e');
       return false;
@@ -342,7 +353,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
         b.divider();
         b.text(Formatters.dateTime(DateTime.now()), align: EscAlign.center);
         b.text('纸宽: ${mm}mm', align: EscAlign.center);
-        b.text(_connectedPrinter?.name ?? '', align: EscAlign.center);
+        b.text(_currentDevice?.address ?? '', align: EscAlign.center);
         b.divider();
         b.text('中文测试：欢迎使用图可开单！', align: EscAlign.center);
         b.text('英数测试：ABCDEFG 1234567890', align: EscAlign.center);
@@ -509,8 +520,5 @@ class WindowsBluetoothPrinterService implements PrinterService {
     return Uint8List(0);
   }
 
-  String _friendly(Object e) {
-    if (e is winp.ThermalPrinterException) return e.message;
-    return e.toString();
-  }
+  String _friendly(Object e) => e.toString();
 }

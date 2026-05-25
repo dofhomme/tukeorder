@@ -1,7 +1,7 @@
 name: kaidan_printer
-description: "?????? App ? ?????? + ????? + ??????"
+description: "图可开单 App ｜ 蓝牙热敏打印 + 多店多终端 + 云端同步"
 publish_to: 'none'
-version: 1.0.7+8
+version: 1.0.7+9
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -31,16 +31,21 @@ dependencies:
   qr: ^4.0.0
   image: ^4.8.0
 
-  # Windows 妗岄潰绔摑鐗欑儹鏁忔墦鍗帮紙浠呭湪 Windows 鏋勫缓鏃剁紪璇?native锛?
-  # Android/iOS 鏋勫缓浼氳烦杩囧叾 Win32 SPP 閮ㄥ垎锛夈€?
-  flutter_thermal_printer_windows: ^0.0.1
+  # Windows 桌面端走标准虚拟 COM 串口（用户在 Windows 蓝牙设置里
+  # 配对热敏打印机后，系统自动分配的「出站 COM 端口」）。
+  # 纯 Dart + Win32 FFI，无 native 编译；OEM 兼容性最好，
+  # 因为完全走 Windows 内置的 Bluetooth SPP 驱动栈。
+  # Android/iOS 构建会因为 Flutter 的平台插件机制自动忽略它。
+  serial_port_win32: ^2.3.0
+  # serial_port_win32 间接依赖；显式声明避免 depend_on_referenced_packages lint。
+  win32: ^5.15.0
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
   flutter_launcher_icons: ^0.14.3
-  # 妗岄潰/Web 棰勮浠呭湪寮€鍙戞椂浣跨敤锛屼笉杩?Android APK
+  # 桌面/Web 预览仅在开发时使用，不打包进 Android APK
   sqflite_common_ffi: ^2.3.3
   sqflite_common_ffi_web: ^0.4.5+1
 
@@ -55,5 +60,5 @@ flutter_launcher_icons:
 
 flutter:
   uses-material-design: true
-  # 娉ㄦ剰锛歸eb/sqlite3.wasm 浠呬緵 Web 棰勮浣跨敤锛?
-  # 閫氳繃 web/index.html 鐩存帴鐢辨祻瑙堝櫒鍔犺浇锛屼笉鎵撳寘杩?Android/iOS APK 浠ュ噺灏忎綋绉€?
+  # 注意：web/sqlite3.wasm 仅供 Web 预览使用，
+  # 通过 web/index.html 直接由浏览器加载，不打包进 Android/iOS APK 以减小体积。

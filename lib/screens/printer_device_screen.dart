@@ -120,7 +120,8 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: Text(
                 PlatformHelper.isWindows
-                    ? '请先在 Windows 设置 → 蓝牙 中配对打印机（PIN 常见 0000），再在本页刷新。'
+                    ? '请先在「Windows 设置 → 蓝牙和其它设备」配对打印机（PIN 常见 0000）；'
+                      '配对成功后系统会自动分配一个 COM 端口，回到本页刷新即可看到。'
                     : '便携开单机请先在手机「设置→蓝牙」配对（PIN 常见 0000），再在本页刷新。',
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
               ),
@@ -177,7 +178,9 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
                     ],
                     if (others.isNotEmpty) ...[
                       _groupHeader(
-                        '其它已配对蓝牙设备',
+                        PlatformHelper.isWindows
+                            ? '其它 COM 端口'
+                            : '其它已配对蓝牙设备',
                         '${others.length} 个（按需选择）',
                         Colors.grey.shade600,
                       ),
@@ -337,10 +340,11 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
                   ? '当前平台无真实打印通道\n请使用 Android APK 或 Windows 安装包'
                   : (PlatformHelper.isWindows
                       ? '1. 打印机开机、进入配对模式\n'
-                          '2. Windows「设置→蓝牙」中点「添加设备」并配对\n'
+                          '2. Windows「设置→蓝牙和其它设备」点「添加设备」配对\n'
                           '   （PIN: 0000 或 1234）\n'
-                          '3. 回到本页点右上角刷新\n'
-                          '4. 选中设备后点「连接」'
+                          '3. 配对后系统自动分配 COM 端口\n'
+                          '4. 回到本页点右上角刷新\n'
+                          '5. 选中蓝牙串口（标蓝）后点「连接」'
                       : '1. 打印机开机、进入配对模式\n'
                           '2. 手机「设置→蓝牙」搜索并配对（PIN: 0000 或 1234）\n'
                           '3. 回到本页点右上角刷新\n'
@@ -383,8 +387,13 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
           Expanded(
             child: Text(
               isOk
-                  ? '已识别 $printerCount 台打印机（共 $total 个已配对设备）'
-                  : '未识别到打印机（共 $total 个已配对设备）。可往下查找其它设备，或重新配对打印机。',
+                  ? (PlatformHelper.isWindows
+                      ? '已识别 $printerCount 个蓝牙打印机串口（共 $total 个 COM 端口）'
+                      : '已识别 $printerCount 台打印机（共 $total 个已配对设备）')
+                  : (PlatformHelper.isWindows
+                      ? '未识别到蓝牙打印机串口（共 $total 个 COM 端口）。'
+                          '请确认已在 Windows 设置里成功配对，或往下手动选择 COM 端口。'
+                      : '未识别到打印机（共 $total 个已配对设备）。可往下查找其它设备，或重新配对打印机。'),
               style: TextStyle(
                 fontSize: 13,
                 color: isOk
@@ -556,13 +565,22 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                '1. 确认打印机已开机、有纸、电量充足\n'
-                '2. 打印机长按电源键 3~5 秒进入配对模式（指示灯一般会快闪）\n'
-                '3. ${isWin ? "Windows" : "手机"}「设置 → 蓝牙」中：\n'
-                '   · 如果列表里还能看到旧的打印机记录，先「取消配对」\n'
-                '   · 再点「添加设备」重新配对（PIN 通常 0000 / 1234）\n'
-                '4. 回到本页面，点右上角刷新图标\n'
-                '5. 在「识别到的打印机」分组里选中并点「连接」',
+                isWin
+                    ? '1. 确认打印机已开机、有纸、电量充足\n'
+                        '2. 打印机长按电源键 3~5 秒进入配对模式（指示灯快闪）\n'
+                        '3. Windows「设置 → 蓝牙和其它设备」中：\n'
+                        '   · 如果列表里还能看到旧的打印机记录，先「移除设备」\n'
+                        '   · 再点「添加设备」重新配对（PIN 通常 0000 / 1234）\n'
+                        '4. 配对成功后稍等几秒，Windows 会自动给打印机分配 COM 端口\n'
+                        '5. 回到本页面，点右上角刷新图标\n'
+                        '6. 在「识别到的打印机」分组里选中并点「连接」'
+                    : '1. 确认打印机已开机、有纸、电量充足\n'
+                        '2. 打印机长按电源键 3~5 秒进入配对模式（指示灯快闪）\n'
+                        '3. 手机「设置 → 蓝牙」中：\n'
+                        '   · 如果列表里还能看到旧的打印机记录，先「取消配对」\n'
+                        '   · 再点「添加设备」重新配对（PIN 通常 0000 / 1234）\n'
+                        '4. 回到本页面，点右上角刷新图标\n'
+                        '5. 在「识别到的打印机」分组里选中并点「连接」',
                 style: TextStyle(
                   color: Colors.grey.shade800,
                   height: 1.6,
@@ -570,8 +588,12 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                '提示：如果换过打印机的电池或恢复出厂设置，'
-                '它的蓝牙 MAC 地址可能变了，必须取消旧配对再重新配对。',
+                isWin
+                    ? '提示：本 App 在 Windows 上走的是「蓝牙虚拟 COM 端口」方案，'
+                        '兼容性最好。在「设置 → 蓝牙和其它设备 → 更多蓝牙设置 → COM 端口」'
+                        '标签页可以看到打印机配对后的「传出」端口号。'
+                    : '提示：如果换过打印机的电池或恢复出厂设置，'
+                        '它的蓝牙 MAC 地址可能变了，必须取消旧配对再重新配对。',
                 style: TextStyle(
                   fontSize: 12,
                   color: Colors.grey.shade700,
@@ -635,7 +657,8 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
                   '3. 点「添加蓝牙或其它设备」→ 选择「蓝牙」\n'
                   '4. 在列表中点你的打印机型号\n'
                   '5. 如需 PIN，常见 0000 或 1234\n'
-                  '6. 配对成功后，回到本 App 点右上角刷新'
+                  '6. 配对成功后，系统会自动分配 COM 端口（约 5 秒内）\n'
+                  '7. 回到本 App 点右上角刷新，选择标为「蓝牙」的串口连接'
               : '1. 打开手机的「设置 → 蓝牙」\n'
                   '2. 打印机开机并进入配对模式\n'
                   '3. 在系统蓝牙列表里点你的打印机\n'

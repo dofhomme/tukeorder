@@ -10,7 +10,7 @@ class AppConfig {
   static const String appVersion = '1.0.7';
 
   /// Android 构建号（version code，每次发布必须递增）
-  static const int buildNumber = 8;
+  static const int buildNumber = 9;
 
   /// 完整版本展示，如 "V1.0.0"
   static String get versionDisplay => 'V$appVersion';
