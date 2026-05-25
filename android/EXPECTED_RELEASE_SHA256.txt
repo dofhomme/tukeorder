@@ -1,9 +1,3 @@
-# 可选：填入 release APK 的证书 SHA-256 指纹（仅指纹，非密钥）。
-# CI 构建后会对比此文件，不一致则构建失败，防止换错 keystore。
-#
-# 获取方式：
-#   1. 运行 tool/setup_release_signing.ps1 生成 keystore 后，脚本会打印 SHA256
-#   2. 或查看 GitHub Actions「打印 APK 签名指纹」步骤日志
-#
-# 格式示例（去掉前缀，只保留冒号后的十六进制，或整行 SHA256:xx:xx:... 均可）：
-# AB:CD:EF:...
+# Release APK certificate SHA-256 (public fingerprint, not a secret).
+# CI compares built APK against this value to detect keystore drift.
+BA:4C:24:DF:DF:45:28:FA:1E:A2:1B:55:21:39:D3:D9:D9:58:F7:04:79:15:AB:95:E5:CC:29:A9:B0:00:2C:7E
