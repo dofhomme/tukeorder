@@ -34,9 +34,15 @@ class PrinterNameDetector {
     'SUNMI',
     'MUNBYN',
     'NETUM',
-    'HM-A', 'HM-Z', // 汉印
+    'HM-A', 'HM-Z', // 汉印 HM-A300/A301、HM-Z200
+    'HPRT', // 汉印 HPRT
     'YK-',
     'BL-',
+    // B 系列便携小票机（汉印 B11 / B16、海纸 B11 等便携 58mm 机）
+    'B11', 'B12', 'B16', 'B18', 'B21',
+    'B-58', 'B-80',
+    // 京东打印机、菜鸟打印
+    'JD-', 'CAINIAO',
   ];
 
   /// 反向黑名单：明显不是打印机的设备（避免误标）。

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../services/printer/printer.dart';
 import '../utils/formatters.dart';
+import '../utils/app_toast.dart';
 
 /// 桌面 / Web 演示模式下，打印任务执行时自动弹出的"小票预览"窗口。
 class PrintPreviewDialog {
@@ -122,9 +123,7 @@ class _Body extends StatelessWidget {
                           await Clipboard.setData(
                               ClipboardData(text: preview.text));
                           if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('小票文本已复制到剪贴板')),
-                          );
+                          AppToast.info(context, '小票文本已复制到剪贴板');
                         },
                       ),
                     ),

@@ -5,6 +5,7 @@ import '../models/customer.dart';
 import '../services/customer_service.dart';
 import '../services/permission_service.dart';
 import '../utils/db_load_helper.dart';
+import '../utils/app_toast.dart';
 
 /// 选择客户 / 搜索 / 新增（老板可改删）
 class CustomerPickerDialog extends StatefulWidget {
@@ -189,9 +190,7 @@ class _CustomerPickerDialogState extends State<CustomerPickerDialog> {
     await CustomerService.instance.markRecentUsed(saved);
     await _load();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已保存客户「${saved.name}」')),
-    );
+    AppToast.info(context, '已保存客户「${saved.name}」');
   }
 
   Future<void> _deleteCustomer(Customer c) async {

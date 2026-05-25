@@ -7,6 +7,7 @@ import '../services/category_service.dart';
 import '../services/permission_service.dart';
 import '../widgets/app_page_ui.dart';
 import '../services/team_service.dart';
+import '../utils/app_toast.dart';
 
 /// 我的团队（参考小程序布局：头像+角色、成员卡片、底部邀请）
 class TeamScreen extends StatefulWidget {
@@ -60,11 +61,7 @@ class _TeamScreenState extends State<TeamScreen> {
     final r = await TeamService.instance.uploadCatalogFromLocal();
     if (!mounted) return;
     setState(() => _busy = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(r.ok ? '已上传 ${r.count} 个商品' : (r.error ?? '失败')),
-      ),
-    );
+    AppToast.info(context, r.ok ? '已上传 ${r.count} 个商品' : (r.error ?? '失败'));
   }
 
   Future<void> _uploadCategoriesFromMenu() async {
@@ -72,11 +69,7 @@ class _TeamScreenState extends State<TeamScreen> {
     final r = await CategoryService.instance.uploadToCloud();
     if (!mounted) return;
     setState(() => _busy = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(r.ok ? '已上传 ${r.count} 个分类' : (r.error ?? '失败')),
-      ),
-    );
+    AppToast.info(context, r.ok ? '已上传 ${r.count} 个分类' : (r.error ?? '失败'));
   }
 
   Future<void> _run(
@@ -87,9 +80,7 @@ class _TeamScreenState extends State<TeamScreen> {
     final r = await task();
     if (!mounted) return;
     setState(() => _busy = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(r.ok ? (okMsg ?? '完成') : (r.error ?? '失败'))),
-    );
+    AppToast.info(context, r.ok ? (okMsg ?? '完成') : (r.error ?? '失败'));
     if (r.ok) await _reload();
   }
 
@@ -462,12 +453,7 @@ class _TeamScreenState extends State<TeamScreen> {
                     final r = await TeamService.instance.syncFromBoss();
                     if (!mounted) return;
                     setState(() => _busy = false);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content:
-                            Text(r.ok ? '已同步老板数据' : (r.error ?? '同步失败')),
-                      ),
-                    );
+                    AppToast.info(context, r.ok ? '已同步老板数据' : (r.error ?? '同步失败'));
                   },
             icon: const Icon(Icons.cloud_download),
             label: const Text('同步老板数据'),

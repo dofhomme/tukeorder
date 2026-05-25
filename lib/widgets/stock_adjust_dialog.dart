@@ -5,6 +5,7 @@ import '../models/product.dart';
 import '../services/database_service.dart';
 import '../services/stock_service.dart';
 import '../utils/db_load_helper.dart';
+import '../utils/app_toast.dart';
 
 /// 入库 / 出库对话框
 class StockAdjustDialog extends StatefulWidget {
@@ -91,16 +92,12 @@ class _StockAdjustDialogState extends State<StockAdjustDialog> {
 
   Future<void> _submit() async {
     if (_selected == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请先选择商品')),
-      );
+      AppToast.info(context, '请先选择商品');
       return;
     }
     final qty = int.tryParse(_qtyCtrl.text.trim());
     if (qty == null || qty <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请输入有效数量')),
-      );
+      AppToast.info(context, '请输入有效数量');
       return;
     }
 
@@ -121,9 +118,7 @@ class _StockAdjustDialogState extends State<StockAdjustDialog> {
     setState(() => _submitting = false);
 
     if (!res.ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(res.message ?? '操作失败')),
-      );
+      AppToast.info(context, res.message ?? '操作失败');
       return;
     }
 

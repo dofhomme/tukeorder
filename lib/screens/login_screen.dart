@@ -5,6 +5,7 @@ import '../config/app_colors.dart';
 import '../config/app_config.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/app_page_ui.dart';
+import '../utils/app_toast.dart';
 
 /// 未登录时全屏登录页（退出账号后只能停留在此页）。
 class LoginScreen extends StatefulWidget {
@@ -54,9 +55,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _toast(String msg) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
+    AppToast.info(context, msg);
   }
 
   @override

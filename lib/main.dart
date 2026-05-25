@@ -17,7 +17,10 @@ import 'services/auth_service.dart';
 import 'services/cloud_sync_coordinator.dart';
 import 'services/database_service.dart';
 import 'services/printer/printer.dart';
+import 'services/shop_settings_service.dart';
 import 'utils/app_messenger.dart';
+import 'utils/app_toast.dart';
+import 'utils/window_title.dart';
 import 'widgets/app_update_dialog.dart';
 
 Future<void> main() async {
@@ -50,6 +53,7 @@ class TukeApp extends StatelessWidget {
             title: AppConfig.appName,
             debugShowCheckedModeBanner: false,
             scaffoldMessengerKey: rootScaffoldMessengerKey,
+            navigatorKey: rootNavigatorKey,
             theme: AppTheme.light(),
             locale: const Locale('zh', 'CN'),
             supportedLocales: const [
@@ -127,11 +131,30 @@ class _BootstrapState extends State<_Bootstrap> {
             body: Center(child: CircularProgressIndicator()),
           );
         }
+        // 每次登录状态变更后刷新 Windows 窗口标题（非 Windows 平台是 no-op）。
+        _refreshWindowTitle(auth.isLoggedIn);
         if (!auth.isLoggedIn) {
           return const LoginScreen();
         }
         return const MainShellScreen();
       },
     );
+  }
+
+  Future<void> _refreshWindowTitle(bool loggedIn) async {
+    if (!loggedIn) {
+      WindowTitle.reset();
+      return;
+    }
+    try {
+      final phone = await AuthService.instance.loggedInPhone;
+      final shop = await ShopSettingsService.instance.load();
+      WindowTitle.setUser(
+        displayName: phone,
+        shopName: shop.name,
+      );
+    } catch (_) {
+      WindowTitle.reset();
+    }
   }
 }

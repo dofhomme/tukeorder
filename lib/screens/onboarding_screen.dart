@@ -8,6 +8,7 @@ import '../services/shop_settings_service.dart';
 import '../utils/permission_helper.dart';
 import '../utils/platform_helper.dart';
 import '../widgets/app_page_ui.dart';
+import '../utils/app_toast.dart';
 
 /// 首次启动引导页：店铺信息 → 蓝牙权限 → 加载演示数据
 class OnboardingScreen extends StatefulWidget {
@@ -72,11 +73,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       if (mounted) setState(() => _grantedPermission = ok);
       if (!ok) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('未授予权限，蓝牙打印将不可用。你也可以稍后在系统设置里手动授予。'),
-          ),
-        );
+        AppToast.info(context, '未授予权限，蓝牙打印将不可用。你也可以稍后在系统设置里手动授予。');
       }
     }
     if (_step >= 2) {
@@ -265,9 +262,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             final n = await DemoDataService.seedSampleProducts();
             if (!mounted) return;
             setState(() => _seededDemo = true);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('已写入/更新 $n 条演示商品')),
-            );
+            AppToast.info(context, '已写入/更新 $n 条演示商品');
           },
         ),
       ],

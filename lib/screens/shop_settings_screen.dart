@@ -9,6 +9,7 @@ import '../services/team_service.dart';
 import '../widgets/app_page_ui.dart';
 import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
+import '../utils/app_toast.dart';
 
 class ShopSettingsScreen extends StatefulWidget {
   const ShopSettingsScreen({super.key});
@@ -62,22 +63,16 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
   Future<void> _refreshFromCloud() async {
     if (!await AuthService.instance.isLoggedIn) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请先登录后再同步')),
-      );
+      AppToast.info(context, '请先登录后再同步');
       return;
     }
     setState(() => _loading = true);
     final cloud = await TeamService.instance.pullShopToLocal();
     await _load();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
+    AppToast.info(context, 
           cloud.ok ? '已从云端刷新店铺资料' : '同步失败：${cloud.error ?? "未知错误"}',
-        ),
-      ),
-    );
+        );
   }
 
   @override
@@ -104,31 +99,23 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
           await ShopLogoStorage.instance.persistFromBytes(bytes);
       if (!mounted) return;
       if (persisted == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Logo 保存失败，请重试')),
-        );
+        AppToast.info(context, 'Logo 保存失败，请重试');
         return;
       }
       setState(() => _logoPath = persisted);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('选图失败: $e')),
-      );
+      AppToast.info(context, '选图失败: $e');
     }
   }
 
   Future<void> _save() async {
     if (!PermissionService.canEditShopSettings) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('团队成员不能修改店铺设置')),
-      );
+      AppToast.info(context, '团队成员不能修改店铺设置');
       return;
     }
     if (_nameCtrl.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('店铺名不能为空')),
-      );
+      AppToast.info(context, '店铺名不能为空');
       return;
     }
     await ShopSettingsService.instance.save(ShopSettings(
@@ -142,21 +129,15 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
       final cloud = await TeamService.instance.uploadShopFromLocal();
       if (!mounted) return;
       if (!cloud.ok) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已保存本地，云端同步失败：${cloud.error ?? "未知错误"}')),
-        );
+        AppToast.info(context, '已保存本地，云端同步失败：${cloud.error ?? "未知错误"}');
         Navigator.pop(context, true);
         return;
       }
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
+    AppToast.info(context, 
           PermissionService.profile.isOwner ? '已保存并同步到云端' : '已保存',
-        ),
-      ),
-    );
+        );
     Navigator.pop(context, true);
   }
 

@@ -9,6 +9,7 @@ import '../services/permission_service.dart';
 import '../services/product_password_service.dart';
 import '../services/team_service.dart';
 import 'category_manage_screen.dart';
+import '../utils/app_toast.dart';
 
 /// 添加 / 编辑商品（参考价格信息表单）
 class ProductEditScreen extends StatefulWidget {
@@ -206,28 +207,20 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
   }
 
   void _showSnack(String msg) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
+    AppToast.info(context, msg);
   }
 
   Future<void> _savePassword() async {
     await ProductPasswordService.instance
         .setPassword(_passwordCtrl.text.trim());
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
+    AppToast.info(context, 
           _passwordCtrl.text.trim().isEmpty ? '已清除价格单密码' : '价格单密码已保存',
-        ),
-      ),
-    );
+        );
   }
 
   void _scanBarcodeHint() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('请手动输入条码；手机扫码功能后续支持')),
-    );
+    AppToast.info(context, '请手动输入条码；手机扫码功能后续支持');
   }
 
   @override
@@ -427,9 +420,7 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
                     final r = await CategoryService.instance.add(custom);
                     if (!mounted) return;
                     if (!r.ok) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(r.error ?? '添加失败')),
-                      );
+                      AppToast.info(context, r.error ?? '添加失败');
                       return;
                     }
                     await _loadCategories();

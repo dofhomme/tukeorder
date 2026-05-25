@@ -24,6 +24,7 @@ import 'printer_settings_screen.dart';
 import 'recycle_bin_screen.dart';
 import 'shop_settings_screen.dart';
 import 'team_screen.dart';
+import '../utils/app_toast.dart';
 
 /// 底部栏：我的（资料、常用功能）
 class MineTabScreen extends StatefulWidget {
@@ -511,9 +512,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
   }
 
   void _toast(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg)),
-    );
+    AppToast.info(context, msg);
   }
 }
 

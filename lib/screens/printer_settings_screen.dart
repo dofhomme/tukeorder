@@ -8,6 +8,7 @@ import '../services/advanced_settings_service.dart';
 import '../services/print_options_service.dart';
 import '../widgets/settings_radio_toggle.dart';
 import 'printer_device_screen.dart';
+import '../utils/app_toast.dart';
 
 /// 打印设置（截图样式：开关列表 + 步进 + 模式 + 保存/恢复默认）
 class PrinterSettingsScreen extends StatefulWidget {
@@ -53,9 +54,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
     await PrintOptionsService.instance.save(_s);
     if (mounted) {
       setState(() => _dirty = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已保存')),
-      );
+      AppToast.info(context, '已保存');
     }
   }
 
@@ -81,9 +80,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
     await AdvancedSettingsService.instance.resetDefaults();
     await _load();
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已恢复默认')),
-      );
+      AppToast.info(context, '已恢复默认');
     }
   }
 

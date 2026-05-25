@@ -12,6 +12,7 @@ import '../models/order.dart';
 import '../models/order_item.dart';
 import '../services/shop_settings_service.dart';
 import '../utils/formatters.dart';
+import '../utils/app_toast.dart';
 
 /// 销售单图片卡片（用于预览与导出）
 class ReceiptImageCard extends StatelessWidget {
@@ -293,9 +294,7 @@ class _OrderImageExportDialogState extends State<OrderImageExportDialog> {
     } catch (e) {
       if (mounted) {
         setState(() => _saving = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('保存失败: $e')),
-        );
+        AppToast.info(context, '保存失败: $e');
       }
     }
   }

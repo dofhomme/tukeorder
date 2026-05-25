@@ -12,6 +12,7 @@ import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
 import 'category_manage_screen.dart';
 import 'product_edit_screen.dart';
+import '../utils/app_toast.dart';
 
 enum _ProductSort {
   codeAsc('货号 A→Z'),
@@ -123,9 +124,7 @@ class _ProductListScreenState extends State<ProductListScreen> {
     if (ok != true) return false;
     final valid = await ProductPasswordService.instance.verify(ctrl.text);
     if (!valid && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('密码错误')),
-      );
+      AppToast.info(context, '密码错误');
     }
     return valid;
   }
@@ -267,9 +266,7 @@ class _ProductListScreenState extends State<ProductListScreen> {
   }
 
   void _snack(String msg) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
+    AppToast.info(context, msg);
   }
 
   @override

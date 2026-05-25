@@ -7,6 +7,7 @@ import '../services/custom_print_text_service.dart';
 import '../widgets/app_page_ui.dart';
 import '../services/printer/printer.dart';
 import 'printer_device_screen.dart';
+import '../utils/app_toast.dart';
 
 /// 底部栏：自定义打印文本（大文本框，直接打印）
 class PrintTextTabScreen extends StatefulWidget {
@@ -45,17 +46,13 @@ class _PrintTextTabScreenState extends State<PrintTextTabScreen> {
   Future<void> _save() async {
     await CustomPrintTextService.instance.save(_textCtrl.text);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已保存自定义文本')),
-    );
+    AppToast.info(context, '已保存自定义文本');
   }
 
   Future<void> _print() async {
     final text = _textCtrl.text.trim();
     if (text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请先输入要打印的内容')),
-      );
+      AppToast.info(context, '请先输入要打印的内容');
       return;
     }
 
@@ -78,9 +75,7 @@ class _PrintTextTabScreenState extends State<PrintTextTabScreen> {
     final ok = await Printer.instance.printRawText(text);
     if (mounted) {
       setState(() => _printing = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ok ? '已发送打印' : '打印失败，请检查打印机连接')),
-      );
+      AppToast.info(context, ok ? '已发送打印' : '打印失败，请检查打印机连接');
     }
   }
 

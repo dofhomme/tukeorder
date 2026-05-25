@@ -5,6 +5,7 @@ import '../services/category_service.dart';
 import '../services/database_service.dart';
 import '../services/permission_service.dart';
 import '../utils/db_load_helper.dart';
+import '../utils/app_toast.dart';
 
 /// 管理商品分类：增删改（云端由启动/后台同步自动拉取，增删改后老板自动上传）
 class CategoryManageScreen extends StatefulWidget {
@@ -48,9 +49,7 @@ class _CategoryManageScreenState extends State<CategoryManageScreen> {
   }
 
   void _toast(String msg) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
+    AppToast.info(context, msg);
   }
 
   Future<void> _add() async {

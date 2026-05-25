@@ -26,6 +26,7 @@ import '../widgets/order_image_export.dart';
 import '../widgets/order_fulfillment_bar.dart';
 import '../widgets/product_name_suggest_field.dart';
 import 'printer_device_screen.dart';
+import '../utils/app_toast.dart';
 
 /// 首页：销售开单本子（参考截图布局）
 class HomeScreen extends StatelessWidget {
@@ -157,9 +158,7 @@ class HomeScreen extends StatelessWidget {
   }
 
   void _toast(BuildContext context, String msg) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
+    AppToast.info(context, msg);
   }
 
   String? _firstProductKeyword(SalesSheetProvider sheet) {

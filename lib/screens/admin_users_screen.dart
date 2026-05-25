@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../config/app_config.dart';
 import '../services/admin_service.dart';
+import '../utils/app_toast.dart';
 
 /// 管理员：查看 / 修改 / 删除注册用户
 class AdminUsersScreen extends StatefulWidget {
@@ -31,9 +32,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
       _users = r.users;
     });
     if (r.error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(r.error!)),
-      );
+      AppToast.info(context, r.error!);
     }
   }
 
@@ -110,17 +109,13 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     );
     if (!mounted) return;
     setState(() => _busy = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(r.ok ? '已保存' : (r.error ?? '失败'))),
-    );
+    AppToast.info(context, r.ok ? '已保存' : (r.error ?? '失败'));
     if (r.ok) await _load();
   }
 
   Future<void> _deleteUser(AdminUserRow user) async {
     if (user.isAdmin) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('不能删除管理员账号')),
-      );
+      AppToast.info(context, '不能删除管理员账号');
       return;
     }
     final ok = await showDialog<bool>(
@@ -147,9 +142,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
     final r = await AdminService.instance.deleteUser(user.id);
     if (!mounted) return;
     setState(() => _busy = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(r.ok ? '已删除' : (r.error ?? '失败'))),
-    );
+    AppToast.info(context, r.ok ? '已删除' : (r.error ?? '失败'));
     if (r.ok) await _load();
   }
 
@@ -231,9 +224,7 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                               if (v == 'copy') {
                                 Clipboard.setData(
                                     ClipboardData(text: u.clientId));
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('已复制 clientId')),
-                                );
+                                AppToast.info(context, '已复制 clientId');
                               }
                               if (v == 'delete') _deleteUser(u);
                             },

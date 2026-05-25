@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../config/app_config.dart';
 import '../models/app_update_info.dart';
 import '../services/app_update_service.dart';
+import '../utils/app_toast.dart';
 
 /// 展示版本更新弹窗（App 内下载 + 安装）
 class AppUpdateDialog {
@@ -74,9 +75,7 @@ class AppUpdateDialog {
   }
 
   static void _toast(BuildContext context, String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg)),
-    );
+    AppToast.info(context, msg);
   }
 }
 

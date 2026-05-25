@@ -27,7 +27,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
-  if (!window.Create(L"kaidan_printer", origin, size)) {
+  // 用 \uXXXX 转义避免源文件编码差异导致 MSVC 把中文字面量编成乱码。
+  // \u56FE\u53EF\u5F00\u5355\u6253\u5370 = "图可开单打印"
+  if (!window.Create(L"\u56FE\u53EF\u5F00\u5355\u6253\u5370", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

@@ -4,6 +4,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../services/payment_qr_service.dart';
 import '../utils/platform_helper.dart';
+import '../utils/app_toast.dart';
 
 /// 扫描微信 / 支付宝收款码（扫一次即返回内容）
 class PaymentQrScanScreen extends StatefulWidget {
@@ -86,9 +87,7 @@ class _PaymentQrScanScreenState extends State<PaymentQrScanScreen> {
         wechat: widget.wechat,
       );
       if (err != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(err), duration: const Duration(seconds: 2)),
-        );
+        AppToast.warn(context, err, duration: const Duration(seconds: 2));
         continue;
       }
 

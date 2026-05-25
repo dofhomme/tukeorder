@@ -10,6 +10,7 @@ import '../services/recycle_bin_service.dart';
 import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
 import '../utils/trash_key_helper.dart';
+import '../utils/app_toast.dart';
 
 /// 回收站：已删除的订单、商品、分类、客户可恢复或永久删除
 class RecycleBinScreen extends StatefulWidget {
@@ -197,9 +198,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
   }
 
   void _toast(String msg) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
+    AppToast.info(context, msg);
   }
 
   @override

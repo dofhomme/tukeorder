@@ -11,6 +11,7 @@ import '../utils/chinese_date_picker.dart';
 import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
 import '../widgets/order_fulfillment_editor.dart';
+import '../utils/app_toast.dart';
 
 /// 按日汇总
 class _DayGroup {
@@ -635,13 +636,9 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                             phone: shop.phone,
                           );
                           if (!mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
+                          AppToast.info(context, 
                                 ok ? '已发送至打印机' : '打印失败，请检查连接',
-                              ),
-                            ),
-                          );
+                              );
                         },
                       ),
                     ),

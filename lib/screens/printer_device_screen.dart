@@ -1,9 +1,12 @@
+import 'dart:io' show Process;
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../config/app_config.dart';
 import '../models/print_template_settings.dart';
 import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as img_preview;
@@ -17,6 +20,7 @@ import '../utils/platform_helper.dart';
 import '../widgets/receipt_template_preview.dart';
 import 'payment_qr_scan_screen.dart';
 import 'print_template_sheet.dart';
+import '../utils/app_toast.dart';
 
 /// 连接蓝牙打印机
 class PrinterDeviceScreen extends StatefulWidget {
@@ -185,6 +189,12 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
                         Colors.grey.shade600,
                       ),
                       ...others.map((d) => _deviceTile(d, isPrinter: false)),
+                    ],
+                    // Windows 上无论是否识别到打印机，都加一张"驱动不可用怎么办"卡片，
+                    // 因为很多用户配对成功但 Windows 不自动建出站 COM 端口。
+                    if (PlatformHelper.isWindows) ...[
+                      const SizedBox(height: 8),
+                      _windowsDriverHelpCard(),
                     ],
                     if (printers.isEmpty) ...[
                       const SizedBox(height: 8),
@@ -498,6 +508,167 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
     );
   }
 
+  /// Windows 端专属：处理「配对成功但驱动程序不可用 / 没有 COM 端口」
+  Widget _windowsDriverHelpCard() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Material(
+        color: Colors.blue.shade50,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: _showWindowsDriverHelp,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline, color: Colors.blue.shade800),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Windows 提示"驱动程序不可用"？',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: Colors.blue.shade900,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '蓝牙配对成功 ≠ 创建了 COM 端口。点这里查看 3 步开启串口服务。',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.blue.shade900,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right, color: Colors.blue.shade700),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showWindowsDriverHelp() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Windows 蓝牙打印机：手动启用串口'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                '为什么会出现"驱动程序不可用"',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '国产热敏打印机不向 Windows 提供专用打印驱动，'
+                'Windows 配对后默认不会自动启用串口服务（SPP），'
+                '因此提示"驱动程序不可用"且不创建 COM 端口。'
+                '本 App 走的是 SPP 串口通道，只要手动启用即可正常工作。',
+                style: TextStyle(
+                  color: Colors.grey.shade800,
+                  height: 1.6,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                '操作步骤（5 分钟）',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '① 右键「开始」按钮 → 选择「控制面板」（或在搜索栏输入 control）\n'
+                '② 进入「硬件和声音 → 设备和打印机」（视图模式选「类别」最快找到）\n'
+                '③ 找到你的蓝牙打印机图标 → 右键 → 「属性」\n'
+                '④ 切到「服务」标签页 → 勾选「Serial Port (SPP)…」服务 → 应用\n'
+                '⑤ 系统提示"正在安装设备" → 等待几秒钟，会自动分配 COM 端口\n'
+                '⑥ 回到本 App 点右上角刷新，新增的 COM 端口会标蓝显示',
+                style: TextStyle(
+                  color: Colors.grey.shade800,
+                  height: 1.7,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade50,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: Colors.amber.shade300),
+                ),
+                child: Text(
+                  '如果属性窗口里没有「服务」标签页，'
+                  '说明 Windows 没把打印机当成蓝牙音频/HID 复合设备：\n'
+                  '此时打开「设置 → 蓝牙和其它设备 → 更多蓝牙设置 → COM 端口」\n'
+                  '点「添加」→ 选「传出」→ 选你的打印机 → 服务选「SerialPort」→ 确定',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.amber.shade900,
+                    height: 1.6,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '搞完之后回这里点刷新即可。若仍找不到端口，'
+                '请截图发给客服微信 ${AppConfig.customerServiceWechat}。',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey.shade700,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('稍后再说'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await _openControlPanelDevices();
+            },
+            icon: const Icon(Icons.devices, size: 18),
+            label: const Text('打开「设备和打印机」'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 直接打开 Windows 的「设备和打印机」面板。
+  ///
+  /// 用 explorer.exe 调系统 shell 命名空间（这个 GUID 在 Win 7+ 一直存在），
+  /// 失败时退回到「设置 → 蓝牙」。
+  Future<void> _openControlPanelDevices() async {
+    if (!PlatformHelper.isWindows) {
+      await _openWindowsBluetoothSettings();
+      return;
+    }
+    try {
+      final r = await Process.run('explorer.exe', [
+        'shell:::{A8A91A66-3A7D-4424-8D24-04E180695C7A}',
+      ]);
+      // explorer 会以 0 退出（即使新开窗口），失败才非 0
+      if (r.exitCode == 0 || r.exitCode == 1) return;
+    } catch (_) {}
+    await _openWindowsBluetoothSettings();
+  }
+
   Widget _printerMissingCard() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -693,9 +864,7 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
+    AppToast.info(context, msg);
   }
 
   Future<void> _runTestPrint() async {
@@ -825,9 +994,7 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
   }
 
   void _toast(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg)),
-    );
+    AppToast.info(context, msg);
   }
 
   Future<void> _save() async {
@@ -839,9 +1006,7 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
     await PrintTemplateService.instance.save(next);
     if (mounted) {
       setState(() => _template = next);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('模版已保存')),
-      );
+      AppToast.info(context, '模版已保存');
     }
   }
 

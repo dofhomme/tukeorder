@@ -13,6 +13,7 @@ import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
 import '../widgets/app_page_ui.dart';
 import 'printer_device_screen.dart';
+import '../utils/app_toast.dart';
 
 /// 订单统计：按时间 / 用户 / 货号分析，打印客户对账单
 class OrderAnalyticsScreen extends StatefulWidget {
@@ -194,9 +195,7 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
   }
 
   void _toast(String msg) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
+    AppToast.info(context, msg);
   }
 
   String get _rangeLabel =>

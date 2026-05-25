@@ -131,12 +131,15 @@ class BluetoothPrinterService implements PrinterService {
       _scanController.add(mapped);
       final printerCount = mapped.where((d) => d.isLikelyPrinter).length;
       if (mapped.isEmpty) {
-        _scanHint = '未找到已配对的蓝牙设备。请先到「手机设置 → 蓝牙」配对打印机'
-            '（PIN 常见 0000 / 1234），再回这里刷新。';
+        _scanHint = '未找到已配对的蓝牙设备。\n\n'
+            '请先到「手机设置 → 蓝牙」搜索并配对打印机'
+            '（PIN 常见 0000 / 1234），再回这里点刷新。\n\n'
+            'B 系列便携机（如 B11 / B16 / B21）出厂蓝牙广播名常为型号字符串或'
+            'MAC 后 4 位，请耐心在系统蓝牙列表中查找。';
       } else if (printerCount == 0) {
-        _scanHint = '已配对 ${mapped.length} 个设备但未识别到打印机。'
-            '若您的打印机型号特殊，可直接从列表中选中后尝试连接；'
-            '或回到「手机设置 → 蓝牙」重新配对打印机。';
+        _scanHint = '已配对 ${mapped.length} 个设备但未自动识别到打印机。\n\n'
+            '可直接从列表中选中目标打印机后点「连接」——本 App 不会因型号陌生'
+            '而拒绝连接；若打印机完全不在列表中，请回到「手机设置 → 蓝牙」配对它。';
       } else {
         _scanHint = null;
       }

@@ -4,6 +4,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../utils/platform_helper.dart';
 import '../widgets/tracking_no_dialog.dart';
+import '../utils/app_toast.dart';
 
 /// 扫描快递单号（可连续扫多个）
 class TrackingScanScreen extends StatefulWidget {
@@ -104,22 +105,14 @@ class _TrackingScanScreenState extends State<TrackingScanScreen> {
     _lastAt = now;
 
     if (_nos.contains(code)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('单号已存在：$code'),
-          duration: const Duration(seconds: 1),
-        ),
-      );
+      AppToast.warn(context, '单号已存在：$code',
+          duration: const Duration(seconds: 1));
       return;
     }
 
     setState(() => _nos.add(code));
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('已添加：$code'),
-        duration: const Duration(seconds: 1),
-      ),
-    );
+    AppToast.success(context, '已添加：$code',
+        duration: const Duration(seconds: 1));
   }
 
   Future<void> _manualAdd() async {

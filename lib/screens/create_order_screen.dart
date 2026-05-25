@@ -16,6 +16,7 @@ import '../services/user_price_memory_service.dart';
 import '../utils/formatters.dart';
 import 'printer_settings_screen.dart';
 import 'product_list_screen.dart';
+import '../utils/app_toast.dart';
 
 class CreateOrderScreen extends StatefulWidget {
   const CreateOrderScreen({super.key});
@@ -402,8 +403,6 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
 
   void _toast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
+    AppToast.info(context, msg);
   }
 }
