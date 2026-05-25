@@ -8,6 +8,7 @@ on:
       - 'windows/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
+      - 'server/app_version.json'
       - 'tool/installer/**'
       - '.github/workflows/build-windows.yml'
     tags:
@@ -58,11 +59,16 @@ jobs:
       - name: 校验关键 import
         shell: pwsh
         run: |
-          if (!(Select-String -Path lib/services/printer/windows_bluetooth_printer_service.dart -Pattern 'flutter_thermal_printer_windows' -Quiet)) {
-            Write-Error 'WindowsBluetoothPrinterService 缺少 flutter_thermal_printer_windows 引用'
+          $svc = 'lib/services/printer/windows_bluetooth_printer_service.dart'
+          if (!(Select-String -Path $svc -Pattern 'serial_port_win32' -Quiet)) {
+            Write-Error 'WindowsBluetoothPrinterService 应使用 serial_port_win32（COM 串口）'
             exit 1
           }
-          Write-Host 'Windows printer service import OK'
+          if (Select-String -Path $svc -Pattern 'flutter_thermal_printer_windows' -Quiet) {
+            Write-Error '不应再引用已移除的 flutter_thermal_printer_windows'
+            exit 1
+          }
+          Write-Host 'Windows printer service import OK (serial_port_win32)'
 
       - name: 静态检查
         run: flutter analyze lib test --no-fatal-infos
@@ -139,13 +145,19 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
+          $vname = '${{ steps.version.outputs.version_name }}'
+          $iss = 'tool/installer/tukorder.iss'
+          # 同步 Inno Setup 显示版本号与 pubspec.yaml
+          (Get-Content $iss -Raw -Encoding UTF8) `
+            -replace '(?m)^#define MyAppVersion\s+"[^"]*"', "#define MyAppVersion `"$vname`"" `
+            | Set-Content $iss -Encoding UTF8
           # 注意：debug 构建的产物目录不一样，Inno 脚本默认指向 Release 目录
           if ('${{ github.event.inputs.build_mode }}' -eq 'debug') {
-            (Get-Content tool/installer/tukorder.iss) `
+            (Get-Content $iss -Raw -Encoding UTF8) `
               -replace 'build\\windows\\x64\\runner\\Release\\\*', 'build\windows\x64\runner\Debug\*' `
-              | Set-Content tool/installer/tukorder.iss
+              | Set-Content $iss -Encoding UTF8
           }
-          iscc /Q tool/installer/tukorder.iss
+          iscc /Q $iss
           if (!(Test-Path release/tukorder-setup.exe)) {
             Write-Error "未生成 release/tukorder-setup.exe"
             exit 1
@@ -153,19 +165,48 @@ jobs:
           $size = (Get-Item release/tukorder-setup.exe).Length / 1MB
           Write-Host ("安装包大小: {0:N1} MB" -f $size)
 
-      - name: 生成 Windows 版本元数据
+      - name: 生成云端版本信息（Windows + 同步 app_version.json）
         shell: pwsh
         run: |
           $vname = '${{ steps.version.outputs.version_name }}'
-          $build = '${{ steps.version.outputs.build }}'
-          $payload = @{
-            windowsVersion       = $vname
-            windowsBuild         = [int]$build
-            windowsDownloadUrl   = 'https://api.imageok.cn/downloads/tukorder-setup.exe'
-            windowsReleaseNotes  = "GitHub Actions Windows 构建于 ${{ github.sha }}"
-          } | ConvertTo-Json
-          $payload | Set-Content release/windows_version.json -Encoding UTF8
+          $build = [int]'${{ steps.version.outputs.build }}'
+          $download = 'https://api.imageok.cn/downloads/tukorder-setup.exe'
+
+          # 读取仓库内中文更新说明（bump_version.ps1 写入 server/app_version.json）
+          $notes = ''
+          if (Test-Path server/app_version.json) {
+            try {
+              $appCfg = Get-Content server/app_version.json -Raw -Encoding UTF8 | ConvertFrom-Json
+              $notes = [string]$appCfg.notes
+            } catch {
+              Write-Host "警告: 无法解析 server/app_version.json: $_"
+            }
+          }
+          if ([string]::IsNullOrWhiteSpace($notes)) {
+            $notes = "版本 V$vname (build $build) 更新"
+          }
+
+          # 供 /api/v1/app/version 合并的 Windows 专用字段
+          @{
+            windowsVersion      = $vname
+            windowsBuild        = $build
+            windowsDownloadUrl  = $download
+            windowsReleaseNotes = $notes
+          } | ConvertTo-Json -Depth 3 | Set-Content release/windows_version.json -Encoding UTF8
+
+          # 同步 Android 版本文件（保持 notes，更新 version/build）
+          @{
+            version     = $vname
+            build       = $build
+            forceUpdate = $false
+            downloadUrl = 'https://api.imageok.cn/downloads/tukorder.apk'
+            notes       = $notes
+          } | ConvertTo-Json -Depth 3 | Set-Content server/app_version.json -Encoding UTF8
+
+          Write-Host '--- windows_version.json ---'
           Get-Content release/windows_version.json
+          Write-Host '--- server/app_version.json ---'
+          Get-Content server/app_version.json
 
       - name: 上传产物到 Workflow
         uses: actions/upload-artifact@v5
@@ -220,13 +261,16 @@ jobs:
           ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "mkdir -p ${REMOTE}/downloads && chown -R www:www ${REMOTE}/downloads"
           scp $SCP_OPTS release/tukorder-setup.exe "${SSH_USER}@${SSH_HOST}:${REMOTE}/downloads/tukorder-setup.exe"
           scp $SCP_OPTS release/windows_version.json "${SSH_USER}@${SSH_HOST}:${REMOTE}/windows_version.json"
-          ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "chown www:www ${REMOTE}/downloads/tukorder-setup.exe ${REMOTE}/windows_version.json && ls -lh ${REMOTE}/downloads/tukorder-setup.exe"
+          scp $SCP_OPTS server/app_version.json "${SSH_USER}@${SSH_HOST}:${REMOTE}/app_version.json"
+          ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "chown www:www ${REMOTE}/downloads/tukorder-setup.exe ${REMOTE}/windows_version.json ${REMOTE}/app_version.json && ls -lh ${REMOTE}/downloads/tukorder-setup.exe"
           echo "==> 触发后端合并版本信息"
           ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "systemctl restart tukorder-api.service && sleep 2"
+          echo "--- /api/v1/app/version (含 windowsBuild) ---"
           curl -sf "https://api.imageok.cn/api/v1/app/version"
           echo ""
-          curl -sfI "https://api.imageok.cn/downloads/tukorder-setup.exe" | head -n 3
-          echo "Windows 包部署完成"
+          echo "--- 安装包直链 ---"
+          curl -sfI "https://api.imageok.cn/downloads/tukorder-setup.exe" | head -n 5
+          echo "Windows 安装包与版本信息已部署到云端"
 
       - name: 推 tag 时附加到 Release
         if: startsWith(github.ref, 'refs/tags/v')

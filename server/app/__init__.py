@@ -161,6 +161,16 @@ def _app_version_config():
     if env_win_version:
         defaults['windowsVersion'] = env_win_version
 
+    env_win_notes = os.environ.get('APP_WINDOWS_UPDATE_NOTES')
+    if env_win_notes is not None:
+        defaults['windowsReleaseNotes'] = env_win_notes.strip()
+
+    # 若 windows_version.json 未写说明，复用 Android 的 notes（同一次发版）
+    if not (defaults.get('windowsReleaseNotes') or '').strip():
+        android_notes = (defaults.get('notes') or '').strip()
+        if android_notes:
+            defaults['windowsReleaseNotes'] = android_notes
+
     return defaults
 
 

@@ -11,7 +11,7 @@
 
 #define MyAppName       "图可开单打印"
 #define MyAppNameEn     "TukOrder"
-#define MyAppVersion    "1.0.6"
+#define MyAppVersion    "1.0.7"
 #define MyAppPublisher  "图可"
 #define MyAppExeName    "kaidan_printer.exe"
 #define MyAppId         "{{4F7C3E2A-5B92-4A4F-9A50-TUKORDER0001}"
