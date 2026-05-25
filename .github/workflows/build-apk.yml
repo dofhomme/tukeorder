@@ -53,6 +53,33 @@ jobs:
       - name: 拉取依赖
         run: flutter pub get
 
+      - name: 注入 release 签名配置（来自 GitHub Secrets）
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "⚠️  ANDROID_KEYSTORE_BASE64 未配置，将使用 Android Gradle 临时生成的 debug 签名。"
+            echo "⚠️  注意：debug 签名在每次 CI 构建都不一样，用户无法升级！"
+            echo "⚠️  请运行 tool/setup_release_signing.ps1 生成 keystore 并在仓库 Secrets 中配置 4 个变量："
+            echo "      ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD"
+            echo "      ANDROID_KEY_ALIAS       / ANDROID_KEY_PASSWORD"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/tukorder-release.jks
+          test -s android/app/tukorder-release.jks
+          cat > android/key.properties <<EOF
+          storeFile=app/tukorder-release.jks
+          storePassword=${KEYSTORE_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          keyPassword=${KEY_PASSWORD}
+          EOF
+          echo "✓ release 签名已注入"
+          ls -lh android/app/tukorder-release.jks
+
       - name: 校验蓝牙打印 import（必须是 print_bluetooth_thermal）
         run: |
           grep -q "package:print_bluetooth_thermal/" lib/services/printer/bluetooth_printer_service.dart
@@ -130,6 +157,26 @@ jobs:
           ls -lh build/app/outputs/flutter-apk/ || true
           echo "--- APK 体积 ---"
           du -h "$OUT"
+
+      - name: 打印 APK 签名指纹（确认所有版本签名一致）
+        run: |
+          set -e
+          # apksigner 在 Android SDK build-tools 中；如未找到则 fallback 用 keytool 看证书
+          BUILD_TOOLS_DIR=$(ls -d $ANDROID_SDK_ROOT/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)
+          APKSIGNER="${BUILD_TOOLS_DIR}/apksigner"
+          if [ -x "$APKSIGNER" ]; then
+            echo "==> apksigner verify --print-certs"
+            "$APKSIGNER" verify --print-certs --verbose release/tukorder.apk \
+              || (echo "❌ APK 签名校验失败" && exit 1)
+          else
+            echo "==> 未找到 apksigner，用 keytool 看证书"
+            unzip -p release/tukorder.apk META-INF/*.RSA 2>/dev/null \
+              | keytool -printcert | grep -E 'Owner|MD5|SHA1|SHA256|Valid' \
+              || true
+          fi
+          echo ""
+          echo "💡 把以上 SHA-256 指纹与之前发布版本对比，必须完全一致。"
+          echo "   若指纹漂移，说明 GitHub Secrets 中的 keystore 被换过，用户将无法升级。"
 
       - name: 清理未上传的构建产物
         if: ${{ github.event.inputs.build_mode != 'debug' }}

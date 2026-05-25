@@ -67,23 +67,40 @@ android {
     }
 
     signingConfigs {
-        // 若存在 android/key.properties + keystore 文件，则使用正式签名
+        // 若存在 android/key.properties + keystore 文件，则使用正式签名。
+        //
+        // 关键：所有版本的 APK 必须用同一份 keystore 签名，否则用户更新时
+        // Android 会拒绝安装，提示"签名不一致"，必须先卸载旧版才能装新版
+        // （连带本地数据丢失）。
+        //
+        // 同时启用 v1 (JAR signing) + v2 (APK Signature Scheme) + v3
+        // (key rotation)，以兼容 Android 5.0 ~ 14+ 所有版本。
         if (keystoreProperties.getProperty("storeFile") != null) {
             create("release") {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
                 storeFile = file(keystoreProperties.getProperty("storeFile"))
                 storePassword = keystoreProperties.getProperty("storePassword")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
 
     buildTypes {
         release {
-            // 若已配置 key.properties 则用 release 签名，否则回退 debug 以便 `flutter run --release` 通过
+            // 若已配置 key.properties 则用 release 签名（推荐）；
+            // 否则回退 debug 以便 `flutter run --release` 在本机能跑通。
+            // ⚠️ 警告：debug 签名在每台机器 / 每个 CI runner 都不一样，
+            // 用这种 APK 分发给真实用户会出现"无法升级"的灾难性问题。
+            // 云端 CI 必须配置 ANDROID_KEYSTORE_BASE64 等 Secrets。
+            // 详见 docs/SIGNING.md。
             signingConfig = if (keystoreProperties.getProperty("storeFile") != null) {
                 signingConfigs.getByName("release")
             } else {
+                println("⚠️  release 构建未配置 key.properties，回退到 debug 签名！")
+                println("⚠️  生产分发请运行: pwsh tool/setup_release_signing.ps1")
                 signingConfigs.getByName("debug")
             }
             isMinifyEnabled = true
