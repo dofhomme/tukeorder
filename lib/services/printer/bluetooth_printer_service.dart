@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show min;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
@@ -22,14 +24,16 @@ import 'receipt_text_renderer.dart';
 
 /// 真实蓝牙热敏打印（Android / iOS）。
 ///
-/// 直接调 `print_bluetooth_thermal` 写 ESC/POS 原始字节，
-/// 配合自家 [EscPosBuilder] 完成 GBK 中文输出。
+/// 协议：经典蓝牙 SPP（UUID 00001101-…），应用层 ESC/POS + GBK 字节流。
 class BluetoothPrinterService implements PrinterService {
   BluetoothPrinterService();
 
   static const _kLastDeviceAddress = 'printer.last_address';
   static const _kLastDeviceName = 'printer.last_name';
   static const _kPaperWidth = 'printer.paper_width';
+
+  /// 单包 MethodChannel 建议不超过 4KB，插件内再 16KB 写串口。
+  static const _kChannelChunkBytes = 4096;
 
   final _scanController = StreamController<List<PrinterDevice>>.broadcast();
   final _scanningController = StreamController<bool>.broadcast();
@@ -45,8 +49,6 @@ class BluetoothPrinterService implements PrinterService {
   Timer? _connWatch;
   bool _watchChecking = false;
 
-  // 串行化所有蓝牙写操作（connect/disconnect/print），
-  // 防止打印中途被「连接/断开/测试页」打断造成 ESC/POS 字节流交错乱码。
   Future<void> _opChain = Future<void>.value();
   Future<T> _runExclusive<T>(Future<T> Function() task) {
     final completer = Completer<T>();
@@ -91,8 +93,6 @@ class BluetoothPrinterService implements PrinterService {
   @override
   Stream<PrintPreview> get printStream => _printController.stream;
 
-  // ============== 扫描 / 连接 ==============
-
   @override
   Future<bool> startScan({Duration timeout = const Duration(seconds: 12)}) async {
     _scanHint = null;
@@ -126,8 +126,6 @@ class BluetoothPrinterService implements PrinterService {
                 isLikelyPrinter: PrinterNameDetector.isLikelyPrinter(d.name),
               ))
           .toList();
-      // 真打印机置顶；其它已配对设备（耳机/键盘/手环…）排后面但仍保留，
-      // 避免冷门型号被误过滤导致用户找不到设备。
       mapped.sort((a, b) {
         if (a.isLikelyPrinter != b.isLikelyPrinter) {
           return a.isLikelyPrinter ? -1 : 1;
@@ -140,13 +138,10 @@ class BluetoothPrinterService implements PrinterService {
       if (mapped.isEmpty) {
         _scanHint = '未找到已配对的蓝牙设备。\n\n'
             '请先到「手机设置 → 蓝牙」搜索并配对打印机'
-            '（PIN 常见 0000 / 1234），再回这里点刷新。\n\n'
-            'B 系列便携机（如 B11 / B16 / B21）出厂蓝牙广播名常为型号字符串或'
-            'MAC 后 4 位，请耐心在系统蓝牙列表中查找。';
+            '（PIN 常见 0000 / 1234），再回这里点刷新。';
       } else if (printerCount == 0) {
         _scanHint = '已配对 ${mapped.length} 个设备但未自动识别到打印机。\n\n'
-            '可直接从列表中选中目标打印机后点「连接」——本 App 不会因型号陌生'
-            '而拒绝连接；若打印机完全不在列表中，请回到「手机设置 → 蓝牙」配对它。';
+            '请从列表选中打印机后点「连接」。';
       } else {
         _scanHint = null;
       }
@@ -173,35 +168,48 @@ class BluetoothPrinterService implements PrinterService {
 
   @override
   Future<bool> connect(PrinterDevice device) => _runExclusive(() async {
-        final addr = device.address;
+        final addr = device.address?.trim();
         if (addr == null || addr.isEmpty) {
           _scanHint = '设备地址无效';
           return false;
         }
         try {
-          // 先断开旧连接，防止系统层面残留
           try {
             await PrintBluetoothThermal.disconnect;
           } catch (_) {}
+          _connected = false;
+          _connectionController.add(false);
 
           final ok =
               await PrintBluetoothThermal.connect(macPrinterAddress: addr);
-          if (ok) {
-            _connected = true;
-            _currentDevice = device;
-            await _persistDevice(device);
-            _connectionController.add(true);
-            _scanHint = null;
-            _startConnectionWatch();
-            return true;
+          if (!ok) {
+            _scanHint = '连接失败。请确认：\n'
+                '① 手机「设置→蓝牙」已配对打印机\n'
+                '② 打印机已开机；若电脑已连接，请先断开电脑蓝牙\n'
+                '③ 已授予蓝牙/附近设备权限';
+            return false;
           }
-          _scanHint = '连接失败。请确认：\n'
-              '① 手机「设置→蓝牙」已配对打印机（PIN 常为 0000/1234）\n'
-              '② 打印机已开机；若电脑 Windows 已连着，请先断开电脑蓝牙再连手机\n'
-              '③ 已授予「附近设备/蓝牙」权限（Android 11 及以下还需定位）';
-          _connected = false;
-          _connectionController.add(false);
-          return false;
+
+          // 验证 SPP 通道可写（最小 ESC/POS ASCII 包）
+          final probeOk =
+              await _writeBytesRaw(EscPosCompat.minimalAsciiSelfTest());
+          if (!probeOk) {
+            _scanHint = '蓝牙已配对但数据通道未就绪，请断开重连或重启打印机';
+            try {
+              await PrintBluetoothThermal.disconnect;
+            } catch (_) {}
+            _connected = false;
+            _connectionController.add(false);
+            return false;
+          }
+
+          _connected = true;
+          _currentDevice = device;
+          await _persistDevice(device);
+          _connectionController.add(true);
+          _scanHint = null;
+          _startConnectionWatch();
+          return true;
         } catch (e) {
           _scanHint = '连接异常: $e';
           _connected = false;
@@ -212,8 +220,7 @@ class BluetoothPrinterService implements PrinterService {
 
   void _startConnectionWatch() {
     _connWatch?.cancel();
-    _connWatch = Timer.periodic(const Duration(seconds: 5), (_) async {
-      // 避免上次检查未结束、定时器又触发新一次，造成两路并发查询蓝牙状态
+    _connWatch = Timer.periodic(const Duration(seconds: 8), (_) async {
       if (_watchChecking) return;
       _watchChecking = true;
       try {
@@ -227,7 +234,6 @@ class BluetoothPrinterService implements PrinterService {
           _connWatch = null;
         }
       } catch (_) {
-        // ignore: 蓝牙状态查询失败不影响业务
       } finally {
         _watchChecking = false;
       }
@@ -268,8 +274,6 @@ class BluetoothPrinterService implements PrinterService {
     await prefs.setString(_kLastDeviceName, device.name ?? '');
   }
 
-  // ============== 纸宽 ==============
-
   @override
   Future<int> paperWidth() async {
     final prefs = await SharedPreferences.getInstance();
@@ -282,39 +286,75 @@ class BluetoothPrinterService implements PrinterService {
     await prefs.setInt(_kPaperWidth, mm);
   }
 
-  // ============== 打印核心 ==============
-
   Future<void> _ensureReady() async {
-    final ok = await PrintBluetoothThermal.connectionStatus;
-    if (ok) {
+    var ok = await PrintBluetoothThermal.connectionStatus;
+    if (!ok && _currentDevice != null) {
+      final dev = _currentDevice!;
+      _connected = false;
+      final re = await connect(dev);
+      if (re) return;
+    }
+    if (ok || _connected) {
       if (!_connected) {
         _connected = true;
         _connectionController.add(true);
       }
       return;
     }
-    if (_currentDevice != null) {
-      final reconnected = await connect(_currentDevice!);
-      if (reconnected) return;
-    }
     _connected = false;
     _connectionController.add(false);
     throw StateError('打印机未连接，请到「打印机」页面重新连接');
   }
 
-  /// 整包写入原始字节（GBK/ESC/POS）。禁止分块：旧版插件会在每块前注入 0x0A 破坏指令。
+  Future<bool> _writeBytesRaw(Uint8List payload) async {
+    if (payload.isEmpty) return true;
+    for (var offset = 0; offset < payload.length; offset += _kChannelChunkBytes) {
+      final end = min(offset + _kChannelChunkBytes, payload.length);
+      final chunk = payload.sublist(offset, end);
+      final ok = await PrintBluetoothThermal.writeBytes(chunk);
+      if (!ok) return false;
+      if (end < payload.length) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    return true;
+  }
+
+  /// ESC/POS 原始字节写入；失败时尝试重连一次。
   Future<bool> _writeBytes(List<int> data) async {
     if (data.isEmpty) return true;
     final payload = EscPosCompat.prepareForSend(Uint8List.fromList(data));
-    final ok = await PrintBluetoothThermal.writeBytes(payload);
-    if (!ok) return false;
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    return true;
+
+    var ok = await _writeBytesRaw(payload);
+    if (ok) return true;
+
+    if (_currentDevice != null) {
+      if (kDebugMode) {
+        debugPrint('[Printer] write failed, reconnecting…');
+      }
+      final re = await connect(_currentDevice!);
+      if (re) {
+        ok = await _writeBytesRaw(payload);
+      }
+    }
+    return ok;
   }
 
   @override
   Future<void> printSelfTest() => _runExclusive(() async {
         await _ensureReady();
+        final asciiOk =
+            await _writeBytes(EscPosCompat.minimalAsciiSelfTest());
+        if (!asciiOk) {
+          throw StateError(
+            '数据发送失败。请确认：\n'
+            '① 打印机已开机有纸\n'
+            '② 手机仅连接打印机（电脑请先断开蓝牙）\n'
+            '③ 在打印机页重新点「连接」',
+          );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 300));
         final mm = await paperWidth();
         final b = EscPosBuilder(paperWidthMm: mm);
         b.text('图可开单打印', align: EscAlign.center, bold: true, zoom: 2);
@@ -325,9 +365,11 @@ class BluetoothPrinterService implements PrinterService {
         b.divider();
         b.text('中文测试：欢迎使用图可开单！', align: EscAlign.center);
         b.text('英数测试：ABCDEFG 1234567890', align: EscAlign.center);
-        b.text('符号测试：¥ ★ ✓ ※', align: EscAlign.center);
-        b.feedAndFinish();
-        await _writeBytes(b.build());
+        b.feedAndFinish(feedLines: 2);
+        final fullOk = await _writeBytes(b.build());
+        if (!fullOk) {
+          throw StateError('中文测试页发送失败，若已打出 Hello 说明连接正常，可能是编码/机型兼容问题');
+        }
       });
 
   @override
@@ -355,20 +397,10 @@ class BluetoothPrinterService implements PrinterService {
           b.linefeed();
           b.text(template.footerText, align: EscAlign.center);
         }
-        b.feedAndFinish();
+        b.feedAndFinish(feedLines: 2);
 
         try {
-          final ok = await _writeBytes(b.build());
-          if (!ok) return false;
-          _lastPreview = PrintPreview(
-            order: Order(orderNo: 'CUSTOM', totalAmount: 0, totalQuantity: 0),
-            shopName: template.headerTitle,
-            footer: template.footerText,
-            paperWidth: mm,
-            text: text,
-          );
-          _printController.add(_lastPreview!);
-          return true;
+          return await _writeBytes(b.build());
         } catch (e) {
           if (kDebugMode) {
             debugPrint('[Printer] printRawText error: $e');
@@ -428,7 +460,8 @@ class BluetoothPrinterService implements PrinterService {
             final qrBytes = await _buildPaymentQrBytes(template, mm);
             if (qrBytes.isNotEmpty) {
               await Future<void>.delayed(const Duration(milliseconds: 200));
-              await _writeBytes(qrBytes);
+              final qrOk = await _writeBytes(qrBytes);
+              if (!qrOk) return false;
             }
           }
 
@@ -478,7 +511,6 @@ class BluetoothPrinterService implements PrinterService {
         final raw = file.readAsBytesSync();
         final decoded = img.decodeImage(raw);
         if (decoded == null) return;
-        // 控制收款码大小，58mm 约 240px，80mm 约 320px
         final target = paperWidthMm >= 80 ? 320 : 240;
         final resized = img.copyResize(decoded,
             width: target, height: target, interpolation: img.Interpolation.average);
@@ -496,7 +528,7 @@ class BluetoothPrinterService implements PrinterService {
     addOne(template.wechatQrPath, '微信收款');
     addOne(template.alipayQrPath, '支付宝收款');
     if (added) {
-      b.feedAndFinish();
+      b.feedAndFinish(feedLines: 2);
       return b.build();
     }
     return Uint8List(0);

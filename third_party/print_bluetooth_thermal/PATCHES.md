@@ -1,5 +1,7 @@
 # 本地补丁（相对 pub.dev 1.2.2）
 
-1. `writebytes` / `writebytesChinese`：去掉每包前注入的 `\n`，避免 ESC/POS 指令被截断、只走空白纸。
-2. `writebytes`：字节用 `(lista[i] and 0xFF).toByte()`，避免有符号截断。
-3. Android 12+ 无 `BLUETOOTH_CONNECT` 时返回 `result.error`，避免 Flutter 侧永久等待。
+1. **writebytes**：去掉每包前注入的 `\n`；支持 `ByteArray` / `List`；字节 `and 0xFF`。
+2. **connectionstatus**：不再向打印机写空格探测，只查 `BluetoothSocket.isConnected`，避免误断开与破坏 ESC/POS 状态。
+3. **connect**：先关闭旧连接；在 IO 线程执行；`createRfcommSocket(1)` 兜底；MAC 为空立即返回。
+4. **disconnect**：关闭 Socket + OutputStream。
+5. **权限**：无 `BLUETOOTH_CONNECT` 时 `result.error`。

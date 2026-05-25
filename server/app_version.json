@@ -1,7 +1,7 @@
 {
-  "version": "1.0.13",
-  "build": 21,
+  "version": "1.0.14",
+  "build": 22,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "【打印】修复插件每块前注入换行导致走空白纸；Windows 纯 ASCII 自检+RTS；安卓权限与整包写入。\n\n【说明】电脑已连打印机时请先在 Windows 断开再连手机。"
+  "notes": "【打印】修复连接后打印失败：不再用空格探测蓝牙；SPP 连接兜底；连接后验证通道；写入失败自动重连。1.0.14"
 }

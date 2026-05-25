@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal_windows.dart';
@@ -109,7 +110,9 @@ class PrintBluetoothThermal {
       return await PrintBluetoothThermalWindows.writeBytes(bytes: bytes);
     } else {
       try {
-        return await _channel.invokeMethod('writebytes', bytes);
+        final payload =
+            bytes is Uint8List ? bytes : Uint8List.fromList(bytes);
+        return await _channel.invokeMethod('writebytes', payload);
       } on PlatformException catch (e) {
         if (kDebugMode) print("Failed to write bytes: '${e.message}'.");
         return false;

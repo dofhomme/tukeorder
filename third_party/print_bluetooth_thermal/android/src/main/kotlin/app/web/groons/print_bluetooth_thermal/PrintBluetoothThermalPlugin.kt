@@ -3,6 +3,8 @@ package app.web.groons.print_bluetooth_thermal
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothSocket
+import java.io.IOException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -27,8 +29,24 @@ import kotlinx.coroutines.launch
 
 
 private const val TAG = "====> print: "
+private val SPP_UUID: UUID =
+    UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 private var outputStream: OutputStream? = null
+private var bluetoothSocket: BluetoothSocket? = null
 private lateinit var mac: String
+
+private fun closeBluetoothConnection() {
+  try {
+    outputStream?.close()
+  } catch (_: Exception) {
+  }
+  try {
+    bluetoothSocket?.close()
+  } catch (_: Exception) {
+  }
+  outputStream = null
+  bluetoothSocket = null
+}
 
 /** PrintTestPlugin */
 class PrintBluetoothThermalPlugin: FlutterPlugin, MethodCallHandler {
@@ -101,51 +119,41 @@ class PrintBluetoothThermalPlugin: FlutterPlugin, MethodCallHandler {
       }
       result.success(state)
     }else if (call.method == "connectionstatus") {
-      if(outputStream != null) {
-        try{
-          outputStream?.run {
-            write(" ".toByteArray())
-            result.success(true)
-            //Log.d(TAG, "paso yes coexion ")
-          }
-        }catch (e: Exception){
-          result.success(false)
-          outputStream = null
-          //mensajeToast("Dispositivo fue desconectado, reconecte")
-          //Log.d(TAG, "state print: ${e.message}")
-        }
-      }else{
-        result.success(false)
-        //Log.d(TAG, "no paso es false ")
-      }
+      // 勿向打印机写探测字节（会破坏 ESC/POS 状态并误判断开）
+      val connected = bluetoothSocket?.isConnected == true && outputStream != null
+      result.success(connected)
     } else if (call.method == "connect") {
-      var macimpresora = call.arguments.toString();
-      //Log.d(TAG, "coneccting kt: mac: "+macimpresora);
-      if(macimpresora.length>0){
-        mac = macimpresora;
-      }else{
+      val macimpresora = call.arguments?.toString()?.trim() ?: ""
+      if (macimpresora.isEmpty()) {
         result.success(false)
+        return
       }
-      GlobalScope.launch(Dispatchers.Main) {
-        if(outputStream == null) {
-          outputStream = connect()?.also {
-            //Log.d(TAG, "connected kt")
-            //result.success("true")
-            //Toast.makeText(this@MainActivity, "Impresora conectada", Toast.LENGTH_SHORT).show()
-          }.apply {
-            result.success(state)
-            //Log.d(TAG, "finalizo tk: conexion state:$state")
-          }
-        }else{
-          //Log.d(TAG, "stream null kt: ")
-          outputStream == null;
-          result.success(false)
+      mac = macimpresora
+      GlobalScope.launch(Dispatchers.IO) {
+        try {
+          closeBluetoothConnection()
+          val stream = openBluetoothStream()
+          outputStream = stream
+          state = stream != null
+          withContext(Dispatchers.Main) { result.success(state) }
+        } catch (e: Exception) {
+          Log.e(TAG, "connect failed: ${e.message}", e)
+          closeBluetoothConnection()
+          state = false
+          withContext(Dispatchers.Main) { result.success(false) }
         }
       }
     }else if (call.method == "writebytes") {
-      val lista: List<Int> = call.arguments as List<Int>
-    // 禁止在数据前注入换行：会破坏 ESC/POS 指令边界并导致只走空白纸
-    val bytes = ByteArray(lista.size) { i -> (lista[i] and 0xFF).toByte() }
+      val bytes: ByteArray = when (val args = call.arguments) {
+        is ByteArray -> args
+        is List<*> -> ByteArray(args.size) { i ->
+          ((args[i] as Number).toInt() and 0xFF).toByte()
+        }
+        else -> {
+          result.success(false)
+          return
+        }
+      }
 
     if (outputStream != null) {
         try {
@@ -238,13 +246,9 @@ class PrintBluetoothThermalPlugin: FlutterPlugin, MethodCallHandler {
 
       result.success(lista)
     }else if(call.method == "disconnect"){
-      if(outputStream != null){
-        outputStream?.close()
-        outputStream = null
-        result.success(true);
-      }else{
-        result.success(true);
-      }
+      closeBluetoothConnection()
+      state = false
+      result.success(true)
     }else {
       result.notImplemented()
     }
@@ -267,45 +271,49 @@ class PrintBluetoothThermalPlugin: FlutterPlugin, MethodCallHandler {
     return batteryLevel
   }
 
-  private suspend fun connect(): OutputStream? {
-    state = false
-    return withContext(Dispatchers.IO) {
-      var outputStream: OutputStream? = null
-      val bluetoothAdapter = BluetoothAdapter.getDefaultAdapter()
-      if (bluetoothAdapter != null && bluetoothAdapter.isEnabled) {
-        try {
-          val bluetoothAddress = mac//"66:02:BD:06:18:7B" // replace with your device's address
-          val bluetoothDevice = bluetoothAdapter.getRemoteDevice(bluetoothAddress)
-          val bluetoothSocket = bluetoothDevice?.createRfcommSocketToServiceRecord(
-            UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-          )
-          bluetoothAdapter.cancelDiscovery()
-          bluetoothSocket?.connect()
-          if (bluetoothSocket!!.isConnected) {
-            outputStream = bluetoothSocket!!.outputStream
-            state = true
-            //outputStream.write("\n".toByteArray())
-          }else{
-            state = false
-            Log.d(TAG, "Desconectado: ")
-          }
-          //bluetoothSocket?.close()
-        } catch (e: Exception){
-          state = false
-          var code:Int = e.hashCode() //1535159 apagado //
-          Log.d(TAG, "connect: ${e.message} code $code")
-          outputStream?.close()
-        }
-      }else{
-        state = false
-        Log.d(TAG, "Problema adapter: ")
-      }
-      outputStream
+  /** 经典蓝牙 SPP；部分机型 createRfcommSocketToServiceRecord 失败时用 channel 1 兜底。 */
+  private fun openBluetoothStream(): OutputStream? {
+    val bluetoothAdapter = BluetoothAdapter.getDefaultAdapter()
+    if (bluetoothAdapter == null || !bluetoothAdapter.isEnabled) {
+      Log.d(TAG, "Bluetooth adapter unavailable or off")
+      return null
     }
-  }
+    val device = bluetoothAdapter.getRemoteDevice(mac)
+    bluetoothAdapter.cancelDiscovery()
 
-  private fun disconncet(){
-    outputStream?.close()
+    var socket: BluetoothSocket? = null
+    try {
+      socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
+      socket.connect()
+    } catch (primary: IOException) {
+      Log.w(TAG, "SPP UUID connect failed: ${primary.message}, try rfcomm channel 1")
+      try {
+        val fallback = device.javaClass.getMethod(
+          "createRfcommSocket",
+          Int::class.javaPrimitiveType,
+        )
+        socket = fallback.invoke(device, 1) as BluetoothSocket
+        socket.connect()
+      } catch (fallback: Exception) {
+        Log.e(TAG, "rfcomm fallback failed: ${fallback.message}", fallback)
+        try {
+          socket?.close()
+        } catch (_: Exception) {
+        }
+        return null
+      }
+    }
+
+    if (socket?.isConnected != true) {
+      try {
+        socket?.close()
+      } catch (_: Exception) {
+      }
+      return null
+    }
+    bluetoothSocket = socket
+    state = true
+    return socket.outputStream
   }
 
   private fun dispositivosVinculados():List<String>{
@@ -404,5 +412,7 @@ class PrintBluetoothThermalPlugin: FlutterPlugin, MethodCallHandler {
 
   override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
     channel.setMethodCallHandler(null)
+    closeBluetoothConnection()
+    state = false
   }
 }
