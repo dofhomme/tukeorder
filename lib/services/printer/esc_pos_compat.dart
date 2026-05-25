@@ -4,8 +4,10 @@ import 'package:gbk_codec/gbk_codec.dart';
 
 /// ESC/POS 多品牌便携热敏机兼容层（SPP 蓝牙串口通用）。
 ///
-/// 注意：热敏 ESC/POS 文本行尾必须用 **LF (0x0A)**，且必须用 **GBK/ASCII 字节** 写入串口，
-/// 绝不能把 Dart String 当 UTF-16 直接 Write（会在字节流中插入 0x0A/0x0D 导致只走纸无字）。
+/// Android：经典蓝牙 RFCOMM UUID 00001101 → OutputStream.write(byte[])。
+/// Windows：配对后 Outgoing COM → WriteFile(Uint8List)，协议字节流与 Android 相同。
+///
+/// 注意：行尾必须用 **LF (0x0A)**；文本必须用 **GBK/ASCII 字节**，禁止 UTF-16 Write。
 class EscPosCompat {
   EscPosCompat._();
 

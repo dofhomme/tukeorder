@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show min;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
@@ -59,7 +61,10 @@ class WindowsBluetoothPrinterService implements PrinterService {
     CBR_38400,
   ];
 
-  /// 蓝牙 SPP 服务 UUID 在 hardwareID 中的特征。
+  /// 单块写入上限（蓝牙 SPP 虚拟 COM 建议 ≤512，且不得插入额外字节）。
+  static const _kWriteChunkBytes = 512;
+
+  /// 蓝牙 SPP 服务 UUID 在 hardwareID 中的特征（00001101 = RFCOMM 串口）。
   static final RegExp _bthenumSpp = RegExp(
     r'BTHENUM.*0000?1101[-_]?0000[-_]?1000[-_]?8000[-_]?00805F9B34FB',
     caseSensitive: false,
@@ -314,7 +319,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
             skippedIncoming: device.address,
           );
         }
-        return _connectDeviceInternal(device);
+        return _connectDeviceInternal(device, verifyChannel: true);
       });
 
   /// 自动检测传出 COM 并连接，用户无需手动区分 COM3/COM4。
@@ -350,7 +355,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
       if (kDebugMode) {
         debugPrint('[WinPrinter] auto-connect try ${dev.address}');
       }
-      final ok = await _connectDeviceInternal(dev, probeWrite: false);
+      final ok = await _connectDeviceInternal(dev, verifyChannel: true);
       if (ok) {
         await _saveLastGoodPort(dev.address!);
         if (skippedIncoming != null) {
@@ -368,13 +373,18 @@ class WindowsBluetoothPrinterService implements PrinterService {
     return false;
   }
 
+  /// 打开 COM 并可选验证 ESC/POS 通道（ESC @ + Hello，纯 ASCII 字节）。
   Future<bool> _connectDeviceInternal(
     PrinterDevice device, {
-    bool probeWrite = false,
+    bool verifyChannel = true,
   }) async {
     final portName = device.address;
     if (portName == null || portName.isEmpty) {
       _scanHint = '端口号无效';
+      return false;
+    }
+    if (device.isOutgoingCom == false) {
+      _scanHint = '$portName 为传入端口，无法向打印机发送数据';
       return false;
     }
 
@@ -383,14 +393,13 @@ class WindowsBluetoothPrinterService implements PrinterService {
     for (final baud in bauds) {
       try {
         if (!await _tryOpenPort(portName, baud)) continue;
-        if (probeWrite) {
-          // 用含 ASCII 的短测试串验证能出字，避免仅 ESC @ 导致空白走纸
-          final probe = EscPosBuilder(paperWidthMm: 58);
-          probe.text('OK', align: EscAlign.center);
-          probe.feedAndFinish(feedLines: 1);
-          final writable = await _sendBytes(probe.build());
-          if (!writable) {
-            lastError = '串口可开但写入失败';
+        if (verifyChannel) {
+          final channelOk = await _sendBytes(
+            EscPosCompat.minimalAsciiSelfTest(),
+            skipPrepare: true,
+          );
+          if (!channelOk) {
+            lastError = '串口可打开但 ESC/POS 数据未送达（可能连错 COM 或波特率）';
             await _safeClose();
             continue;
           }
@@ -403,9 +412,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
         if (device.isOutgoingCom != false) {
           await _saveLastGoodPort(portName);
         }
-        if (device.isOutgoingCom != false && !probeWrite) {
-          _scanHint = null;
-        }
+        _scanHint = null;
         if (kDebugMode) {
           debugPrint('[WinPrinter] connected $portName @ baud=$baud');
         }
@@ -415,13 +422,11 @@ class WindowsBluetoothPrinterService implements PrinterService {
         await _safeClose();
       }
     }
-    if (!probeWrite) {
-      _scanHint = '连接 $portName 失败（已尝试多种波特率）。\n\n'
-          '${lastError ?? ""}\n\n'
-          '请确认打印机已开机；关闭其它占用串口的软件。';
-      _connected = false;
-      _connectionController.add(false);
-    }
+    _scanHint = '连接 $portName 失败（已尝试 ${_baudCandidates.length} 种波特率）。\n\n'
+        '${lastError ?? ""}\n\n'
+        '请确认：① 选中「传出」COM  ② 打印机已开机  ③ 关闭占用串口的其它软件';
+    _connected = false;
+    _connectionController.add(false);
     return false;
   }
 
@@ -526,10 +531,11 @@ class WindowsBluetoothPrinterService implements PrinterService {
   // ============== 打印 ==============
 
   Future<void> _ensureReady() async {
+    final portUp = _port != null && _port!.isOpened;
     if (_connected &&
-        _port != null &&
-        _port!.isOpened &&
-        _currentDevice?.isOutgoingCom != false) {
+        portUp &&
+        _currentDevice != null &&
+        _currentDevice!.isOutgoingCom != false) {
       return;
     }
     if (_connected && _currentDevice?.isOutgoingCom == false) {
@@ -537,15 +543,15 @@ class WindowsBluetoothPrinterService implements PrinterService {
     }
     final dev = _currentDevice;
     if (dev != null && dev.isOutgoingCom != false) {
-      final ok = await _connectDeviceInternal(dev);
+      final ok = await _connectDeviceInternal(dev, verifyChannel: true);
       if (ok) return;
     }
     final auto = await _autoConnectBestPortInternal();
     if (auto) return;
-    throw StateError('打印机未连接，正在自动检测可打印端口…请稍后在「打印机」页刷新');
+    throw StateError('打印机未连接。请刷新并选择带「传出」标记的 COM 端口');
   }
 
-  /// 分片写入；发送前自动加 [EscPosCompat] 唤醒头。
+  /// 写入原始 ESC/POS 字节（GBK/ASCII Uint8List），禁止插入 UTF-16 或额外换行。
   Future<bool> _sendBytes(
     Uint8List bytes, {
     bool skipPrepare = false,
@@ -559,12 +565,9 @@ class WindowsBluetoothPrinterService implements PrinterService {
     final payload =
         skipPrepare ? bytes : EscPosCompat.prepareForSend(bytes);
     try {
-      const chunkSize = 200;
       var offset = 0;
       while (offset < payload.length) {
-        final end = (offset + chunkSize) > payload.length
-            ? payload.length
-            : offset + chunkSize;
+        final end = min(offset + _kWriteChunkBytes, payload.length);
         final chunk = payload.sublist(offset, end);
         final ok = await port.writeBytesFromUint8List(
           chunk,
@@ -572,17 +575,18 @@ class WindowsBluetoothPrinterService implements PrinterService {
         );
         if (!ok) {
           if (kDebugMode) {
-            debugPrint('[WinPrinter] write failed @offset=$offset baud=$_activeBaud');
+            debugPrint(
+              '[WinPrinter] write failed @offset=$offset baud=$_activeBaud',
+            );
           }
           return false;
         }
         if (end < payload.length) {
-          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await Future<void>.delayed(const Duration(milliseconds: 40));
         }
         offset = end;
       }
-      // 等待蓝牙模块把缓冲刷到热敏头（热敏头需略长等待才能显字）
-      await Future<void>.delayed(const Duration(milliseconds: 800));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
       return true;
     } catch (e) {
       if (kDebugMode) debugPrint('[WinPrinter] sendBytes error: $e');
@@ -590,10 +594,12 @@ class WindowsBluetoothPrinterService implements PrinterService {
     }
   }
 
-  /// 发送失败时自动换其它波特率重开串口再发（适配 GP/佳博/芯烨/汉印/B11 等）。
+  /// 发送失败：先同端口换波特率，再整端口重连（与 Android 写入重连一致）。
   Future<bool> _sendBytesResilient(Uint8List bytes) async {
     if (await _sendBytes(bytes)) return true;
-    final portName = _currentDevice?.address;
+
+    final dev = _currentDevice;
+    final portName = dev?.address;
     if (portName == null || portName.isEmpty) return false;
 
     for (final baud in _baudCandidates) {
@@ -602,6 +608,12 @@ class WindowsBluetoothPrinterService implements PrinterService {
       if (!await _tryOpenPort(portName, baud)) continue;
       await _saveBaud(portName, baud);
       if (await _sendBytes(bytes)) return true;
+    }
+
+    if (dev != null) {
+      if (kDebugMode) debugPrint('[WinPrinter] reopen COM after write failure');
+      final ok = await _connectDeviceInternal(dev, verifyChannel: false);
+      if (ok && await _sendBytes(bytes)) return true;
     }
     return false;
   }
@@ -628,13 +640,13 @@ class WindowsBluetoothPrinterService implements PrinterService {
         b.text('中文测试：欢迎使用图可开单！', align: EscAlign.center);
         b.text('英数测试：ABCDEFG 1234567890', align: EscAlign.center);
         b.text('符号测试：¥ ★ ✓ ※', align: EscAlign.center);
-        b.feedAndFinish();
+        b.feedAndFinish(feedLines: 2);
         ok = await _sendBytesResilient(b.build());
         if (!ok) {
           throw StateError(
-            '已向串口发送数据但打印机无反应。\n'
-            '请确认打印机已开机、有纸；关闭其它占用串口的软件后点刷新，'
-            'App 会自动重新检测可打印端口。',
+            '中文测试页发送失败。\n'
+            '若已打出 Hello：连接与波特率正常，可能是代码页/机型差异。\n'
+            '若连 Hello 都没有：请换「传出」COM 或重启打印机后刷新重连。',
           );
         }
       });
@@ -663,7 +675,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
           b.linefeed();
           b.text(template.footerText, align: EscAlign.center);
         }
-        b.feedAndFinish();
+        b.feedAndFinish(feedLines: 2);
 
         final ok = await _sendBytesResilient(b.build());
         if (!ok) return false;
@@ -791,7 +803,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
     addOne(template.wechatQrPath, '微信收款');
     addOne(template.alipayQrPath, '支付宝收款');
     if (added) {
-      b.feedAndFinish();
+      b.feedAndFinish(feedLines: 2);
       return b.build();
     }
     return Uint8List(0);

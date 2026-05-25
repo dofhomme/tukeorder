@@ -1,7 +1,7 @@
 {
-  "version": "1.0.14",
-  "build": 22,
+  "version": "1.0.15",
+  "build": 23,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "【打印】修复连接后打印失败：不再用空格探测蓝牙；SPP 连接兜底；连接后验证通道；写入失败自动重连。1.0.14"
+  "notes": "【Windows 打印】连接后 ESC/POS 通道探针验证；传出 COM 强制检查；写入失败换波特率并重连。与手机端协议一致。"
 }
