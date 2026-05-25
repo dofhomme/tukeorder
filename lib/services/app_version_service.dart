@@ -9,7 +9,12 @@ class AppVersionService {
   static PackageInfo? _pkg;
 
   static Future<void> init() async {
-    _pkg ??= await PackageInfo.fromPlatform();
+    await refresh();
+  }
+
+  /// 每次检查更新前刷新，避免安装新版本后仍读到旧 build。
+  static Future<void> refresh() async {
+    _pkg = await PackageInfo.fromPlatform();
   }
 
   static String get versionName => _pkg?.version ?? AppConfig.appVersion;

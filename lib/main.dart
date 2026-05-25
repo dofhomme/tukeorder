@@ -28,6 +28,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await AppVersionService.init();
+  AppUpdateService.resetForNewLaunch();
   await DatabaseService.warmUp();
   Printer.instance.tryAutoReconnect();
 

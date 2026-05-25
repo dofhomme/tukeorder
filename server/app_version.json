@@ -1,7 +1,7 @@
 {
-  "version": "1.0.10",
-  "build": 18,
+  "version": "1.0.11",
+  "build": 19,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "【更新】版本检查改为读取本机真实 build，一次安装云端最新版，不再逐版提示。\n\n【Windows】打印修复；正式签名 APK 可覆盖升级（首次请先卸载旧版）。"
+  "notes": "【修复】已是最新版仍反复提示更新；点「稍后」本次不再弹，下次打开 App 再提示。\n\n【说明】版本对比统一用 build 号，与安装包一致。"
 }

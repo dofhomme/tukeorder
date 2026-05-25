@@ -11,37 +11,41 @@ class AppUpdateInfo {
   });
 
   final String version;
+  /// 云端统一 build（与 Android `build` 字段对齐，避免 windowsBuild 虚高误判）。
   final int build;
   final bool forceUpdate;
   final String downloadUrl;
   final String? notes;
 
-  /// 云端 build 高于本机已安装 build 即需要更新（一次装到最新，非逐版升级）。
-  bool get hasUpdate => build > AppVersionService.buildNumber;
-
   String get versionDisplay => 'V$version';
 
   String get versionFullDisplay => 'V$version (build $build)';
 
+  /// 是否比本机新（需先 [AppVersionService.refresh]）。
+  bool isNewerThanInstalled() => build > AppVersionService.buildNumber;
+
+  static int _parseBuild(dynamic raw) {
+    if (raw is int) return raw;
+    return int.tryParse('$raw') ?? 0;
+  }
+
   /// 从云端 JSON 构造。当 [windows] 为 true，优先读
-  /// `windowsVersion / windowsBuild / windowsDownloadUrl / windowsReleaseNotes`
-  /// 字段；缺失时回退到 Android 字段，保证旧服务端也能用。
+  /// `windowsVersion / windowsDownloadUrl / windowsReleaseNotes`；
+  /// **build 一律用根字段 `build`**，与 Android 同号，防止 windowsBuild 单独偏高导致误报更新。
   factory AppUpdateInfo.fromJson(
     Map<String, dynamic> json, {
     bool windows = false,
   }) {
+    final canonicalBuild = _parseBuild(json['build'] ?? json['buildNumber']);
+
     if (windows) {
-      final winBuildRaw =
-          json['windowsBuild'] ?? json['build'] ?? json['buildNumber'];
       return AppUpdateInfo(
         version: (json['windowsVersion'] ??
                 json['version'] ??
                 json['versionName'] ??
                 '')
             .toString(),
-        build: winBuildRaw is int
-            ? winBuildRaw
-            : int.tryParse('$winBuildRaw') ?? 0,
+        build: canonicalBuild,
         forceUpdate: json['windowsForceUpdate'] == true ||
             json['forceUpdate'] == true ||
             json['force'] == true,
@@ -55,10 +59,9 @@ class AppUpdateInfo {
             ?.toString(),
       );
     }
-    final buildRaw = json['build'] ?? json['buildNumber'];
     return AppUpdateInfo(
       version: (json['version'] ?? json['versionName'] ?? '').toString(),
-      build: buildRaw is int ? buildRaw : int.tryParse('$buildRaw') ?? 0,
+      build: canonicalBuild,
       forceUpdate: json['forceUpdate'] == true || json['force'] == true,
       downloadUrl: (json['downloadUrl'] ?? json['apkUrl'] ?? '').toString(),
       notes: (json['notes'] ?? json['releaseNotes'])?.toString(),

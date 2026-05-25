@@ -61,7 +61,7 @@ class AppUpdateDialog {
       return;
     }
 
-    if (!info.hasUpdate) {
+    if (!info.isNewerThanInstalled()) {
       if (manual && context.mounted) {
         _toast(context, '已是最新版本 ${AppVersionService.versionFullDisplay}');
       }
@@ -96,6 +96,11 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   bool _downloading = false;
   double _progress = 0;
   String? _status;
+
+  void _dismissLater() {
+    AppUpdateService.instance.snoozeUntilNextLaunch();
+    Navigator.pop(context);
+  }
 
   Future<void> _startUpdate() async {
     setState(() {
@@ -152,20 +157,30 @@ class _UpdateDialogState extends State<_UpdateDialog> {
 
     return PopScope(
       canPop: !info.forceUpdate && !_downloading,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && !info.forceUpdate && !_downloading) {
+          AppUpdateService.instance.snoozeUntilNextLaunch();
+        }
+      },
       child: AlertDialog(
-        title: Text('发现新版本 ${info.versionDisplay}'),
+        title: const Text('发现新版本'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '当前版本：${AppConfig.versionFullDisplay}',
+                '将直接安装云端最新版，无需逐个版本升级。',
+                style: TextStyle(color: Colors.blue.shade800, fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '当前版本：${AppVersionService.versionFullDisplay}',
                 style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Text(
-                '最新版本：${info.versionDisplay} (build ${info.build})',
+                '最新版本：${info.versionFullDisplay}',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               if (inApp) ...[
@@ -220,11 +235,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         actions: [
           if (!info.forceUpdate && !_downloading)
             TextButton(
-              onPressed: () async {
-                await AppUpdateService.instance.skipVersion(info.build);
-                if (context.mounted) Navigator.pop(context);
-              },
-              child: const Text('稍后'),
+              onPressed: _dismissLater,
+              child: const Text('稍后（下次打开再提示）'),
             ),
           if (!_downloading)
             FilledButton(

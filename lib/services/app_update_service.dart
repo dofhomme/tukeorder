@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_config.dart';
 import '../models/app_update_info.dart';
+import 'app_version_service.dart';
 import '../utils/platform_detect_stub.dart'
     if (dart.library.io) '../utils/platform_detect_io.dart' as detect;
 import 'platform_api.dart';
@@ -21,9 +22,21 @@ class AppUpdateService {
   AppUpdateService._();
   static final AppUpdateService instance = AppUpdateService._();
 
-  static const _kSkippedBuild = 'app_update.skipped_build';
   static const _kLastCheckMs = 'app_update.last_check_ms';
   static const _autoCheckInterval = Duration(hours: 6);
+
+  /// 本次启动内用户点了「稍后」：关闭 App 再打开才会再提示。
+  static bool _snoozedThisSession = false;
+
+  /// 新一次冷启动时调用（在 [main] 里）。
+  static void resetForNewLaunch() {
+    _snoozedThisSession = false;
+  }
+
+  /// 用户选择稍后再说：仅当前这次使用期间不再弹窗。
+  void snoozeUntilNextLaunch() {
+    _snoozedThisSession = true;
+  }
 
   final Dio _dio = PlatformApi.dio();
 
@@ -105,6 +118,8 @@ class AppUpdateService {
       final map = PlatformApi.asMap(parsed.data);
       if (map == null) return null;
 
+      await AppVersionService.refresh();
+
       final info = AppUpdateInfo.fromJson(map, windows: _isWindows);
       if (info.build <= 0 || info.version.isEmpty) return null;
 
@@ -118,19 +133,10 @@ class AppUpdateService {
   }
 
   Future<bool> shouldShowPrompt(AppUpdateInfo info) async {
-    if (!info.hasUpdate) return false;
+    if (!info.isNewerThanInstalled()) return false;
     if (info.forceUpdate) return true;
-
-    final prefs = await SharedPreferences.getInstance();
-    final skipped = prefs.getInt(_kSkippedBuild);
-    if (skipped == null) return true;
-    // 仅当云端又发布了更高 build 才再提示（避免同版本号多次弹窗）
-    return info.build > skipped;
-  }
-
-  Future<void> skipVersion(int build) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_kSkippedBuild, build);
+    if (_snoozedThisSession) return false;
+    return true;
   }
 
   /// 浏览器打开下载页（GitHub 等非直链场景兜底）
