@@ -1,6 +1,6 @@
 {
   "version": "1.0.10",
-  "build": 16,
+  "build": 17,
   "forceUpdate": true,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
   "notes": "【Windows 打印修复】修复连接成功但只走纸空白：改回 ESC/POS 标准 LF 换行，避免重复复位清空内容。\n\n【手机】正式签名版，覆盖升级请先卸载旧版一次。"

@@ -45,7 +45,7 @@ Write-Host "[OK] keytool: $keytool" -ForegroundColor Green
 
 Write-Section '1/5 Keystore options'
 $jksPath = 'android/app/tukorder-release.jks'
-$relStorePath = 'app/tukorder-release.jks'
+$relStorePath = 'tukorder-release.jks'
 $alias = 'tukorder'
 $skipGen = $false
 
