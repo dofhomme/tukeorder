@@ -38,14 +38,6 @@ if (-not $hasOrigin) {
     git remote add origin $remote
 }
 
-if (-not (Test-Path 'android/app/tukorder-release.jks')) {
-    Write-Host '提示: 未检测到 android/app/tukorder-release.jks' -ForegroundColor Yellow
-    Write-Host '  云端 APK 需在 GitHub 配置 ANDROID_KEYSTORE_* 四个 Secret，否则 CI 会失败。' -ForegroundColor Yellow
-    Write-Host '  本地生成: pwsh tool/setup_release_signing.ps1' -ForegroundColor Yellow
-    Write-Host '  导出 Secret: pwsh tool/export_signing_secrets.ps1' -ForegroundColor Yellow
-    Write-Host ''
-}
-
 Write-Host '[1/3] git add -A' -ForegroundColor Yellow
 git add -A
 $status = git status --short
