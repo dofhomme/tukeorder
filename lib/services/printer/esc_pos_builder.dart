@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import 'package:gbk_codec/gbk_codec.dart';
 import 'package:image/image.dart' as img;
 
 import 'esc_pos_compat.dart';
@@ -67,7 +66,7 @@ class EscPosBuilder {
     _align(align);
     if (bold) _bold(true);
     if (zoom != 1) _size(zoom);
-    _buf.add(gbk_bytes.encode(content));
+    _buf.add(EscPosCompat.encodeTextLine(content));
     if (zoom != 1) _size(1);
     if (bold) _bold(false);
     _buf.add(EscPosCompat.lineEnding);
@@ -102,10 +101,12 @@ class EscPosBuilder {
   void image(img.Image source) {
     final maxWidth = _dotsPerLine;
     var src = source;
+    if (src.width < 1 || src.height < 1) return;
     if (src.width > maxWidth) {
       final newH = (src.height * maxWidth / src.width).round();
       src = img.copyResize(src, width: maxWidth, height: newH);
     }
+    if (src.width < 1 || src.height < 1) return;
     final widthBytes = (src.width + 7) >> 3;
     final paddedWidth = widthBytes * 8;
     final raster = Uint8List(widthBytes * src.height);

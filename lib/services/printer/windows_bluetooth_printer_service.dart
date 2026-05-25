@@ -495,6 +495,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
       if (!port.isOpened) return false;
       try {
         port.setFlowControlSignal(SerialPort.SETDTR);
+        port.setFlowControlSignal(SerialPort.SETRTS);
       } catch (_) {}
       // 清空串口缓冲，避免残留字节干扰首包 ESC/POS
       await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -608,6 +609,12 @@ class WindowsBluetoothPrinterService implements PrinterService {
   @override
   Future<void> printSelfTest() => _runExclusive(() async {
         await _ensureReady();
+        // 先发纯 ASCII 最小包（ESC @ + Hello），排除 UTF-16/中文代码页干扰
+        var ok = await _sendBytesResilient(EscPosCompat.minimalAsciiSelfTest());
+        if (!ok) {
+          throw StateError('串口已打开但打印机无反应，请确认连的是「传出」COM 且打印机已开机');
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 400));
         final mm = await paperWidth();
         final b = EscPosBuilder(paperWidthMm: mm);
         b.text('PRINT OK 123', align: EscAlign.center, bold: true);
@@ -622,7 +629,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
         b.text('英数测试：ABCDEFG 1234567890', align: EscAlign.center);
         b.text('符号测试：¥ ★ ✓ ※', align: EscAlign.center);
         b.feedAndFinish();
-        final ok = await _sendBytesResilient(b.build());
+        ok = await _sendBytesResilient(b.build());
         if (!ok) {
           throw StateError(
             '已向串口发送数据但打印机无反应。\n'

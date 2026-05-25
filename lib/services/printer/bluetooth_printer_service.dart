@@ -31,9 +31,6 @@ class BluetoothPrinterService implements PrinterService {
   static const _kLastDeviceName = 'printer.last_name';
   static const _kPaperWidth = 'printer.paper_width';
 
-  // 蓝牙 SPP 单包写入上限（不同机型 20~512），分块发送保证可靠。
-  static const _kChunkBytes = 128;
-
   final _scanController = StreamController<List<PrinterDevice>>.broadcast();
   final _scanningController = StreamController<bool>.broadcast();
   final _connectionController = StreamController<bool>.broadcast();
@@ -198,7 +195,10 @@ class BluetoothPrinterService implements PrinterService {
             _startConnectionWatch();
             return true;
           }
-          _scanHint = '连接失败。请确认：①已在系统蓝牙里配对 ②打印机已开机有纸 ③距离较近';
+          _scanHint = '连接失败。请确认：\n'
+              '① 手机「设置→蓝牙」已配对打印机（PIN 常为 0000/1234）\n'
+              '② 打印机已开机；若电脑 Windows 已连着，请先断开电脑蓝牙再连手机\n'
+              '③ 已授予「附近设备/蓝牙」权限（Android 11 及以下还需定位）';
           _connected = false;
           _connectionController.add(false);
           return false;
@@ -302,22 +302,13 @@ class BluetoothPrinterService implements PrinterService {
     throw StateError('打印机未连接，请到「打印机」页面重新连接');
   }
 
-  /// 分块写入 + [EscPosCompat] 唤醒头，避免蓝牙缓冲溢出。
+  /// 整包写入原始字节（GBK/ESC/POS）。禁止分块：旧版插件会在每块前注入 0x0A 破坏指令。
   Future<bool> _writeBytes(List<int> data) async {
     if (data.isEmpty) return true;
     final payload = EscPosCompat.prepareForSend(Uint8List.fromList(data));
-    for (var i = 0; i < payload.length; i += _kChunkBytes) {
-      final end = i + _kChunkBytes < payload.length
-          ? i + _kChunkBytes
-          : payload.length;
-      final chunk = payload.sublist(i, end);
-      final ok = await PrintBluetoothThermal.writeBytes(chunk);
-      if (!ok) return false;
-      if (end < payload.length) {
-        await Future<void>.delayed(const Duration(milliseconds: 40));
-      }
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 120));
+    final ok = await PrintBluetoothThermal.writeBytes(payload);
+    if (!ok) return false;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
     return true;
   }
 
