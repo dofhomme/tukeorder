@@ -34,6 +34,21 @@ class AppUpdateService {
 
   bool get _isWindows => !kIsWeb && detect.isWindows;
 
+  static const _signatureMismatchHelp =
+      '安装失败：与已安装版本的签名不一致。\n\n'
+      '请先卸载手机上的「图可开单打印」旧版，再安装本下载包。\n'
+      '卸载后重新登录，在「同步」中可从云端恢复商品与订单数据。';
+
+  static bool _isSignatureMismatchMessage(String? text) {
+    if (text == null || text.isEmpty) return false;
+    final t = text.toLowerCase();
+    return text.contains('签名') ||
+        text.contains('不一致') ||
+        t.contains('signature') ||
+        t.contains('install_failed_update_incompatible') ||
+        t.contains('signatures do not match');
+  }
+
   /// 解析最终下载地址（相对路径补全为平台域名）
   static String resolveApkUrl(String? url) {
     final trimmed = (url ?? '').trim();
@@ -225,11 +240,15 @@ class AppUpdateService {
       if (result.type == ResultType.noAppToOpen) {
         return '无法调起安装程序，请在文件管理器中打开：${file.path}';
       }
-      return result.message.isNotEmpty
-          ? result.message
-          : '安装程序未响应，请重试';
+      final msg = result.message;
+      if (_isSignatureMismatchMessage(msg)) {
+        return _signatureMismatchHelp;
+      }
+      return msg.isNotEmpty ? msg : '安装程序未响应，请重试';
     } catch (e) {
-      return PlatformApi.errorMessage(e);
+      final err = PlatformApi.errorMessage(e);
+      if (_isSignatureMismatchMessage(err)) return _signatureMismatchHelp;
+      return err;
     }
   }
 

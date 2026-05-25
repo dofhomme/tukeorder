@@ -1,7 +1,7 @@
 {
-  "version": "1.0.9",
-  "build": 12,
-  "forceUpdate": false,
+  "version": "1.0.10",
+  "build": 13,
+  "forceUpdate": true,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "【Windows 电脑版 · 重要更新】\n1. 自动检测并连接可打印 COM 端口，无需手动区分 COM3/COM4（自动跳过传入端口）\n2. ESC/POS 多品牌兼容层：芯烨/佳博/汉印/启锐等便携热敏机统一适配\n3. 串口优化：9600/115200/57600 等多波特率、DTR+RTS、CRLF 换行、发送前唤醒\n4. 连接失败与测试打印无反应时给出明确指引\n\n【通用】\n- 顶部 Toast、窗口标题显示店铺名、B11 等机型识别增强"
+  "notes": "【重要 · 修复签名不一致，仅本次需先卸载旧版】\n\n1. 云端 APK 已改为固定正式签名，此后版本可正常覆盖升级\n2. 若安装提示「签名不一致」：请先卸载手机上的旧版「图可开单打印」，再安装本包\n3. 卸载后重新登录，在「同步」中可从云端恢复商品、订单与设置\n\n【本版功能】\n- Windows：自动连接可打印 COM、ESC/POS 多品牌兼容\n- 手机：蓝牙打印与云端同步优化"
 }

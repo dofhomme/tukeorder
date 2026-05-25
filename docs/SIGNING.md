@@ -53,15 +53,28 @@ powershell -ExecutionPolicy Bypass -File tool/setup_release_signing.ps1
 
 **⚠️ keystore 文件或密码任一丢失，所有用户都将无法升级，且无法恢复。**
 
-### 4. 下次 push 时自动生效
+### 4. 已有 keystore 时仅导出 Secrets（不重新生成）
+
+```powershell
+pwsh tool/export_signing_secrets.ps1
+```
+
+### 5. 下次 push 时自动生效
 
 GitHub Actions 在 build-apk.yml 中会：
 
-1. 从 4 个 Secret 还原 keystore 与 key.properties
-2. Gradle 自动识别并用 release 签名
-3. 构建后用 `apksigner verify --print-certs` 打印签名 SHA-256 指纹
+1. **未配置 4 个 Secret 时直接失败**（不再用临时 debug 签名，避免用户「签名不一致」）
+2. 从 Secret 还原 keystore 与 key.properties
+3. Gradle 在 CI 上**禁止**无 key.properties 的 release 构建
+4. 构建后用 `apksigner` 提取 SHA-256，并与 `android/EXPECTED_RELEASE_SHA256.txt` 对比（若已填写）
 
 每次构建后**对比 Actions 日志中的 SHA-256 指纹**，必须与首次发布时完全一致。
+
+### 6. 用户已报「签名不一致」时怎么办
+
+- **原因**：旧版 APK 与新版用了不同 keystore（常见于 CI 未配 Secret、每次临时 debug 签名）
+- **处理**：用户需 **卸载旧版 → 安装新版**（仅这一次）；数据用账号登录后在「同步」拉回
+- **此后**：固定同一份 `tukorder-release.jks`，所有新版本可正常覆盖安装
 
 ## 本地开发
 

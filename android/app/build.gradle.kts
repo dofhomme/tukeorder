@@ -90,18 +90,24 @@ android {
 
     buildTypes {
         release {
-            // 若已配置 key.properties 则用 release 签名（推荐）；
-            // 否则回退 debug 以便 `flutter run --release` 在本机能跑通。
-            // ⚠️ 警告：debug 签名在每台机器 / 每个 CI runner 都不一样，
-            // 用这种 APK 分发给真实用户会出现"无法升级"的灾难性问题。
-            // 云端 CI 必须配置 ANDROID_KEYSTORE_BASE64 等 Secrets。
+            // 若已配置 key.properties 则用 release 签名（推荐）。
+            // CI 环境（GITHUB_ACTIONS=true）未配置则直接失败，禁止临时 debug 签名上线。
+            // 本地无 key.properties 时仍允许 debug，便于 flutter run --release 调试。
             // 详见 docs/SIGNING.md。
-            signingConfig = if (keystoreProperties.getProperty("storeFile") != null) {
-                signingConfigs.getByName("release")
-            } else {
-                println("⚠️  release 构建未配置 key.properties，回退到 debug 签名！")
-                println("⚠️  生产分发请运行: pwsh tool/setup_release_signing.ps1")
-                signingConfigs.getByName("debug")
+            val hasReleaseKeystore = keystoreProperties.getProperty("storeFile") != null
+            val isCi = System.getenv("GITHUB_ACTIONS") == "true"
+                    || System.getenv("CI") == "true"
+            signingConfig = when {
+                hasReleaseKeystore -> signingConfigs.getByName("release")
+                isCi -> throw GradleException(
+                    "Release 构建缺少 android/key.properties / tukorder-release.jks。\n" +
+                    "请在 GitHub Secrets 配置 ANDROID_KEYSTORE_BASE64 等 4 项，" +
+                    "或本地运行: pwsh tool/setup_release_signing.ps1"
+                )
+                else -> {
+                    println("⚠️  release 未配置 key.properties，本机构建使用 debug 签名（勿用于分发）")
+                    signingConfigs.getByName("debug")
+                }
             }
             isMinifyEnabled = true
             isShrinkResources = true

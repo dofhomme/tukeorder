@@ -53,7 +53,8 @@ jobs:
       - name: 拉取依赖
         run: flutter pub get
 
-      - name: 注入 release 签名配置（来自 GitHub Secrets）
+      - name: 注入 release 签名配置（来自 GitHub Secrets，缺失则失败）
+        if: ${{ github.event.inputs.build_mode != 'debug' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -61,23 +62,34 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -e
-          if [ -z "${KEYSTORE_BASE64:-}" ]; then
-            echo "⚠️  ANDROID_KEYSTORE_BASE64 未配置，将使用 Android Gradle 临时生成的 debug 签名。"
-            echo "⚠️  注意：debug 签名在每次 CI 构建都不一样，用户无法升级！"
-            echo "⚠️  请运行 tool/setup_release_signing.ps1 生成 keystore 并在仓库 Secrets 中配置 4 个变量："
-            echo "      ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD"
-            echo "      ANDROID_KEY_ALIAS       / ANDROID_KEY_PASSWORD"
-            exit 0
+          if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${KEYSTORE_PASSWORD:-}" ] \
+             || [ -z "${KEY_ALIAS:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; then
+            echo "❌ 未配置完整的 Android 正式签名 Secrets，已中止构建。"
+            echo "   缺少项会导致每次 CI 使用不同的 debug 签名，用户更新时报「签名不一致」。"
+            echo ""
+            echo "   请在仓库 Settings → Secrets → Actions 配置 4 项："
+            echo "     ANDROID_KEYSTORE_BASE64"
+            echo "     ANDROID_KEYSTORE_PASSWORD"
+            echo "     ANDROID_KEY_ALIAS        （通常为 tukorder）"
+            echo "     ANDROID_KEY_PASSWORD"
+            echo ""
+            echo "   本地生成 keystore："
+            echo "     pwsh tool/setup_release_signing.ps1"
+            echo "   导出 Secrets 指引："
+            echo "     pwsh tool/export_signing_secrets.ps1"
+            exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 -d > android/app/tukorder-release.jks
+          echo "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > android/app/tukorder-release.jks
           test -s android/app/tukorder-release.jks
+          keytool -list -keystore android/app/tukorder-release.jks \
+            -alias "${KEY_ALIAS}" -storepass "${KEYSTORE_PASSWORD}" >/dev/null
           cat > android/key.properties <<EOF
           storeFile=app/tukorder-release.jks
           storePassword=${KEYSTORE_PASSWORD}
           keyAlias=${KEY_ALIAS}
           keyPassword=${KEY_PASSWORD}
           EOF
-          echo "✓ release 签名已注入"
+          echo "✓ release 签名已注入并校验 keystore 可读"
           ls -lh android/app/tukorder-release.jks
 
       - name: 校验蓝牙打印 import（必须是 print_bluetooth_thermal）
@@ -100,31 +112,43 @@ jobs:
           echo "build=$BUILD" >> $GITHUB_OUTPUT
           echo "构建版本: $VERSION (display: V$VERSION_NAME)"
 
-      - name: 生成云端版本信息
+      - name: 生成云端版本信息（保留仓库内中文 notes）
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          BUILD: ${{ steps.version.outputs.build }}
         run: |
           mkdir -p release
-          VERSION_NAME="${{ steps.version.outputs.version_name }}"
-          BUILD="${{ steps.version.outputs.build }}"
-          DOWNLOAD_URL="https://api.imageok.cn/downloads/tukorder.apk"
-          cat > release/version.json <<EOF
-          {
-            "version": "$VERSION_NAME",
-            "build": $BUILD,
-            "forceUpdate": false,
-            "downloadUrl": "$DOWNLOAD_URL",
-            "notes": "GitHub Actions 构建于 ${{ github.sha }}"
+          python3 <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          version_name = os.environ["VERSION_NAME"]
+          build = int(os.environ["BUILD"])
+          download = "https://api.imageok.cn/downloads/tukorder.apk"
+          cfg_path = Path("server/app_version.json")
+          notes = ""
+          force = False
+          if cfg_path.exists():
+              cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+              notes = (cfg.get("notes") or "").strip()
+              force = bool(cfg.get("forceUpdate"))
+          if not notes:
+              notes = f"版本 V{version_name} (build {build})"
+          base = {
+              "version": version_name,
+              "build": build,
+              "forceUpdate": force,
+              "downloadUrl": download,
+              "notes": notes,
           }
-          EOF
-          cat > server/app_version.json <<EOF
-          {
-            "version": "$VERSION_NAME",
-            "build": $BUILD,
-            "forceUpdate": false,
-            "downloadUrl": "$DOWNLOAD_URL",
-            "notes": ""
-          }
-          EOF
-          cat release/version.json
+          for path in ("release/version.json", "server/app_version.json"):
+              Path(path).write_text(
+                  json.dumps(base, ensure_ascii=False, indent=2) + "\n",
+                  encoding="utf-8",
+              )
+          print(json.dumps(base, ensure_ascii=False, indent=2))
+          PY
 
       - name: 构建 APK (release)
         if: ${{ github.event.inputs.build_mode != 'debug' }}
@@ -158,25 +182,51 @@ jobs:
           echo "--- APK 体积 ---"
           du -h "$OUT"
 
-      - name: 打印 APK 签名指纹（确认所有版本签名一致）
+      - name: 打印 APK 签名指纹并校验（防止换错 keystore）
         run: |
           set -e
-          # apksigner 在 Android SDK build-tools 中；如未找到则 fallback 用 keytool 看证书
+          APK="release/tukorder.apk"
           BUILD_TOOLS_DIR=$(ls -d $ANDROID_SDK_ROOT/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)
           APKSIGNER="${BUILD_TOOLS_DIR}/apksigner"
+          SHA256=""
           if [ -x "$APKSIGNER" ]; then
             echo "==> apksigner verify --print-certs"
-            "$APKSIGNER" verify --print-certs --verbose release/tukorder.apk \
+            "$APKSIGNER" verify --print-certs --verbose "$APK" \
               || (echo "❌ APK 签名校验失败" && exit 1)
-          else
-            echo "==> 未找到 apksigner，用 keytool 看证书"
-            unzip -p release/tukorder.apk META-INF/*.RSA 2>/dev/null \
-              | keytool -printcert | grep -E 'Owner|MD5|SHA1|SHA256|Valid' \
-              || true
+            SHA256=$("$APKSIGNER" verify --print-certs "$APK" 2>/dev/null \
+              | grep -i 'SHA-256 digest' | head -n 1 \
+              | sed -E 's/.*SHA-256 digest: //;s/ //g' || true)
           fi
-          echo ""
-          echo "💡 把以上 SHA-256 指纹与之前发布版本对比，必须完全一致。"
-          echo "   若指纹漂移，说明 GitHub Secrets 中的 keystore 被换过，用户将无法升级。"
+          if [ -z "$SHA256" ]; then
+            SHA256=$(unzip -p "$APK" 'META-INF/*RSA' 2>/dev/null | keytool -printcert 2>/dev/null \
+              | grep -i 'SHA256:' | head -n 1 | sed -E 's/.*SHA256: //;s/ //g' || true)
+          fi
+          if [ -z "$SHA256" ]; then
+            echo "❌ 无法提取 APK SHA-256 指纹"
+            exit 1
+          fi
+          echo "APK_SHA256=$SHA256" | tee release/apk_signing_sha256.txt
+          EXPECTED_FILE="android/EXPECTED_RELEASE_SHA256.txt"
+          EXPECTED=""
+          if [ -f "$EXPECTED_FILE" ]; then
+            EXPECTED=$(grep -v '^#' "$EXPECTED_FILE" | grep -v '^[[:space:]]*$' | head -n 1 \
+              | tr -d ' \r\n' | tr '[:lower:]' '[:upper:]' | sed 's/SHA256://')
+          fi
+          if [ -n "$EXPECTED" ]; then
+            NORM=$(echo "$SHA256" | tr -d ':' | tr '[:lower:]' '[:upper:]')
+            ENORM=$(echo "$EXPECTED" | tr -d ':' | tr '[:lower:]' '[:upper:]')
+            if [ "$NORM" != "$ENORM" ]; then
+              echo "❌ APK 签名指纹与 android/EXPECTED_RELEASE_SHA256.txt 不一致！"
+              echo "   构建: $SHA256"
+              echo "   期望: $EXPECTED"
+              echo "   请勿更换 keystore，否则所有用户会报「签名不一致」。"
+              exit 1
+            fi
+            echo "✓ 签名指纹与仓库记录一致"
+          else
+            echo "💡 请将以下 SHA-256 写入 android/EXPECTED_RELEASE_SHA256.txt 并提交，用于后续 CI 防漂移："
+            echo "$SHA256"
+          fi
 
       - name: 清理未上传的构建产物
         if: ${{ github.event.inputs.build_mode != 'debug' }}

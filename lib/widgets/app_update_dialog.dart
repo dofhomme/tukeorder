@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../config/app_config.dart';
+import '../utils/platform_detect_stub.dart'
+    if (dart.library.io) '../utils/platform_detect_io.dart' as detect;
 import '../models/app_update_info.dart';
 import '../services/app_update_service.dart';
 import '../utils/app_toast.dart';
@@ -179,6 +182,14 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 ),
                 const SizedBox(height: 4),
                 Text(notes),
+              ],
+              if (!kIsWeb && detect.isAndroid) ...[
+                const SizedBox(height: 12),
+                Text(
+                  '若安装时提示「签名不一致」：请先卸载旧版再安装；'
+                  '登录后可在「同步」恢复云端数据。',
+                  style: TextStyle(color: Colors.blueGrey.shade700, fontSize: 12),
+                ),
               ],
               if (info.forceUpdate) ...[
                 const SizedBox(height: 12),
