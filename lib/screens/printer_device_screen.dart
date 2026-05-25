@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Process;
 
 import 'package:flutter/material.dart';
@@ -38,12 +39,46 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
   bool _connecting = false;
   bool _testPrinting = false;
   String? _statusMsg;
+  StreamSubscription<List<PrinterDevice>>? _scanSub;
 
   @override
   void initState() {
     super.initState();
+    _scanSub = _service.scanResults.listen(_onScanResults);
     _loadPaperWidth();
     _checkAndScan();
+  }
+
+  @override
+  void dispose() {
+    _scanSub?.cancel();
+    super.dispose();
+  }
+
+  void _onScanResults(List<PrinterDevice> list) {
+    if (!PlatformHelper.isWindows || list.isEmpty || !mounted) return;
+    final pick = _pickDefaultDevice(list);
+    if (pick == null) return;
+    final replace = _selected == null ||
+        _selected!.isOutgoingCom == false ||
+        !_selected!.isLikelyPrinter;
+    if (replace) {
+      setState(() => _selected = pick);
+    }
+  }
+
+  /// Windows：优先选「传出·可打印」且识别为打印机的 COM。
+  PrinterDevice? _pickDefaultDevice(List<PrinterDevice> list) {
+    for (final d in list) {
+      if (d.isLikelyPrinter && d.isOutgoingCom == true) return d;
+    }
+    for (final d in list) {
+      if (d.isOutgoingCom == true) return d;
+    }
+    for (final d in list) {
+      if (d.isLikelyPrinter) return d;
+    }
+    return list.isNotEmpty ? list.first : null;
   }
 
   Future<void> _loadPaperWidth() async {
@@ -74,6 +109,28 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
     }
     await _service.startScan(timeout: const Duration(seconds: 12));
     if (!mounted) return;
+    if (PlatformHelper.isWindows && !PlatformHelper.isDemoMode) {
+      final needAuto = !_service.isConnected ||
+          _service.currentDevice?.isOutgoingCom == false;
+      if (needAuto) {
+        setState(() {
+          _connecting = true;
+          _statusMsg = '正在自动检测并连接打印机…';
+        });
+        final ok = await _service.autoConnectBestPort();
+        if (!mounted) return;
+        setState(() {
+          _connecting = false;
+          _scanning = false;
+          _statusMsg = _service.scanHint;
+          _selected = _service.currentDevice ?? _selected;
+        });
+        if (ok) {
+          _toast('已自动连接打印机，可直接点「打印测试页」');
+        }
+        return;
+      }
+    }
     setState(() {
       _scanning = false;
       _statusMsg = _service.scanHint;
@@ -124,8 +181,7 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: Text(
                 PlatformHelper.isWindows
-                    ? '请先在「Windows 设置 → 蓝牙和其它设备」配对打印机（PIN 常见 0000）；'
-                      '配对成功后系统会自动分配一个 COM 端口，回到本页刷新即可看到。'
+                    ? '配对打印机后，App 会自动检测并连接可打印 COM 端口，无需手动区分 COM3/COM4。'
                     : '便携开单机请先在手机「设置→蓝牙」配对（PIN 常见 0000），再在本页刷新。',
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
               ),
@@ -183,7 +239,7 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
                     if (others.isNotEmpty) ...[
                       _groupHeader(
                         PlatformHelper.isWindows
-                            ? '其它 COM 端口'
+                            ? '不可打印端口（系统自动跳过）'
                             : '其它已配对蓝牙设备',
                         '${others.length} 个（按需选择）',
                         Colors.grey.shade600,
@@ -238,19 +294,27 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
                             : const Icon(Icons.link),
-                        label: Text(_connecting ? '连接中…' : '连接'),
-                        onPressed: _selected == null || _connecting
+                        label: Text(_connecting
+                            ? '连接中…'
+                            : (PlatformHelper.isWindows ? '重新自动连接' : '连接')),
+                        onPressed: (_connecting ||
+                                (!PlatformHelper.isWindows && _selected == null))
                             ? null
                             : () async {
                                 setState(() => _connecting = true);
-                                final ok = await _service.connect(_selected!);
+                                final ok = PlatformHelper.isWindows
+                                    ? await _service.autoConnectBestPort()
+                                    : await _service.connect(_selected!);
                                 if (!mounted) return;
                                 setState(() {
                                   _connecting = false;
                                   _statusMsg = _service.scanHint;
+                                  _selected = _service.currentDevice ?? _selected;
                                 });
                                 if (ok) {
-                                  _toast('连接成功，可点「打印测试页」');
+                                  _toast(PlatformHelper.isWindows
+                                      ? '已自动连接可打印端口'
+                                      : '连接成功，可点「打印测试页」');
                                 } else {
                                   _showConnectFailDialog(_service.scanHint);
                                 }
@@ -470,24 +534,19 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
             ),
           ),
           if (isPrinter) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: Colors.blue.shade200),
-              ),
-              child: Text(
-                '打印机',
-                style: TextStyle(
-                  fontSize: 10,
-                  color: Colors.blue.shade800,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
+            const SizedBox(width: 6),
+            _comBadge('打印机', Colors.blue.shade50, Colors.blue.shade800,
+                Colors.blue.shade200),
+          ],
+          if (PlatformHelper.isWindows && d.isOutgoingCom == true) ...[
+            const SizedBox(width: 6),
+            _comBadge('传出·可打印', Colors.green.shade50,
+                Colors.green.shade800, Colors.green.shade300),
+          ],
+          if (PlatformHelper.isWindows && d.isOutgoingCom == false) ...[
+            const SizedBox(width: 6),
+            _comBadge('传入·勿选', Colors.orange.shade50,
+                Colors.orange.shade900, Colors.orange.shade300),
           ],
         ],
       ),
@@ -505,6 +564,30 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
               ? const Icon(Icons.check_circle, color: Colors.blue)
               : null),
       onTap: () => setState(() => _selected = d),
+    );
+  }
+
+  Widget _comBadge(
+    String label,
+    Color bg,
+    Color fg,
+    Color border,
+  ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: border),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          color: fg,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     );
   }
 
@@ -875,7 +958,20 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
       _toast('测试页已发送，请查看打印机出纸');
     } catch (e) {
       if (!mounted) return;
-      _toast('打印失败: $e');
+      final msg = e.toString().replaceFirst(RegExp(r'^StateError:\s*'), '');
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('测试打印无反应'),
+          content: Text(msg),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
     } finally {
       if (mounted) setState(() => _testPrinting = false);
     }

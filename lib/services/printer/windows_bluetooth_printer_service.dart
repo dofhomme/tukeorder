@@ -5,7 +5,15 @@ import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:serial_port_win32/serial_port_win32.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:win32/win32.dart' show CBR_9600, NOPARITY, ONESTOPBIT;
+import 'package:win32/win32.dart'
+    show
+        CBR_115200,
+        CBR_19200,
+        CBR_38400,
+        CBR_57600,
+        CBR_9600,
+        NOPARITY,
+        ONESTOPBIT;
 
 import '../../models/order.dart';
 import '../../models/print_template_settings.dart';
@@ -15,6 +23,7 @@ import '../advanced_settings_service.dart';
 import '../print_options_service.dart';
 import '../print_template_service.dart';
 import 'esc_pos_builder.dart';
+import 'esc_pos_compat.dart';
 import 'printer_service.dart';
 import 'receipt_bluetooth_builder.dart';
 import 'receipt_text_renderer.dart';
@@ -37,7 +46,18 @@ class WindowsBluetoothPrinterService implements PrinterService {
 
   static const _kLastPortName = 'printer.win.last_com';
   static const _kLastFriendlyName = 'printer.win.last_friendly';
+  static const _kLastGoodPort = 'printer.win.last_good_com';
   static const _kPaperWidth = 'printer.paper_width';
+  static const _kBaudPrefix = 'printer.win.baud.';
+
+  /// 市面热敏机蓝牙模块常见串口速率（9600 最常见，优先尝试）。
+  static const List<int> _baudCandidates = [
+    CBR_9600,
+    CBR_115200,
+    CBR_57600,
+    CBR_19200,
+    CBR_38400,
+  ];
 
   /// 蓝牙 SPP 服务 UUID 在 hardwareID 中的特征。
   static final RegExp _bthenumSpp = RegExp(
@@ -57,6 +77,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
   bool _connected = false;
   PrinterDevice? _currentDevice;
   SerialPort? _port;
+  int? _activeBaud;
   PrintPreview? _lastPreview;
   String? _scanHint;
 
@@ -117,23 +138,21 @@ class WindowsBluetoothPrinterService implements PrinterService {
         ..clear()
         ..addEntries(infos.map((p) => MapEntry(p.portName, p)));
 
-      final devices = infos.map(_toDevice).toList();
-      devices.sort((a, b) {
-        if (a.isLikelyPrinter != b.isLikelyPrinter) {
-          return a.isLikelyPrinter ? -1 : 1;
-        }
-        return (a.name ?? '').compareTo(b.name ?? '');
-      });
+      final devices = _buildSortedDevices(infos);
       _scanController.add(devices);
 
-      final printerCount = devices.where((d) => d.isLikelyPrinter).length;
+      final printerCount =
+          devices.where((d) => d.isLikelyPrinter && d.isOutgoingCom != false).length;
       if (devices.isEmpty) {
         _scanHint = '未找到任何串口（COM）。请先在「Windows 设置 → 蓝牙和其它设备」'
-            '中配对你的蓝牙热敏打印机，配对后系统会自动分配一个 COM 端口，然后回到本页面点「扫描」刷新。';
+            '中配对你的蓝牙热敏打印机，配对后系统会自动分配 COM 端口，然后回到本页面刷新。';
+      } else if (printerCount == 0 &&
+          devices.every((d) => d.isOutgoingCom == false)) {
+        _scanHint = '只检测到「传入」COM 端口，无法自动打印。\n'
+            '请在「设备和打印机」里为打印机开启 Serial Port (SPP) 传出服务，'
+            '或点下方蓝色帮助卡片查看步骤。';
       } else if (printerCount == 0) {
-        _scanHint = '已检测到 ${devices.length} 个 COM 端口，但未识别到蓝牙打印机。\n'
-            '提示：在「设置 → 蓝牙和其它设备 → 更多蓝牙设置 → COM 端口」标签页里，'
-            '找到"传出"方向、且对应打印机的端口号，回到本页面手动选择。';
+        _scanHint = '已检测到 ${devices.length} 个 COM 端口，将尝试自动连接可打印端口。';
       } else {
         _scanHint = null;
       }
@@ -170,20 +189,100 @@ class WindowsBluetoothPrinterService implements PrinterService {
     }
   }
 
+  /// 判断是否为 **传出（Outgoing）** COM——只有传出端口才能向打印机发数据。
+  static bool _isOutgoingPort(PortInfo info) {
+    final name = info.friendlyName;
+    final id = '${info.hardwareID} ${info.deviceInstanceId}'.toUpperCase();
+    if (RegExp(r'传出|出站|Outgoing', caseSensitive: false).hasMatch(name)) {
+      return true;
+    }
+    if (RegExp(r'传入|进站|Incoming', caseSensitive: false).hasMatch(name)) {
+      return false;
+    }
+    // Windows 常见规律：传出端口 hardwareID 含 LOCALMFG&0002 或 _C00000000
+    if (id.contains('_C00000000')) return true;
+    if (RegExp(r'LOCALMFG&0002', caseSensitive: false).hasMatch(id)) {
+      return true;
+    }
+    return false;
+  }
+
+  static bool _isIncomingPort(PortInfo info) {
+    final name = info.friendlyName;
+    final id = '${info.hardwareID} ${info.deviceInstanceId}'.toUpperCase();
+    if (RegExp(r'传入|进站|Incoming', caseSensitive: false).hasMatch(name)) {
+      return true;
+    }
+    if (RegExp(r'LOCALMFG&0000', caseSensitive: false).hasMatch(id) &&
+        !id.contains('_C00000000') &&
+        !RegExp(r'LOCALMFG&0002', caseSensitive: false).hasMatch(id)) {
+      return true;
+    }
+    return false;
+  }
+
   PrinterDevice _toDevice(PortInfo info) {
-    // 显示名优先：friendlyName 已包含 "蓝牙链接上的标准串行 (COM3)" 这种信息
     final fname = info.friendlyName.isNotEmpty
         ? info.friendlyName
         : info.portName;
     final isBtSpp = _bthenumSpp.hasMatch(info.hardwareID);
-    // 名称关键字匹配（在某些定制驱动下 hardwareID 可能不带 BTHENUM）
+    final outgoing = _isOutgoingPort(info);
+    final incoming = _isIncomingPort(info);
     final isPrinterByName = PrinterNameDetector.isLikelyPrinter(fname) ||
         PrinterNameDetector.isLikelyPrinter(info.friendlyName);
+    // 推荐打印：蓝牙 SPP 且明确为传出；若仅能判 incoming 则绝不标为推荐
+    final recommendPrint = isBtSpp && outgoing && !incoming;
+    final maybePrint =
+        isBtSpp && !incoming && !outgoing; // 方向未知时仍允许用户尝试
     return PrinterDevice(
       name: fname,
       address: info.portName,
-      isLikelyPrinter: isBtSpp || isPrinterByName,
+      isLikelyPrinter: incoming
+          ? false
+          : (recommendPrint || maybePrint || isPrinterByName),
+      isOutgoingCom: outgoing ? true : (incoming ? false : null),
     );
+  }
+
+  List<PrinterDevice> _buildSortedDevices(List<PortInfo> infos) {
+    final devices = infos.map(_toDevice).toList();
+    devices.sort((a, b) {
+      final aOut = a.isOutgoingCom == true;
+      final bOut = b.isOutgoingCom == true;
+      if (aOut != bOut) return aOut ? -1 : 1;
+      if (a.isLikelyPrinter != b.isLikelyPrinter) {
+        return a.isLikelyPrinter ? -1 : 1;
+      }
+      return (a.name ?? '').compareTo(b.name ?? '');
+    });
+    return devices;
+  }
+
+  void _refreshPortCache() {
+    final infos = _safeListPorts();
+    _knownPorts
+      ..clear()
+      ..addEntries(infos.map((p) => MapEntry(p.portName, p)));
+  }
+
+  /// 自动连接候选：绝不包含「传入」端口，上次成功端口优先。
+  Future<List<PrinterDevice>> _rankAutoConnectCandidates(
+    List<PrinterDevice> devices,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final lastGood = prefs.getString(_kLastGoodPort);
+    final pool = devices
+        .where((d) => d.isOutgoingCom != false && d.address?.isNotEmpty == true)
+        .toList();
+    int score(PrinterDevice d) {
+      var s = 0;
+      if (d.address == lastGood) s += 1000;
+      if (d.isOutgoingCom == true) s += 100;
+      if (d.isLikelyPrinter) s += 50;
+      return s;
+    }
+    pool.sort((a, b) => score(b).compareTo(score(a)));
+    return pool;
   }
 
   @override
@@ -195,54 +294,120 @@ class WindowsBluetoothPrinterService implements PrinterService {
 
   @override
   Future<bool> connect(PrinterDevice device) => _runExclusive(() async {
-        final portName = device.address;
-        if (portName == null || portName.isEmpty) {
-          _scanHint = '端口号无效';
-          return false;
-        }
-        // 同一端口先关后开（防止之前的句柄遗留）
-        await _safeClose();
-        try {
-          // 9600 是最通用的蓝牙 SPP 速率，绝大多数热敏机适用。
-          // 实际速率由打印机的蓝牙模块固定，串口波特率对 SPP 虚拟通道
-          // 而言只是 host 端形式参数，不会真正影响传输速率。
-          final port = SerialPort(
-            portName,
-            openNow: false,
-            BaudRate: CBR_9600,
-            ByteSize: 8,
-            StopBits: ONESTOPBIT,
-            Parity: NOPARITY,
-            ReadIntervalTimeout: 100,
-            ReadTotalTimeoutConstant: 200,
-            ReadTotalTimeoutMultiplier: 0,
+        if (device.isOutgoingCom == false) {
+          return _autoConnectBestPortInternal(
+            skippedIncoming: device.address,
           );
-          // open() 失败会 throw；成功后 isOpened 为 true
-          await port.open();
-          if (!port.isOpened) {
-            _scanHint = '$portName 打开失败：可能被其他程序占用，'
-                '或蓝牙打印机未通电/已断开配对';
-            _connected = false;
-            _connectionController.add(false);
-            return false;
-          }
-          _port = port;
-          _currentDevice = device;
-          _connected = true;
-          _scanHint = null;
-          _connectionController.add(true);
-          await _persist(device);
-          return true;
-        } catch (e) {
-          _scanHint = '连接 $portName 失败：${_friendly(e)}\n\n'
-              '常见原因：① 该 COM 端口被其他程序占用（关掉串口调试助手等）；'
-              '② 蓝牙打印机未开机或已断开；'
-              '③ Windows 蓝牙服务异常（重启蓝牙服务后再试）。';
-          _connected = false;
-          _connectionController.add(false);
-          return false;
         }
+        return _connectDeviceInternal(device);
       });
+
+  /// 自动检测传出 COM 并连接，用户无需手动区分 COM3/COM4。
+  @override
+  Future<bool> autoConnectBestPort() =>
+      _runExclusive(_autoConnectBestPortInternal);
+
+  Future<bool> _autoConnectBestPortInternal({String? skippedIncoming}) async {
+    if (_connected && _currentDevice?.isOutgoingCom != false) {
+      return true;
+    }
+
+    await _disconnectInternal();
+    _refreshPortCache();
+    final devices = _buildSortedDevices(_knownPorts.values.toList());
+    _scanController.add(devices);
+
+    final candidates = await _rankAutoConnectCandidates(devices);
+    if (candidates.isEmpty) {
+      _scanHint = skippedIncoming != null
+          ? '已跳过传入端口 $skippedIncoming，但未找到可打印的传出 COM。\n'
+              '请在「设备和打印机」里开启 Serial Port (SPP) 传出服务。'
+          : '未找到可打印的传出 COM 端口。\n'
+              '蓝牙配对成功不等于有传出串口，请点页面下方蓝色帮助卡片完成配置。';
+      return false;
+    }
+
+    for (var i = 0; i < candidates.length; i++) {
+      if (i > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      }
+      final dev = candidates[i];
+      if (kDebugMode) {
+        debugPrint('[WinPrinter] auto-connect try ${dev.address}');
+      }
+      final ok = await _connectDeviceInternal(dev, probeWrite: true);
+      if (ok) {
+        await _saveLastGoodPort(dev.address!);
+        if (skippedIncoming != null) {
+          _scanHint =
+              '已自动跳过传入端口 $skippedIncoming，改连 ${dev.address}（可打印）。';
+        } else {
+          _scanHint = '已自动连接 ${dev.address}（可打印端口）。';
+        }
+        return true;
+      }
+    }
+
+    _scanHint = '已尝试 ${candidates.length} 个可打印 COM 端口均失败。\n'
+        '请确认打印机已开机、有纸，并关闭其它占用串口的软件后点刷新重试。';
+    return false;
+  }
+
+  Future<bool> _connectDeviceInternal(
+    PrinterDevice device, {
+    bool probeWrite = false,
+  }) async {
+    final portName = device.address;
+    if (portName == null || portName.isEmpty) {
+      _scanHint = '端口号无效';
+      return false;
+    }
+
+    final bauds = await _baudOrderFor(portName);
+    Object? lastError;
+    for (final baud in bauds) {
+      try {
+        if (!await _tryOpenPort(portName, baud)) continue;
+        if (probeWrite) {
+          final writable = await _sendBytes(
+            EscPosCompat.probeBytes,
+            skipPrepare: true,
+          );
+          if (!writable) {
+            lastError = '串口可开但写入失败';
+            await _safeClose();
+            continue;
+          }
+        }
+        _currentDevice = device;
+        _connected = true;
+        _connectionController.add(true);
+        await _persist(device);
+        await _saveBaud(portName, baud);
+        if (device.isOutgoingCom != false) {
+          await _saveLastGoodPort(portName);
+        }
+        if (device.isOutgoingCom != false && !probeWrite) {
+          _scanHint = null;
+        }
+        if (kDebugMode) {
+          debugPrint('[WinPrinter] connected $portName @ baud=$baud');
+        }
+        return true;
+      } catch (e) {
+        lastError = e;
+        await _safeClose();
+      }
+    }
+    if (!probeWrite) {
+      _scanHint = '连接 $portName 失败（已尝试多种波特率）。\n\n'
+          '${lastError ?? ""}\n\n'
+          '请确认打印机已开机；关闭其它占用串口的软件。';
+      _connected = false;
+      _connectionController.add(false);
+    }
+    return false;
+  }
 
   Future<void> _safeClose() async {
     final p = _port;
@@ -254,29 +419,76 @@ class WindowsBluetoothPrinterService implements PrinterService {
   }
 
   @override
-  Future<void> disconnect() => _runExclusive(() async {
-        await _safeClose();
-        _currentDevice = null;
-        _connected = false;
-        _connectionController.add(false);
-      });
+  Future<void> disconnect() => _runExclusive(_disconnectInternal);
+
+  Future<void> _disconnectInternal() async {
+    await _safeClose();
+    _currentDevice = null;
+    _connected = false;
+    _connectionController.add(false);
+  }
 
   @override
-  Future<bool> tryAutoReconnect() async {
-    final prefs = await SharedPreferences.getInstance();
-    final name = prefs.getString(_kLastPortName);
-    final friendly = prefs.getString(_kLastFriendlyName);
-    if (name == null || name.isEmpty) return false;
-    // 仅当系统当前确实存在这个端口时才尝试，避免无意义的 open 失败
-    final exists = _safeListPorts().any((p) => p.portName == name);
-    if (!exists) return false;
-    return connect(PrinterDevice(name: friendly ?? name, address: name));
-  }
+  Future<bool> tryAutoReconnect() => autoConnectBestPort();
 
   Future<void> _persist(PrinterDevice device) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kLastPortName, device.address ?? '');
     await prefs.setString(_kLastFriendlyName, device.name ?? '');
+  }
+
+  Future<List<int>> _baudOrderFor(String portName) async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getInt('$_kBaudPrefix$portName');
+    final ordered = <int>[];
+    if (saved != null && _baudCandidates.contains(saved)) {
+      ordered.add(saved);
+    }
+    for (final b in _baudCandidates) {
+      if (!ordered.contains(b)) ordered.add(b);
+    }
+    return ordered;
+  }
+
+  Future<void> _saveBaud(String portName, int baud) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('$_kBaudPrefix$portName', baud);
+  }
+
+  Future<void> _saveLastGoodPort(String portName) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kLastGoodPort, portName);
+  }
+
+  /// 以指定波特率打开 COM（关闭旧句柄后重开）。
+  Future<bool> _tryOpenPort(String portName, int baud) async {
+    await _safeClose();
+    try {
+      final port = SerialPort(
+        portName,
+        openNow: false,
+        BaudRate: baud,
+        ByteSize: 8,
+        StopBits: ONESTOPBIT,
+        Parity: NOPARITY,
+        ReadIntervalTimeout: 100,
+        ReadTotalTimeoutConstant: 200,
+        ReadTotalTimeoutMultiplier: 0,
+      );
+      await port.open();
+      if (!port.isOpened) return false;
+      try {
+        port.setFlowControlSignal(SerialPort.SETDTR);
+        port.setFlowControlSignal(SerialPort.SETRTS);
+      } catch (_) {}
+      _port = port;
+      _activeBaud = baud;
+      return true;
+    } catch (e) {
+      if (kDebugMode) debugPrint('[WinPrinter] open $portName @$baud failed: $e');
+      await _safeClose();
+      return false;
+    }
   }
 
   // ============== 纸宽 ==============
@@ -296,51 +508,83 @@ class WindowsBluetoothPrinterService implements PrinterService {
   // ============== 打印 ==============
 
   Future<void> _ensureReady() async {
-    if (_connected && _port != null && _port!.isOpened) return;
-    // 端口意外关闭时尝试重开
+    if (_connected &&
+        _port != null &&
+        _port!.isOpened &&
+        _currentDevice?.isOutgoingCom != false) {
+      return;
+    }
+    if (_connected && _currentDevice?.isOutgoingCom == false) {
+      await _disconnectInternal();
+    }
     final dev = _currentDevice;
-    if (dev != null) {
-      final ok = await connect(dev);
+    if (dev != null && dev.isOutgoingCom != false) {
+      final ok = await _connectDeviceInternal(dev);
       if (ok) return;
     }
-    throw StateError('打印机未连接，请到「打印机」页面重新连接 COM 端口');
+    final auto = await _autoConnectBestPortInternal();
+    if (auto) return;
+    throw StateError('打印机未连接，正在自动检测可打印端口…请稍后在「打印机」页刷新');
   }
 
-  /// 写一段字节流到串口。大块数据**分片写入**，避免某些蓝牙模块
-  /// 单帧 MTU 限制（典型 RFCOMM MTU = 990 / 1013 字节）丢失数据。
-  Future<bool> _sendBytes(Uint8List bytes) async {
+  /// 分片写入；发送前自动加 [EscPosCompat] 唤醒头。
+  Future<bool> _sendBytes(
+    Uint8List bytes, {
+    bool skipPrepare = false,
+  }) async {
     final port = _port;
     if (port == null || !port.isOpened) {
       if (kDebugMode) debugPrint('[WinPrinter] sendBytes: port not open');
       return false;
     }
     if (bytes.isEmpty) return true;
+    final payload =
+        skipPrepare ? bytes : EscPosCompat.prepareForSend(bytes);
     try {
-      const chunkSize = 512;
+      const chunkSize = 128;
       var offset = 0;
-      while (offset < bytes.length) {
-        final end = (offset + chunkSize) > bytes.length
-            ? bytes.length
+      while (offset < payload.length) {
+        final end = (offset + chunkSize) > payload.length
+            ? payload.length
             : offset + chunkSize;
-        final chunk = bytes.sublist(offset, end);
-        final ok = await port.writeBytesFromUint8List(chunk);
+        final chunk = payload.sublist(offset, end);
+        final ok = await port.writeBytesFromUint8List(
+          chunk,
+          timeout: 8000,
+        );
         if (!ok) {
           if (kDebugMode) {
-            debugPrint('[WinPrinter] writeBytes returned false @offset=$offset');
+            debugPrint('[WinPrinter] write failed @offset=$offset baud=$_activeBaud');
           }
           return false;
         }
-        // 给蓝牙 SPP 一点喘息空间；某些 OEM 模块连续大量写入会丢包
-        if (end < bytes.length) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
+        if (end < payload.length) {
+          await Future<void>.delayed(const Duration(milliseconds: 45));
         }
         offset = end;
       }
+      await Future<void>.delayed(const Duration(milliseconds: 150));
       return true;
     } catch (e) {
       if (kDebugMode) debugPrint('[WinPrinter] sendBytes error: $e');
       return false;
     }
+  }
+
+  /// 发送失败时自动换其它波特率重开串口再发（适配 GP/佳博/芯烨/汉印/B11 等）。
+  Future<bool> _sendBytesResilient(Uint8List bytes) async {
+    if (await _sendBytes(bytes)) return true;
+    final portName = _currentDevice?.address;
+    if (portName == null || portName.isEmpty) return false;
+
+    for (final baud in _baudCandidates) {
+      if (baud == _activeBaud) continue;
+      if (kDebugMode) debugPrint('[WinPrinter] retry print @ baud=$baud');
+      if (!await _tryOpenPort(portName, baud)) continue;
+      await _saveBaud(portName, baud);
+      if (await _sendBytes(bytes)) return true;
+    }
+    return false;
   }
 
   @override
@@ -359,7 +603,14 @@ class WindowsBluetoothPrinterService implements PrinterService {
         b.text('英数测试：ABCDEFG 1234567890', align: EscAlign.center);
         b.text('符号测试：¥ ★ ✓ ※', align: EscAlign.center);
         b.feedAndFinish();
-        await _sendBytes(b.build());
+        final ok = await _sendBytesResilient(b.build());
+        if (!ok) {
+          throw StateError(
+            '已向串口发送数据但打印机无反应。\n'
+            '请确认打印机已开机、有纸；关闭其它占用串口的软件后点刷新，'
+            'App 会自动重新检测可打印端口。',
+          );
+        }
       });
 
   @override
@@ -388,7 +639,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
         }
         b.feedAndFinish();
 
-        final ok = await _sendBytes(b.build());
+        final ok = await _sendBytesResilient(b.build());
         if (!ok) return false;
         _lastPreview = PrintPreview(
           order: Order(orderNo: 'CUSTOM', totalAmount: 0, totalQuantity: 0),
@@ -444,14 +695,14 @@ class WindowsBluetoothPrinterService implements PrinterService {
           phone: phone,
         );
 
-        final ok = await _sendBytes(receiptBytes);
+        final ok = await _sendBytesResilient(receiptBytes);
         if (!ok) return false;
 
         if (template.printPaymentQr) {
           final qrBytes = await _buildPaymentQrBytes(template, mm);
           if (qrBytes.isNotEmpty) {
             await Future<void>.delayed(const Duration(milliseconds: 200));
-            await _sendBytes(qrBytes);
+            await _sendBytesResilient(qrBytes);
           }
         }
 

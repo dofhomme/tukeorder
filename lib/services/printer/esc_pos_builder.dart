@@ -3,15 +3,18 @@ import 'dart:typed_data';
 import 'package:gbk_codec/gbk_codec.dart';
 import 'package:image/image.dart' as img;
 
+import 'esc_pos_compat.dart';
+
 /// 直接生成 ESC/POS 字节流，用于通过 SPP 蓝牙发送到热敏打印机。
 ///
 /// 设计要点：
-/// - 中文走 GBK 编码（市面 99% 国产热敏机内置 GBK 字库）。
-/// - 严格按字节构造命令，避免依赖任何第三方解析层。
+/// - 中文走 GBK 编码（市面国产热敏机内置 GBK 字库）。
+/// - 初始化走 [EscPosCompat] 多厂兼容序列。
+/// - 换行使用 CRLF，适配芯烨/佳博/汉印等便携固件。
 /// - 不发送切纸/钱箱指令（便携蓝牙机一般无切刀）。
 class EscPosBuilder {
   EscPosBuilder({this.paperWidthMm = 58}) {
-    _init();
+    EscPosCompat.writeCompatibleInit(_buf);
   }
 
   /// 58mm 纸宽 → 384 点；80mm → 576 点（标准 8 点/mm）。
@@ -23,27 +26,17 @@ class EscPosBuilder {
 
   Uint8List build() => _buf.toBytes();
 
-  // ===== 基础命令 =====
-
-  /// 初始化打印机 + 进入中文模式 + 选 GBK 字符表。
-  void _init() {
-    _buf.add(const [0x1B, 0x40]); // ESC @ : initialize
-    _buf.add(const [0x1B, 0x74, 15]); // ESC t 15 : China codepage (GB18030/GBK)
-    _buf.add(const [0x1C, 0x26]); // FS &  : enter Chinese mode
-    _buf.add(const [0x1B, 0x52, 15]); // ESC R 15 : China international charset
-  }
-
   void rawBytes(List<int> data) => _buf.add(data);
 
   void linefeed([int count = 1]) {
     for (var i = 0; i < count; i++) {
-      _buf.add(const [0x0A]);
+      _buf.add(EscPosCompat.lineEnding);
     }
   }
 
   /// 完整结束：进纸 n 行（便于撕纸），不发送切刀指令。
   void feedAndFinish({int feedLines = 4}) {
-    linefeed(feedLines);
+    EscPosCompat.writeFinish(_buf, feedLines: feedLines);
   }
 
   // ===== 样式 =====
@@ -77,7 +70,7 @@ class EscPosBuilder {
     _buf.add(gbk_bytes.encode(content));
     if (zoom != 1) _size(1);
     if (bold) _bold(false);
-    _buf.add(const [0x0A]);
+    _buf.add(EscPosCompat.lineEnding);
   }
 
   /// 整段文本：按 \n 拆行后逐行输出。
@@ -125,7 +118,6 @@ class EscPosBuilder {
           final g = px.g.toDouble();
           final b = px.b.toDouble();
           final a = px.a.toDouble();
-          // 透明像素当白色，否则用亮度阈值
           if (a > 32) {
             final lum = 0.299 * r + 0.587 * g + 0.114 * b;
             black = lum < 160;
@@ -141,7 +133,7 @@ class EscPosBuilder {
     _buf.add([widthBytes & 0xFF, (widthBytes >> 8) & 0xFF]);
     _buf.add([src.height & 0xFF, (src.height >> 8) & 0xFF]);
     _buf.add(raster);
-    _buf.add(const [0x0A]);
+    _buf.add(EscPosCompat.lineEnding);
   }
 }
 

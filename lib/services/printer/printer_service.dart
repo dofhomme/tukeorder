@@ -12,21 +12,28 @@ class PrinterDevice {
   /// 此标志让真打印机置顶，避免用户在长列表中找不到。
   final bool isLikelyPrinter;
 
+  /// Windows 蓝牙虚拟 COM：**传出** 端口才能向打印机写数据；
+  /// **传入** 端口只能收数据，连上也会「已连接但不打印」。null=非 Windows 或未识别。
+  final bool? isOutgoingCom;
+
   const PrinterDevice({
     this.name,
     this.address,
     this.isLikelyPrinter = false,
+    this.isOutgoingCom,
   });
 
   PrinterDevice copyWith({
     String? name,
     String? address,
     bool? isLikelyPrinter,
+    bool? isOutgoingCom,
   }) =>
       PrinterDevice(
         name: name ?? this.name,
         address: address ?? this.address,
         isLikelyPrinter: isLikelyPrinter ?? this.isLikelyPrinter,
+        isOutgoingCom: isOutgoingCom ?? this.isOutgoingCom,
       );
 }
 
@@ -86,6 +93,10 @@ abstract class PrinterService {
   Future<bool> connect(PrinterDevice device);
   Future<void> disconnect();
   Future<bool> tryAutoReconnect();
+
+  /// 自动检测并连接最佳打印机。
+  /// Windows：跳过传入 COM，依次尝试传出/可打印端口；其它平台等同 [tryAutoReconnect]。
+  Future<bool> autoConnectBestPort();
 
   Future<int> paperWidth();
   Future<void> setPaperWidth(int mm);

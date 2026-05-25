@@ -15,6 +15,7 @@ import '../advanced_settings_service.dart';
 import '../print_options_service.dart';
 import '../print_template_service.dart';
 import 'esc_pos_builder.dart';
+import 'esc_pos_compat.dart';
 import 'printer_service.dart';
 import 'receipt_bluetooth_builder.dart';
 import 'receipt_text_renderer.dart';
@@ -31,7 +32,7 @@ class BluetoothPrinterService implements PrinterService {
   static const _kPaperWidth = 'printer.paper_width';
 
   // 蓝牙 SPP 单包写入上限（不同机型 20~512），分块发送保证可靠。
-  static const _kChunkBytes = 200;
+  static const _kChunkBytes = 128;
 
   final _scanController = StreamController<List<PrinterDevice>>.broadcast();
   final _scanningController = StreamController<bool>.broadcast();
@@ -245,6 +246,9 @@ class BluetoothPrinterService implements PrinterService {
     return connect(PrinterDevice(name: name, address: addr));
   }
 
+  @override
+  Future<bool> autoConnectBestPort() => tryAutoReconnect();
+
   Future<void> _persistDevice(PrinterDevice device) async {
     final prefs = await SharedPreferences.getInstance();
     if (device.address != null) {
@@ -287,20 +291,22 @@ class BluetoothPrinterService implements PrinterService {
     throw StateError('打印机未连接，请到「打印机」页面重新连接');
   }
 
-  /// 分块写入 + 间隔，避免蓝牙缓冲溢出。
+  /// 分块写入 + [EscPosCompat] 唤醒头，避免蓝牙缓冲溢出。
   Future<bool> _writeBytes(List<int> data) async {
     if (data.isEmpty) return true;
-    for (var i = 0; i < data.length; i += _kChunkBytes) {
-      final end =
-          i + _kChunkBytes < data.length ? i + _kChunkBytes : data.length;
-      final chunk = data.sublist(i, end);
+    final payload = EscPosCompat.prepareForSend(Uint8List.fromList(data));
+    for (var i = 0; i < payload.length; i += _kChunkBytes) {
+      final end = i + _kChunkBytes < payload.length
+          ? i + _kChunkBytes
+          : payload.length;
+      final chunk = payload.sublist(i, end);
       final ok = await PrintBluetoothThermal.writeBytes(chunk);
       if (!ok) return false;
-      // 给打印机回执时间；最后一块不等
-      if (end < data.length) {
-        await Future<void>.delayed(const Duration(milliseconds: 35));
+      if (end < payload.length) {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
       }
     }
+    await Future<void>.delayed(const Duration(milliseconds: 120));
     return true;
   }
 
