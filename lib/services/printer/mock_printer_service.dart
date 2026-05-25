@@ -45,6 +45,9 @@ class MockPrinterService implements PrinterService {
   PrintPreview? _lastPreview;
 
   @override
+  List<PrinterDevice> get lastScanResults => _demoDevices;
+
+  @override
   String? get scanHint => null;
 
   @override

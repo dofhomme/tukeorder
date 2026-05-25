@@ -78,11 +78,6 @@ class DatabaseService {
     return false;
   }
 
-  /// 货号是否已有软删记录（按展示货号比对）
-  Future<bool> _productCodeTrashed(DatabaseExecutor db, String code) async {
-    return (await _trashedProductIdByCode(db, code)) != null;
-  }
-
   /// 回收站中同货号商品的 id（用于云端同步时恢复写入）。
   Future<int?> _trashedProductIdByCode(DatabaseExecutor db, String code) async {
     final target = code.trim();
