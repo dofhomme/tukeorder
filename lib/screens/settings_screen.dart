@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../config/app_config.dart';
 import '../services/app_version_service.dart';
 import '../widgets/cloud_sync_action.dart';
 import 'about_screen.dart';
