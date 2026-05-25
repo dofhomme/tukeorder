@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../config/app_config.dart';
+import '../services/app_version_service.dart';
 import '../utils/platform_detect_stub.dart'
     if (dart.library.io) '../utils/platform_detect_io.dart' as detect;
 import '../models/app_update_info.dart';
@@ -62,7 +63,7 @@ class AppUpdateDialog {
 
     if (!info.hasUpdate) {
       if (manual && context.mounted) {
-        _toast(context, '已是最新版本 ${AppConfig.versionDisplay}');
+        _toast(context, '已是最新版本 ${AppVersionService.versionFullDisplay}');
       }
       return;
     }
@@ -228,7 +229,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           if (!_downloading)
             FilledButton(
               onPressed: _startUpdate,
-              child: Text(inApp ? '下载并安装' : '浏览器下载'),
+              child: Text(inApp ? '下载并安装最新版' : '浏览器下载最新版'),
             ),
           if (_downloading && !info.forceUpdate)
             const TextButton(

@@ -8,6 +8,7 @@ import '../config/app_config.dart';
 import '../providers/auth_provider.dart';
 import '../providers/sales_sheet_provider.dart';
 import '../services/app_update_service.dart';
+import '../services/app_version_service.dart';
 import '../services/auth_service.dart';
 import '../widgets/app_update_dialog.dart';
 import '../widgets/cloud_sync_action.dart';
@@ -271,7 +272,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
                   iconColor: const Color(0xFF4CAF50),
                   title: '检查更新',
                   trailing: Text(
-                    AppConfig.versionDisplay,
+                    AppVersionService.versionDisplay,
                     style: TextStyle(
                       color: Colors.grey.shade600,
                       fontSize: 13,
@@ -336,7 +337,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            AppConfig.versionFullDisplay,
+            AppVersionService.versionFullDisplay,
             style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
           ),
           const SizedBox(height: 8),

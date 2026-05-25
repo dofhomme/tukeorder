@@ -1,7 +1,7 @@
 {
   "version": "1.0.10",
-  "build": 17,
-  "forceUpdate": true,
+  "build": 18,
+  "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "【Windows 打印修复】修复连接成功但只走纸空白：改回 ESC/POS 标准 LF 换行，避免重复复位清空内容。\n\n【手机】正式签名版，覆盖升级请先卸载旧版一次。"
+  "notes": "【更新】版本检查改为读取本机真实 build，一次安装云端最新版，不再逐版提示。\n\n【Windows】打印修复；正式签名 APK 可覆盖升级（首次请先卸载旧版）。"
 }

@@ -1,4 +1,4 @@
-import '../config/app_config.dart';
+import '../services/app_version_service.dart';
 
 /// 云端返回的应用版本信息（按平台从同一份 JSON 解析）。
 class AppUpdateInfo {
@@ -16,9 +16,12 @@ class AppUpdateInfo {
   final String downloadUrl;
   final String? notes;
 
-  bool get hasUpdate => build > AppConfig.buildNumber;
+  /// 云端 build 高于本机已安装 build 即需要更新（一次装到最新，非逐版升级）。
+  bool get hasUpdate => build > AppVersionService.buildNumber;
 
   String get versionDisplay => 'V$version';
+
+  String get versionFullDisplay => 'V$version (build $build)';
 
   /// 从云端 JSON 构造。当 [windows] 为 true，优先读
   /// `windowsVersion / windowsBuild / windowsDownloadUrl / windowsReleaseNotes`

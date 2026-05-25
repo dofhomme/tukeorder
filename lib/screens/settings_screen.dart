@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../config/app_config.dart';
+import '../services/app_version_service.dart';
 import '../widgets/cloud_sync_action.dart';
 import 'about_screen.dart';
 import 'advanced_settings_screen.dart';
@@ -79,7 +80,7 @@ class SettingsScreen extends StatelessWidget {
             context,
             icon: Icons.info_outline,
             title: '关于',
-            subtitle: AppConfig.versionFullDisplay,
+            subtitle: AppVersionService.versionFullDisplay,
             page: const AboutScreen(),
           ),
           const SizedBox(height: 24),

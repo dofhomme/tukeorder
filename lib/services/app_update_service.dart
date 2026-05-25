@@ -122,7 +122,10 @@ class AppUpdateService {
     if (info.forceUpdate) return true;
 
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt(_kSkippedBuild) != info.build;
+    final skipped = prefs.getInt(_kSkippedBuild);
+    if (skipped == null) return true;
+    // 仅当云端又发布了更高 build 才再提示（避免同版本号多次弹窗）
+    return info.build > skipped;
   }
 
   Future<void> skipVersion(int build) async {

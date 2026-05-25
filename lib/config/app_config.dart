@@ -7,10 +7,10 @@ class AppConfig {
   static const String appName = '图可开单打印';
 
   /// 当前版本号（语义化版本：主.次.补丁）
-  static const String appVersion = '1.0.7';
+  static const String appVersion = '1.0.10';
 
-  /// Android 构建号（version code，每次发布必须递增）
-  static const int buildNumber = 10;
+  /// 兜底构建号（运行时以 [AppVersionService] 读到的安装包为准）
+  static const int buildNumber = 18;
 
   /// 完整版本展示，如 "V1.0.0"
   static String get versionDisplay => 'V$appVersion';

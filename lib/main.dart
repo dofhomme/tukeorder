@@ -13,6 +13,7 @@ import 'providers/sales_sheet_provider.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_shell_screen.dart';
 import 'services/app_update_service.dart';
+import 'services/app_version_service.dart';
 import 'services/auth_service.dart';
 import 'services/cloud_sync_coordinator.dart';
 import 'services/database_service.dart';
@@ -26,6 +27,7 @@ import 'widgets/app_update_dialog.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  await AppVersionService.init();
   await DatabaseService.warmUp();
   Printer.instance.tryAutoReconnect();
 

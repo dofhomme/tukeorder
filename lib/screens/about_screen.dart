@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../config/app_config.dart';
+import '../services/app_version_service.dart';
 import '../utils/platform_helper.dart';
 import 'shop_settings_screen.dart';
 
@@ -33,7 +34,7 @@ class AboutScreen extends StatelessWidget {
           const SizedBox(height: 4),
           Center(
             child: Text(
-              AppConfig.versionFullDisplay,
+              AppVersionService.versionFullDisplay,
               style: const TextStyle(color: Colors.grey),
             ),
           ),
