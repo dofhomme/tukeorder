@@ -1,7 +1,7 @@
 {
   "version": "1.0.10",
-  "build": 15,
+  "build": 16,
   "forceUpdate": true,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "【正式签名版 · 最终发布】\n\n1. 固定 release 签名，此后可正常覆盖升级\n2. 若曾提示「签名不一致」：请先卸载旧版再安装本包\n3. 重装后登录，在「同步」恢复云端数据\n\n【本版】Windows 自动连打印机、ESC/POS 多品牌、蓝牙打印与云端同步"
+  "notes": "【Windows 打印修复】修复连接成功但只走纸空白：改回 ESC/POS 标准 LF 换行，避免重复复位清空内容。\n\n【手机】正式签名版，覆盖升级请先卸载旧版一次。"
 }

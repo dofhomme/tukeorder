@@ -479,7 +479,6 @@ class WindowsBluetoothPrinterService implements PrinterService {
       if (!port.isOpened) return false;
       try {
         port.setFlowControlSignal(SerialPort.SETDTR);
-        port.setFlowControlSignal(SerialPort.SETRTS);
       } catch (_) {}
       _port = port;
       _activeBaud = baud;
@@ -541,7 +540,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
     final payload =
         skipPrepare ? bytes : EscPosCompat.prepareForSend(bytes);
     try {
-      const chunkSize = 128;
+      const chunkSize = 200;
       var offset = 0;
       while (offset < payload.length) {
         final end = (offset + chunkSize) > payload.length
@@ -550,7 +549,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
         final chunk = payload.sublist(offset, end);
         final ok = await port.writeBytesFromUint8List(
           chunk,
-          timeout: 8000,
+          timeout: 15000,
         );
         if (!ok) {
           if (kDebugMode) {
@@ -559,11 +558,12 @@ class WindowsBluetoothPrinterService implements PrinterService {
           return false;
         }
         if (end < payload.length) {
-          await Future<void>.delayed(const Duration(milliseconds: 45));
+          await Future<void>.delayed(const Duration(milliseconds: 50));
         }
         offset = end;
       }
-      await Future<void>.delayed(const Duration(milliseconds: 150));
+      // 等待蓝牙模块把缓冲刷到热敏头
+      await Future<void>.delayed(const Duration(milliseconds: 400));
       return true;
     } catch (e) {
       if (kDebugMode) debugPrint('[WinPrinter] sendBytes error: $e');
@@ -592,6 +592,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
         await _ensureReady();
         final mm = await paperWidth();
         final b = EscPosBuilder(paperWidthMm: mm);
+        b.text('PRINT OK 123', align: EscAlign.center, bold: true);
         b.text('图可开单打印', align: EscAlign.center, bold: true, zoom: 2);
         b.text('Windows 端测试页', align: EscAlign.center, bold: true);
         b.divider();
