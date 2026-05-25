@@ -84,7 +84,7 @@ jobs:
           keytool -list -keystore android/app/tukorder-release.jks \
             -alias "${KEY_ALIAS}" -storepass "${KEYSTORE_PASSWORD}" >/dev/null
           cat > android/key.properties <<EOF
-          storeFile=app/tukorder-release.jks
+          storeFile=tukorder-release.jks
           storePassword=${KEYSTORE_PASSWORD}
           keyAlias=${KEY_ALIAS}
           keyPassword=${KEY_PASSWORD}

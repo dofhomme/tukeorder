@@ -79,7 +79,10 @@ android {
             create("release") {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                // key.properties 在 android/ 下，storeFile 相对本模块目录 android/app/
+                val storePath = keystoreProperties.getProperty("storeFile")!!
+                    .removePrefix("app/")
+                storeFile = file(storePath)
                 storePassword = keystoreProperties.getProperty("storePassword")
                 enableV1Signing = true
                 enableV2Signing = true
