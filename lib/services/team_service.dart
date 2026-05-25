@@ -199,6 +199,10 @@ class TeamService {
           'clientId': clientId,
           'products': products.map((p) => p.toMap()..remove('id')).toList(),
         },
+        options: Options(
+          sendTimeout: const Duration(minutes: 5),
+          receiveTimeout: const Duration(minutes: 5),
+        ),
       );
       final parsed = PlatformApi.parse(resp.data);
       final body = PlatformApi.asMap(parsed.data);
@@ -243,11 +247,13 @@ class TeamService {
     final clientId = await ClientIdService.instance.getOrCreate();
     final clearLogo = shop.logoPath == null || shop.logoPath!.isEmpty;
     String? logoBase64;
+    var skipLogo = clearLogo;
     if (!clearLogo) {
       logoBase64 =
           await ShopLogoStorage.instance.toBase64FromPath(shop.logoPath);
       if (logoBase64 == null) {
-        return (ok: false, error: 'Logo 读取失败，请重新选择图片');
+        // 电脑端常见：logoPath 指向已删除/旧路径，不应阻断整次同步
+        skipLogo = true;
       }
     }
     try {
@@ -259,7 +265,7 @@ class TeamService {
           'address': shop.address,
           'phone': shop.phone,
           'footer': shop.footer,
-          if (clearLogo) 'clearLogo': true,
+          if (skipLogo) 'clearLogo': true,
           if (logoBase64 != null) 'logoBase64': logoBase64,
         },
       );

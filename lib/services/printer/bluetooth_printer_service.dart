@@ -44,6 +44,7 @@ class BluetoothPrinterService implements PrinterService {
   PrintPreview? _lastPreview;
   String? _scanHint;
   bool _scanning = false;
+  List<PrinterDevice> _lastScanResults = const [];
   Timer? _connWatch;
   bool _watchChecking = false;
 
@@ -64,6 +65,10 @@ class BluetoothPrinterService implements PrinterService {
 
   @override
   String? get scanHint => _scanHint;
+
+  @override
+  List<PrinterDevice> get lastScanResults =>
+      List<PrinterDevice>.unmodifiable(_lastScanResults);
 
   @override
   Stream<List<PrinterDevice>> get scanResults => _scanController.stream;
@@ -99,7 +104,10 @@ class BluetoothPrinterService implements PrinterService {
 
     final perm = await PermissionHelper.requestBluetoothPermissions();
     if (!perm) {
-      _scanHint = '未获得蓝牙权限。请到 设置→应用→图可开单打印→权限，打开「附近设备/蓝牙」';
+      _scanHint = '未获得蓝牙权限。请到 设置→应用→图可开单打印→权限，打开「附近设备/蓝牙」'
+          '（Android 11 及以下还需定位权限）';
+      _lastScanResults = const [];
+      _scanController.add(const []);
       _scanningController.add(false);
       _scanning = false;
       return false;
@@ -129,6 +137,7 @@ class BluetoothPrinterService implements PrinterService {
         }
         return (a.name ?? '').compareTo(b.name ?? '');
       });
+      _lastScanResults = mapped;
       _scanController.add(mapped);
       final printerCount = mapped.where((d) => d.isLikelyPrinter).length;
       if (mapped.isEmpty) {
@@ -149,6 +158,8 @@ class BluetoothPrinterService implements PrinterService {
       return true;
     } catch (e) {
       _scanHint = '扫描失败: $e';
+      _lastScanResults = const [];
+      _scanController.add(const []);
       _scanningController.add(false);
       _scanning = false;
       return false;

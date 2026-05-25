@@ -215,7 +215,7 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
           Expanded(
             child: StreamBuilder<List<PrinterDevice>>(
               stream: _service.scanResults,
-              initialData: const [],
+              initialData: _service.lastScanResults,
               builder: (_, snap) {
                 final list = snap.data ?? const [];
                 if (list.isEmpty) {

@@ -10,7 +10,7 @@ import 'esc_pos_compat.dart';
 /// 设计要点：
 /// - 中文走 GBK 编码（市面国产热敏机内置 GBK 字库）。
 /// - 初始化走 [EscPosCompat] 多厂兼容序列。
-/// - 换行使用 CRLF，适配芯烨/佳博/汉印等便携固件。
+/// - 换行使用 LF（0x0A），避免 CRLF 导致只走纸无字。
 /// - 不发送切纸/钱箱指令（便携蓝牙机一般无切刀）。
 class EscPosBuilder {
   EscPosBuilder({this.paperWidthMm = 58}) {

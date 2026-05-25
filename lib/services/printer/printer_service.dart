@@ -88,6 +88,9 @@ abstract class PrinterService {
   /// 最近一次扫描/连接提示（失败原因或操作指引）
   String? get scanHint;
 
+  /// 最近一次扫描到的设备（供 UI 在 Stream 未 replay 时立即展示）。
+  List<PrinterDevice> get lastScanResults => const [];
+
   Future<bool> startScan({Duration timeout = const Duration(seconds: 12)});
   Future<void> stopScan();
   Future<bool> connect(PrinterDevice device);

@@ -78,6 +78,10 @@ class PrinterNameDetector {
     }
     // 常见迷你票据机命名：单字母 P 加 58/80（如 "P58"、"P80B"）
     if (RegExp(r'P-?\d{2,4}').hasMatch(up)) return true;
+    // B 系列出厂名常为 MAC 后 4 位纯十六进制（如 A1B2、12AB）
+    if (RegExp(r'^[0-9A-F]{4,6}$').hasMatch(up)) return true;
+    // 蓝牙名仅为数字型号（如 58、801）
+    if (RegExp(r'^\d{2,4}[A-Z]?$').hasMatch(up)) return true;
     return false;
   }
 }

@@ -80,6 +80,11 @@ class WindowsBluetoothPrinterService implements PrinterService {
   int? _activeBaud;
   PrintPreview? _lastPreview;
   String? _scanHint;
+  List<PrinterDevice> _lastScanResults = const [];
+
+  @override
+  List<PrinterDevice> get lastScanResults =>
+      List<PrinterDevice>.unmodifiable(_lastScanResults);
 
   // 串行化所有串口写操作，避免并发打印互相打断 ESC/POS 字节流。
   Future<void> _opChain = Future<void>.value();
@@ -139,6 +144,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
         ..addEntries(infos.map((p) => MapEntry(p.portName, p)));
 
       final devices = _buildSortedDevices(infos);
+      _lastScanResults = devices;
       _scanController.add(devices);
 
       final printerCount =
@@ -271,9 +277,18 @@ class WindowsBluetoothPrinterService implements PrinterService {
   ) async {
     final prefs = await SharedPreferences.getInstance();
     final lastGood = prefs.getString(_kLastGoodPort);
-    final pool = devices
-        .where((d) => d.isOutgoingCom != false && d.address?.isNotEmpty == true)
+    // 优先明确「传出」端口；若无则尝试未标为传入的蓝牙 SPP（方向未知时）
+    var pool = devices
+        .where((d) => d.isOutgoingCom == true && d.address?.isNotEmpty == true)
         .toList();
+    if (pool.isEmpty) {
+      pool = devices
+          .where((d) =>
+              d.isLikelyPrinter &&
+              d.isOutgoingCom != false &&
+              d.address?.isNotEmpty == true)
+          .toList();
+    }
     int score(PrinterDevice d) {
       var s = 0;
       if (d.address == lastGood) s += 1000;
@@ -335,7 +350,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
       if (kDebugMode) {
         debugPrint('[WinPrinter] auto-connect try ${dev.address}');
       }
-      final ok = await _connectDeviceInternal(dev, probeWrite: true);
+      final ok = await _connectDeviceInternal(dev, probeWrite: false);
       if (ok) {
         await _saveLastGoodPort(dev.address!);
         if (skippedIncoming != null) {
@@ -369,10 +384,11 @@ class WindowsBluetoothPrinterService implements PrinterService {
       try {
         if (!await _tryOpenPort(portName, baud)) continue;
         if (probeWrite) {
-          final writable = await _sendBytes(
-            EscPosCompat.probeBytes,
-            skipPrepare: true,
-          );
+          // 用含 ASCII 的短测试串验证能出字，避免仅 ESC @ 导致空白走纸
+          final probe = EscPosBuilder(paperWidthMm: 58);
+          probe.text('OK', align: EscAlign.center);
+          probe.feedAndFinish(feedLines: 1);
+          final writable = await _sendBytes(probe.build());
           if (!writable) {
             lastError = '串口可开但写入失败';
             await _safeClose();
@@ -480,6 +496,8 @@ class WindowsBluetoothPrinterService implements PrinterService {
       try {
         port.setFlowControlSignal(SerialPort.SETDTR);
       } catch (_) {}
+      // 清空串口缓冲，避免残留字节干扰首包 ESC/POS
+      await Future<void>.delayed(const Duration(milliseconds: 150));
       _port = port;
       _activeBaud = baud;
       return true;
@@ -562,8 +580,8 @@ class WindowsBluetoothPrinterService implements PrinterService {
         }
         offset = end;
       }
-      // 等待蓝牙模块把缓冲刷到热敏头
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      // 等待蓝牙模块把缓冲刷到热敏头（热敏头需略长等待才能显字）
+      await Future<void>.delayed(const Duration(milliseconds: 800));
       return true;
     } catch (e) {
       if (kDebugMode) debugPrint('[WinPrinter] sendBytes error: $e');

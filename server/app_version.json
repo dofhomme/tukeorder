@@ -1,7 +1,7 @@
 {
-  "version": "1.0.11",
-  "build": 19,
+  "version": "1.0.12",
+  "build": 20,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "【修复】已是最新版仍反复提示更新；点「稍后」本次不再弹，下次打开 App 再提示。\n\n【说明】版本对比统一用 build 号，与安装包一致。"
+  "notes": "【商品库】支持显示全部商品（原 limit 500）；云端同步可覆盖回收站同货号。\n\n【同步】电脑端 Logo 路径无效不再阻断；大批量上传延长超时。\n\n【打印】手机蓝牙列表修复；Windows 仅连传出 COM，修复空白走纸。"
 }

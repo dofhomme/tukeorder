@@ -21,12 +21,9 @@ class EscPosCompat {
     buf.add(const [0x1B, 0x52, 15]); // ESC R 15 中国
   }
 
-  /// 收尾进纸（不发送切刀）。
-  static void writeFinish(BytesBuilder buf, {int feedLines = 4}) {
+  /// 收尾进纸（不发送切刀）。仅 ESC d，避免重复 LF 导致只走空白纸。
+  static void writeFinish(BytesBuilder buf, {int feedLines = 3}) {
     buf.add([0x1B, 0x64, feedLines]); // ESC d n
-    for (var i = 0; i < feedLines; i++) {
-      buf.add(lineEnding);
-    }
   }
 
   /// 发送前不再套一层唤醒/复位（正文 [EscPosBuilder] 已含初始化）。

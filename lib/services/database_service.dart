@@ -80,19 +80,24 @@ class DatabaseService {
 
   /// 货号是否已有软删记录（按展示货号比对）
   Future<bool> _productCodeTrashed(DatabaseExecutor db, String code) async {
+    return (await _trashedProductIdByCode(db, code)) != null;
+  }
+
+  /// 回收站中同货号商品的 id（用于云端同步时恢复写入）。
+  Future<int?> _trashedProductIdByCode(DatabaseExecutor db, String code) async {
     final target = code.trim();
-    if (target.isEmpty) return false;
+    if (target.isEmpty) return null;
     final rows = await db.query(
       'products',
-      columns: ['code'],
+      columns: ['id', 'code'],
       where: 'deleted_at IS NOT NULL',
     );
     for (final r in rows) {
       final stored = r['code'] as String;
       final display = TrashKeyHelper.decode(stored) ?? stored;
-      if (display == target) return true;
+      if (display == target) return r['id'] as int?;
     }
-    return false;
+    return null;
   }
 
   Database? _db;
@@ -369,7 +374,11 @@ class DatabaseService {
     final batch = db.batch();
     var count = 0;
     for (final p in products) {
-      if (await _productCodeTrashed(db, p.code)) continue;
+      // 云端拉回的商品：若本地回收站有同货号，先清除软删行再写入，避免「库里有数、商品库为空」
+      final trashedId = await _trashedProductIdByCode(db, p.code);
+      if (trashedId != null) {
+        await db.delete('products', where: 'id = ?', whereArgs: [trashedId]);
+      }
       batch.insert(
         'products',
         p.toMap()..remove('id'),
@@ -580,7 +589,7 @@ class DatabaseService {
       final rows = await db.query(
         'products',
         where: _activeOnly,
-        orderBy: 'updated_at DESC',
+        orderBy: 'code ASC',
         limit: limit,
       );
       return rows.map(Product.fromMap).toList();

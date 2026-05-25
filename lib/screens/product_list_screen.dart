@@ -168,7 +168,7 @@ class _ProductListScreenState extends State<ProductListScreen> {
     final result = await runDbLoad(
       () => DatabaseService.instance.searchProducts(
         _searchCtrl.text,
-        limit: 500,
+        limit: 20000,
       ),
       fallback: <Product>[],
     );

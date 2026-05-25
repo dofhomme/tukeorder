@@ -22,12 +22,12 @@ class PlatformApi {
         case DioExceptionType.connectionTimeout:
         case DioExceptionType.sendTimeout:
           final host = baseUrl ?? defaultBaseUrl;
-          return '连接服务器超时，请检查手机网络或平台地址是否正确\n当前：$host';
+          return '连接服务器超时，请检查网络或平台地址是否正确\n当前：$host';
         case DioExceptionType.receiveTimeout:
           return '服务器响应超时，请稍后重试';
         case DioExceptionType.connectionError:
           final host = baseUrl ?? defaultBaseUrl;
-          return '无法连接服务器，请确认手机已联网\n当前平台：$host';
+          return '无法连接服务器，请确认本机已联网\n当前平台：$host';
         case DioExceptionType.badCertificate:
           return '服务器证书异常，请检查平台地址是否使用 https';
         default:
