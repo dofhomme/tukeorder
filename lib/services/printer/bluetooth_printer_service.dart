@@ -137,8 +137,9 @@ class BluetoothPrinterService implements PrinterService {
       final printerCount = mapped.where((d) => d.isLikelyPrinter).length;
       if (mapped.isEmpty) {
         _scanHint = '未找到已配对的蓝牙设备。\n\n'
-            '请先到「手机设置 → 蓝牙」搜索并配对打印机'
-            '（PIN 常见 0000 / 1234），再回这里点刷新。';
+            '若打印机（如 B11-01000139）只在「可用设备」里、不在「已配对的设备」里，'
+            '请先在手机「设置 → 蓝牙」点该设备完成配对（PIN 常见 0000 / 1234），'
+            '配对成功后会出现在本页列表，再点「连接」。';
       } else if (printerCount == 0) {
         _scanHint = '已配对 ${mapped.length} 个设备但未自动识别到打印机。\n\n'
             '请从列表选中打印机后点「连接」。';
