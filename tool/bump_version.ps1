@@ -82,17 +82,24 @@ if (Test-Path $configPath) {
 # ---------- 6. 更新 server/app_version.json（云端版本检查） ----------
 $appVersionPath = 'server/app_version.json'
 $downloadUrl = 'https://api.imageok.cn/downloads/tukorder.apk'
+$winUrl = 'https://api.imageok.cn/downloads/tukorder-setup.exe'
+$noteText = if ($Notes) { $Notes } else { "版本 V$newVersion (build $newBuild) 更新" }
+$noteEscaped = $noteText -replace '\\', '\\\\' -replace '"', '\"'
 $appVersionJson = @"
 {
   "version": "$newVersion",
   "build": $newBuild,
   "forceUpdate": false,
   "downloadUrl": "$downloadUrl",
-  "notes": ""
+  "notes": "$noteEscaped",
+  "windowsVersion": "$newVersion",
+  "windowsBuild": $newBuild,
+  "windowsDownloadUrl": "$winUrl",
+  "windowsReleaseNotes": "$noteEscaped"
 }
 "@
 Write-Utf8NoBom -Path $appVersionPath -Content $appVersionJson
-Write-Host '  ✔ server/app_version.json'
+Write-Host '  ✔ server/app_version.json（含 Android + Windows 字段）'
 
 # ---------- 5. 更新 CHANGELOG.md ----------
 $changelogPath = 'CHANGELOG.md'

@@ -28,8 +28,11 @@
 ```powershell
 cd D:\蓝海东\开单打印
 
-# 方式一：一键推送（推荐）
-pwsh tool/push_and_build.ps1 -Message "fix: 描述你改了什么"
+# 方式一：发版推送（推荐，自动升版本号）
+powershell -File tool/push_and_build.ps1 -Release -Notes "本次更新说明（会写入 app_version.json）"
+
+# 方式二：仅推送（不改版本号，适合小修且不需用户更新）
+powershell -File tool/push_and_build.ps1 -Message "fix: 描述你改了什么"
 
 # 方式二：手动
 git add .
@@ -58,6 +61,39 @@ pwsh tool/preview_chrome.ps1
 ```
 
 **不要在本机执行** `flutter build apk`（除非网络环境特殊且你清楚自己在做什么）。正式安装包一律用 GitHub Actions 产物。
+
+---
+
+## 发版与自动更新（手机 + 电脑必看）
+
+客户端用 **build 号** 判断是否有新版本：`云端 build > 本机 build` 才会提示更新。
+
+每次要用户能收到更新，**必须**同时改这三处（用脚本一次完成）：
+
+| 文件 | 作用 |
+| --- | --- |
+| `pubspec.yaml` | `version: 1.0.27+35`（安装包内 build） |
+| `lib/config/app_config.dart` | 兜底展示版本 |
+| `server/app_version.json` | 线上 `/api/v1/app/version`（含 Windows 字段） |
+
+```powershell
+# 升 patch 版本 + 写更新说明 + 推送触发 GitHub 编译
+powershell -File tool/bump_version.ps1 -Level patch -Notes "修复某某；新增某某"
+powershell -File tool/push_and_build.ps1 -Message "release: V1.0.27"
+
+# 或一步完成
+powershell -File tool/push_and_build.ps1 -Release -Notes "修复某某；新增某某"
+```
+
+CI 会校验 `pubspec.yaml` 与 `server/app_version.json` 的 version/build **必须一致**，不一致则编译失败。
+
+编译成功并部署后，可验证：
+
+```text
+https://api.imageok.cn/api/v1/app/version
+```
+
+应看到新的 `build` 与 `windowsBuild`（与 pubspec 的 `+` 后面数字相同）。
 
 ---
 

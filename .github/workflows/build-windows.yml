@@ -165,48 +165,27 @@ jobs:
           $size = (Get-Item release/tukorder-setup.exe).Length / 1MB
           Write-Host ("安装包大小: {0:N1} MB" -f $size)
 
-      - name: 生成云端版本信息（Windows + 同步 app_version.json）
-        shell: pwsh
+      - name: 校验版本号与 app_version.json 一致
+        shell: bash
         run: |
-          $vname = '${{ steps.version.outputs.version_name }}'
-          $build = [int]'${{ steps.version.outputs.build }}'
-          $download = 'https://api.imageok.cn/downloads/tukorder-setup.exe'
+          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: //' | tr -d ' ')
+          VERSION_NAME=$(echo $VERSION | cut -d'+' -f1)
+          BUILD=$(echo $VERSION | cut -d'+' -f2)
+          FILE_BUILD=$(python3 -c "import json;print(json.load(open('server/app_version.json',encoding='utf-8'))['build'])")
+          FILE_VER=$(python3 -c "import json;print(json.load(open('server/app_version.json',encoding='utf-8'))['version'])")
+          if [ "$BUILD" != "$FILE_BUILD" ] || [ "$VERSION_NAME" != "$FILE_VER" ]; then
+            echo "❌ pubspec.yaml 为 $VERSION_NAME+$BUILD，但 server/app_version.json 为 $FILE_VER+$FILE_BUILD"
+            echo "   发版前请运行: pwsh tool/bump_version.ps1 -Level patch -Notes \"更新说明\""
+            exit 1
+          fi
+          echo "✓ 版本号一致: $VERSION_NAME (build $BUILD)"
 
-          # 读取仓库内中文更新说明（bump_version.ps1 写入 server/app_version.json）
-          $notes = ''
-          if (Test-Path server/app_version.json) {
-            try {
-              $appCfg = Get-Content server/app_version.json -Raw -Encoding UTF8 | ConvertFrom-Json
-              $notes = [string]$appCfg.notes
-            } catch {
-              Write-Host "警告: 无法解析 server/app_version.json: $_"
-            }
-          }
-          if ([string]::IsNullOrWhiteSpace($notes)) {
-            $notes = "版本 V$vname (build $build) 更新"
-          }
-
-          # 供 /api/v1/app/version 合并的 Windows 专用字段
-          @{
-            windowsVersion      = $vname
-            windowsBuild        = $build
-            windowsDownloadUrl  = $download
-            windowsReleaseNotes = $notes
-          } | ConvertTo-Json -Depth 3 | Set-Content release/windows_version.json -Encoding UTF8
-
-          # 同步 Android 版本文件（保持 notes，更新 version/build）
-          @{
-            version     = $vname
-            build       = $build
-            forceUpdate = $false
-            downloadUrl = 'https://api.imageok.cn/downloads/tukorder.apk'
-            notes       = $notes
-          } | ConvertTo-Json -Depth 3 | Set-Content server/app_version.json -Encoding UTF8
-
-          Write-Host '--- windows_version.json ---'
-          Get-Content release/windows_version.json
-          Write-Host '--- server/app_version.json ---'
-          Get-Content server/app_version.json
+      - name: 生成云端版本信息（Android + Windows 字段齐全）
+        run: |
+          mkdir -p release
+          python3 tool/generate_app_version_json.py --release
+          echo '--- server/app_version.json ---'
+          cat server/app_version.json
 
       - name: 上传产物到 Workflow
         uses: actions/upload-artifact@v5

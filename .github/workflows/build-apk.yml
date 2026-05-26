@@ -112,43 +112,24 @@ jobs:
           echo "build=$BUILD" >> $GITHUB_OUTPUT
           echo "构建版本: $VERSION (display: V$VERSION_NAME)"
 
-      - name: 生成云端版本信息（保留仓库内中文 notes）
-        env:
-          VERSION_NAME: ${{ steps.version.outputs.version_name }}
-          BUILD: ${{ steps.version.outputs.build }}
+      - name: 校验版本号与 app_version.json 一致
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: //' | tr -d ' ')
+          VERSION_NAME=$(echo $VERSION | cut -d'+' -f1)
+          BUILD=$(echo $VERSION | cut -d'+' -f2)
+          FILE_BUILD=$(python3 -c "import json;print(json.load(open('server/app_version.json',encoding='utf-8'))['build'])")
+          FILE_VER=$(python3 -c "import json;print(json.load(open('server/app_version.json',encoding='utf-8'))['version'])")
+          if [ "$BUILD" != "$FILE_BUILD" ] || [ "$VERSION_NAME" != "$FILE_VER" ]; then
+            echo "❌ pubspec.yaml 为 $VERSION_NAME+$BUILD，但 server/app_version.json 为 $FILE_VER+$FILE_BUILD"
+            echo "   发版前请运行: pwsh tool/bump_version.ps1 -Level patch -Notes \"更新说明\""
+            exit 1
+          fi
+          echo "✓ 版本号一致: $VERSION_NAME (build $BUILD)"
+
+      - name: 生成云端版本信息（Android + Windows 字段齐全）
         run: |
           mkdir -p release
-          python3 <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          version_name = os.environ["VERSION_NAME"]
-          build = int(os.environ["BUILD"])
-          download = "https://api.imageok.cn/downloads/tukorder.apk"
-          cfg_path = Path("server/app_version.json")
-          notes = ""
-          force = False
-          if cfg_path.exists():
-              cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
-              notes = (cfg.get("notes") or "").strip()
-              force = bool(cfg.get("forceUpdate"))
-          if not notes:
-              notes = f"版本 V{version_name} (build {build})"
-          base = {
-              "version": version_name,
-              "build": build,
-              "forceUpdate": force,
-              "downloadUrl": download,
-              "notes": notes,
-          }
-          for path in ("release/version.json", "server/app_version.json"):
-              Path(path).write_text(
-                  json.dumps(base, ensure_ascii=False, indent=2) + "\n",
-                  encoding="utf-8",
-              )
-          print(json.dumps(base, ensure_ascii=False, indent=2))
-          PY
+          python3 tool/generate_app_version_json.py --release
 
       - name: 构建 APK (release)
         if: ${{ github.event.inputs.build_mode != 'debug' }}
