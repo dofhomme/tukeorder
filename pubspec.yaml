@@ -1,7 +1,7 @@
 name: kaidan_printer
 description: "图可开单 App ｜ 蓝牙热敏打印 + 多店多终端 + 云端同步"
 publish_to: 'none'
-version: 1.0.31+39
+version: 1.0.32+40
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -64,5 +64,8 @@ flutter_launcher_icons:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/login_logo.png
+    - assets/app_icon.png
   # 注意：web/sqlite3.wasm 仅供 Web 预览使用，
   # 通过 web/index.html 直接由浏览器加载，不打包进 Android/iOS APK 以减小体积。

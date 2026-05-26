@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/order.dart';
-import '../utils/tracking_nos_codec.dart';
 import '../services/database_service.dart';
+import '../services/team_service.dart';
+import '../utils/tracking_nos_codec.dart';
 import 'order_ship_fulfillment_fields.dart';
 
 /// 订单详情内：履约状态编辑
@@ -52,6 +55,12 @@ class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
       clearTrackingNos: _trackingNos.isEmpty,
       clearDeliveryPhoto: _deliveryPath == null,
     );
+    final updated = await DatabaseService.instance.getOrderWithItems(
+      widget.order.id!,
+    );
+    if (updated != null) {
+      unawaited(TeamService.instance.uploadOrder(updated));
+    }
     if (mounted) {
       setState(() => _saving = false);
       widget.onUpdated();

@@ -54,6 +54,10 @@ class _LoginScreenState extends State<LoginScreen> {
       _toast('请输入手机号和密码');
       return;
     }
+    if (phone.length < 11) {
+      _toast('请输入11位手机号');
+      return;
+    }
     if (pwd.length < 6) {
       _toast('密码至少 6 位');
       return;
@@ -131,6 +135,14 @@ class _LoginScreenState extends State<LoginScreen> {
                       );
                     },
                   ),
+                  Center(
+                    child: Image.asset(
+                      'assets/images/login_logo.png',
+                      height: 72,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
                   TextField(
                     controller: _phoneCtrl,
                     keyboardType: TextInputType.phone,
@@ -186,9 +198,24 @@ class _LoginScreenState extends State<LoginScreen> {
                         ? null
                         : () => setState(() => _registerMode = !_registerMode),
                     child: Text(
-                      _registerMode ? '已有账号？去登录' : '没有账号？商铺注册',
+                      _registerMode
+                          ? '已有账号？去登录'
+                          : '老板首次使用？商铺注册',
                     ),
                   ),
+                  if (!_registerMode)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        '员工账号由老板在「我的团队」创建，请直接登录',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey.shade600,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
                     ],
                   ),
                 ),

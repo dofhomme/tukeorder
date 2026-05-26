@@ -10,6 +10,7 @@ import '../models/order.dart';
 import '../models/product.dart';
 import '../providers/sales_sheet_provider.dart';
 import '../services/auth_service.dart';
+import '../services/cloud_settings_sync_service.dart';
 import '../services/database_service.dart';
 import '../services/print_options_service.dart';
 import '../services/printer/printer.dart';
@@ -227,6 +228,9 @@ class HomeScreen extends StatelessWidget {
       order,
       replaceExisting: replaceExisting,
     );
+    if (res.adjusted > 0) {
+      CloudSettingsSyncService.instance.pushCatalogInBackground();
+    }
     if (!context.mounted || !res.hasWarnings) return;
     final tip = res.warnings.length == 1
         ? res.warnings.first

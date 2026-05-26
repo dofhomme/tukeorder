@@ -47,17 +47,24 @@ class AuthProvider extends ChangeNotifier {
     required String password,
   }) async {
     final r = await AuthService.instance.login(phone: phone, password: password);
-    if (r.ok) {
-      _clearSalesSheet();
-      final sync = await CloudSyncCoordinator.runAndWait();
-      _loggedIn = true;
-      notifyListeners();
-      if (!sync.ok) {
-        return (
-          ok: true,
-          error: sync.error ?? '云端同步失败，可在「我的」中重试',
-        );
-      }
+    if (!r.ok) return r;
+    _clearSalesSheet();
+    final sync = await CloudSyncCoordinator.runAndWait();
+    if (PermissionService.profile.role == TeamRole.none) {
+      await AuthService.instance.logout();
+      PermissionService.clear();
+      return (
+        ok: false,
+        error: sync.error ?? '无法识别账号角色，请检查网络后重试',
+      );
+    }
+    _loggedIn = true;
+    notifyListeners();
+    if (!sync.ok) {
+      return (
+        ok: true,
+        error: sync.error ?? '云端同步失败，可在「我的」中重试',
+      );
     }
     return r;
   }

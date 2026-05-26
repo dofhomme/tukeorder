@@ -1,19 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../config/app_colors.dart';
 import '../models/order.dart';
+import '../providers/main_shell_provider.dart';
+import '../providers/sales_sheet_provider.dart';
 import '../services/auth_service.dart';
 import '../services/database_service.dart';
 import '../services/permission_service.dart';
-import '../services/printer/printer.dart';
-import '../services/shop_settings_service.dart';
 import '../services/team_service.dart';
 import '../utils/chinese_date_picker.dart';
 import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
 import '../widgets/order_fulfillment_editor.dart';
 import '../utils/app_toast.dart';
-import '../utils/printer_connect_helper.dart';
 
 /// 按日汇总
 class _DayGroup {
@@ -636,29 +636,25 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: ElevatedButton.icon(
-                        icon: const Icon(Icons.print),
-                        label: const Text('重新打印'),
-                        onPressed: () async {
-                          if (!await ensurePrinterConnectedBeforePrint(
-                            context,
-                          )) {
-                            return;
-                          }
-                          final shop =
-                              await ShopSettingsService.instance.load();
-                          final ok = await Printer.instance.printOrder(
-                            full,
-                            shopName: shop.name,
-                            footer: shop.footer,
-                            logoPath: shop.logoPath,
-                            address: shop.address,
-                            phone: shop.phone,
-                          );
-                          if (!mounted) return;
-                          AppToast.info(context, 
-                                ok ? '已发送至打印机' : '打印失败，请检查连接',
-                              );
-                        },
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('修改'),
+                        onPressed: PermissionService.canDeleteOrder(
+                          createdByUserId: full.createdByUserId,
+                        )
+                            ? () async {
+                                if (!context.mounted) return;
+                                Navigator.pop(context);
+                                await context
+                                    .read<SalesSheetProvider>()
+                                    .loadFromOrder(full);
+                                if (!context.mounted) return;
+                                context.read<MainShellProvider>().goHome();
+                                AppToast.info(
+                                  context,
+                                  '已在首页加载，修改后点「保存」将覆盖原订单',
+                                );
+                              }
+                            : null,
                       ),
                     ),
                   ],

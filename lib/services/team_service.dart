@@ -22,6 +22,9 @@ import 'shop_settings_service.dart';
 import 'platform_config_service.dart';
 import 'app_prefs_sync_service.dart';
 import '../utils/json_coercion.dart';
+import '../utils/tracking_nos_codec.dart';
+import 'cloud_sync_queue_service.dart';
+import 'delivery_photo_storage.dart';
 
 /// 团队：成员管理、云端同步商品/店铺/订单。
 class TeamService {
@@ -389,9 +392,23 @@ class TeamService {
   }
 
   Future<({bool ok, String? error})> uploadOrder(Order order) async {
+    final r = await uploadOrderDirect(order);
+    if (!r.ok) {
+      await CloudSyncQueueService.instance.enqueueOrder(order.orderNo);
+    } else {
+      await CloudSyncQueueService.instance.markSynced(order.orderNo);
+    }
+    return r;
+  }
+
+  Future<({bool ok, String? error})> uploadOrderDirect(Order order) async {
     if (!await AuthService.instance.isLoggedIn) return (ok: true, error: null);
     final base = await _baseUrl();
     final clientId = await ClientIdService.instance.getOrCreate();
+    final deliveryB64 = await DeliveryPhotoStorage.instance
+        .toBase64FromPath(order.deliveryPhotoPath);
+    final clearPhoto =
+        order.deliveryPhotoPath == null || order.deliveryPhotoPath!.isEmpty;
     try {
       final resp = await _dio.post<Map<String, dynamic>>(
         '$base/api/v1/team/orders',
@@ -404,6 +421,12 @@ class TeamService {
           'totalAmount': order.totalAmount,
           'totalQuantity': order.totalQuantity,
           'createdAt': order.createdAt.toIso8601String(),
+          'isPaid': order.isPaid,
+          'isShipped': order.isShipped,
+          'isDelivered': order.isDelivered,
+          'trackingNos': TrackingNosCodec.toDb(order.trackingNos),
+          if (deliveryB64 != null) 'deliveryPhotoBase64': deliveryB64,
+          if (clearPhoto) 'clearDeliveryPhoto': true,
           'items': order.items
               .map((it) => {
                     'productCode': it.productCode,
@@ -434,7 +457,10 @@ class TeamService {
     return DateTime.tryParse('${s}Z') ?? DateTime.now();
   }
 
-  Order? _orderFromCloudJson(Map<String, dynamic> m) {
+  Order? _orderFromCloudJson(
+    Map<String, dynamic> m, {
+    String? deliveryPhotoPath,
+  }) {
     final orderNo = (m['orderNo'] ?? m['order_no'] ?? '').toString().trim();
     if (orderNo.isEmpty) return null;
     final itemsRaw = m['items'];
@@ -459,6 +485,13 @@ class TeamService {
         ));
       }
     }
+    final trackingRaw = m['trackingNos'];
+    List<String> trackingNos = [];
+    if (trackingRaw is String && trackingRaw.trim().isNotEmpty) {
+      trackingNos = TrackingNosCodec.fromDb({'tracking_nos': trackingRaw});
+    } else if (trackingRaw is List) {
+      trackingNos = trackingRaw.map((e) => e.toString()).toList();
+    }
     return Order(
       orderNo: orderNo,
       customerName: m['customerName'] as String? ?? m['customer_name'] as String?,
@@ -478,6 +511,12 @@ class TeamService {
       createdByPhone:
           m['creatorPhone'] as String? ?? m['creator_phone'] as String?,
       createdByName: m['creatorName'] as String? ?? m['creator_name'] as String?,
+      isPaid: m['isPaid'] == true || JsonCoercion.toInt(m['isPaid']) == 1,
+      isShipped: m['isShipped'] == true || JsonCoercion.toInt(m['isShipped']) == 1,
+      isDelivered:
+          m['isDelivered'] == true || JsonCoercion.toInt(m['isDelivered']) == 1,
+      trackingNos: trackingNos,
+      deliveryPhotoPath: deliveryPhotoPath,
       items: items,
     );
   }
@@ -499,7 +538,16 @@ class TeamService {
       for (final item in PlatformApi.asList(parsed.data)) {
         if (item is! Map) continue;
         try {
-          final order = _orderFromCloudJson(Map<String, dynamic>.from(item));
+          final map = Map<String, dynamic>.from(item);
+          String? photoPath;
+          final b64 = map['deliveryPhotoBase64']?.toString();
+          if (b64 != null && b64.isNotEmpty) {
+            final orderNo =
+                (map['orderNo'] ?? map['order_no'] ?? '').toString();
+            photoPath = await DeliveryPhotoStorage.instance
+                .saveFromBase64(b64, orderNo);
+          }
+          final order = _orderFromCloudJson(map, deliveryPhotoPath: photoPath);
           if (order == null) continue;
           await DatabaseService.instance.upsertOrderFromCloud(order);
           count++;
@@ -696,6 +744,8 @@ class TeamService {
         error: PlatformApi.errorMessage(e),
         message: null,
       );
+    } finally {
+      await CloudSyncQueueService.instance.flushPendingOrders();
     }
   }
 

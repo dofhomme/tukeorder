@@ -11,7 +11,9 @@ import 'database_service.dart';
 import 'auth_session_store.dart';
 import 'platform_api.dart';
 import 'platform_config_service.dart';
+import 'permission_service.dart';
 import 'team_service.dart';
+import '../models/team_profile.dart';
 class AuthService {
   AuthService._();
   static final AuthService instance = AuthService._();
@@ -139,6 +141,13 @@ class AuthService {
           message: msg != null && msg.isNotEmpty
               ? msg
               : _kickedMessageForDevice(map['activeDevice']?.toString()),
+        );
+      }
+      if (map['reason'] == 'not_found') {
+        return (
+          valid: false,
+          kicked: false,
+          message: '账号会话已失效，请重新登录',
         );
       }
       return (valid: false, kicked: false, message: null);
@@ -287,8 +296,14 @@ class AuthService {
       await wipeLocalIfAccountChanged(p);
       await _saveSession(phone: p, userId: userId, isAdmin: isAdmin);
       _applyTeamFromAuth(map, isAdmin: isAdmin);
-      if (map?['team'] == null) {
-        unawaited(TeamService.instance.refreshProfile());
+      await TeamService.instance.ensureProfileForSync();
+      if (map?['team'] == null &&
+          PermissionService.profile.role == TeamRole.none) {
+        await logout();
+        return (
+          ok: false,
+          error: '无法识别账号身份，请检查网络后重试（员工请确认使用老板分配的密码登录）',
+        );
       }
       return (ok: true, error: null);
     } catch (e) {

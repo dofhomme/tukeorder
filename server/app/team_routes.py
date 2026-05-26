@@ -10,6 +10,36 @@ from werkzeug.security import generate_password_hash
 from .db import get_conn
 
 _shop_logo_column_ready = False
+_order_fulfillment_ready = False
+
+
+def _ensure_order_fulfillment_columns():
+    """线上库自动补订单履约字段（兼容旧表结构）。"""
+    global _order_fulfillment_ready
+    if _order_fulfillment_ready:
+        return
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                '''SELECT COUNT(*) AS c FROM information_schema.columns
+                   WHERE table_schema = DATABASE()
+                     AND table_name = 'team_orders'
+                     AND column_name = 'is_paid' ''',
+            )
+            if not cur.fetchone()['c']:
+                cur.execute(
+                    '''ALTER TABLE team_orders
+                       ADD COLUMN is_paid TINYINT NOT NULL DEFAULT 0 AFTER items_json,
+                       ADD COLUMN is_shipped TINYINT NOT NULL DEFAULT 0 AFTER is_paid,
+                       ADD COLUMN is_delivered TINYINT NOT NULL DEFAULT 0 AFTER is_shipped,
+                       ADD COLUMN tracking_nos TEXT NULL AFTER is_delivered,
+                       ADD COLUMN delivery_photo_base64 MEDIUMTEXT NULL AFTER tracking_nos,
+                       ADD COLUMN fulfillment_updated_at DATETIME NULL AFTER delivery_photo_base64''',
+                )
+    finally:
+        conn.close()
+    _order_fulfillment_ready = True
 
 
 def _ensure_shop_logo_column():
@@ -172,19 +202,18 @@ def validate_boss_self_register(cur, phone, client_id, role=None):
     if role and str(role).strip().lower() == 'member':
         return '成员账号只能由老板在「我的团队」中创建，不能自助注册'
     cur.execute('SELECT id FROM users WHERE phone=%s', (phone,))
-    if cur.fetchone():
+    existing = cur.fetchone()
+    if existing:
+        cur.execute(
+            'SELECT 1 FROM team_members WHERE member_user_id=%s LIMIT 1',
+            (existing['id'],),
+        )
+        if cur.fetchone():
+            return '该手机号为团队成员账号，请使用老板分配的密码登录'
         return '手机号已注册'
     cur.execute('SELECT id FROM users WHERE client_id=%s', (client_id,))
     if cur.fetchone():
         return '本机编号已绑定其他账号'
-    cur.execute(
-        '''SELECT 1 FROM team_members tm
-           JOIN users u ON u.id = tm.member_user_id
-           WHERE u.phone=%s LIMIT 1''',
-        (phone,),
-    )
-    if cur.fetchone():
-        return '该手机号为团队成员账号，请使用老板分配的密码登录'
     return None
 
 
@@ -547,12 +576,24 @@ def register_team_routes(app, ok, fail):
     @app.route('/api/v1/team/orders', methods=['POST'])
     @_require_client_user
     def team_order_upload(user, ctx, client_id):
+        _ensure_order_fulfillment_columns()
         body = request.get_json(force=True, silent=True) or {}
         order_no = (body.get('orderNo') or '').strip()
         if not order_no:
             return fail('需要 orderNo')
         owner_id = ctx['ownerUserId']
         items = body.get('items') or []
+        is_paid = 1 if body.get('isPaid') in (True, 1, '1', 'true') else 0
+        is_shipped = 1 if body.get('isShipped') in (True, 1, '1', 'true') else 0
+        is_delivered = 1 if body.get('isDelivered') in (True, 1, '1', 'true') else 0
+        tracking_nos = body.get('trackingNos')
+        if tracking_nos is not None and not isinstance(tracking_nos, str):
+            tracking_nos = json.dumps(tracking_nos, ensure_ascii=False)
+        delivery_b64 = body.get('deliveryPhotoBase64')
+        if delivery_b64 is not None:
+            delivery_b64 = str(delivery_b64).strip() or None
+        clear_photo = body.get('clearDeliveryPhoto') is True
+        now = datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')
         conn = get_conn()
         try:
             with conn.cursor() as cur:
@@ -560,13 +601,23 @@ def register_team_routes(app, ok, fail):
                     '''INSERT INTO team_orders
                        (owner_user_id, creator_user_id, creator_phone, creator_name,
                         order_no, customer_name, customer_phone, remark,
-                        total_amount, total_quantity, items_json, created_at)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                        total_amount, total_quantity, items_json,
+                        is_paid, is_shipped, is_delivered, tracking_nos,
+                        delivery_photo_base64, fulfillment_updated_at, created_at)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                        ON DUPLICATE KEY UPDATE
                          customer_name=VALUES(customer_name),
+                         customer_phone=VALUES(customer_phone),
+                         remark=VALUES(remark),
                          total_amount=VALUES(total_amount),
                          total_quantity=VALUES(total_quantity),
-                         items_json=VALUES(items_json)''',
+                         items_json=VALUES(items_json),
+                         is_paid=VALUES(is_paid),
+                         is_shipped=VALUES(is_shipped),
+                         is_delivered=VALUES(is_delivered),
+                         tracking_nos=VALUES(tracking_nos),
+                         delivery_photo_base64=IF(%s, NULL, COALESCE(VALUES(delivery_photo_base64), delivery_photo_base64)),
+                         fulfillment_updated_at=VALUES(fulfillment_updated_at)''',
                     (
                         owner_id, user['id'], user['phone'], ctx.get('displayName'),
                         order_no,
@@ -574,7 +625,11 @@ def register_team_routes(app, ok, fail):
                         float(body.get('totalAmount') or 0),
                         int(body.get('totalQuantity') or 0),
                         json.dumps(items, ensure_ascii=False),
-                        body.get('createdAt') or datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S'),
+                        is_paid, is_shipped, is_delivered, tracking_nos,
+                        None if clear_photo else delivery_b64,
+                        now,
+                        body.get('createdAt') or now,
+                        1 if clear_photo else 0,
                     ),
                 )
         finally:
@@ -594,6 +649,13 @@ def register_team_routes(app, ok, fail):
             'totalAmount': float(r['total_amount']),
             'totalQuantity': r['total_quantity'],
             'createdAt': r['created_at'].isoformat() if r.get('created_at') else None,
+            'isPaid': bool(r.get('is_paid')),
+            'isShipped': bool(r.get('is_shipped')),
+            'isDelivered': bool(r.get('is_delivered')),
+            'trackingNos': r.get('tracking_nos'),
+            'hasDeliveryPhoto': bool(r.get('delivery_photo_base64')),
+            'fulfillmentUpdatedAt': r['fulfillment_updated_at'].isoformat()
+            if r.get('fulfillment_updated_at') else None,
         }
         if full:
             raw = r.get('items_json')
@@ -606,11 +668,15 @@ def register_team_routes(app, ok, fail):
                 payload['items'] = raw if isinstance(raw, list) else []
             else:
                 payload['items'] = []
+            b64 = r.get('delivery_photo_base64')
+            if b64:
+                payload['deliveryPhotoBase64'] = b64
         return payload
 
     @app.route('/api/v1/team/orders')
     @_require_client_user
     def team_orders_list(user, ctx, client_id):
+        _ensure_order_fulfillment_columns()
         owner_id = ctx['ownerUserId']
         full = (request.args.get('full') or '').strip() in ('1', 'true', 'yes')
         conn = get_conn()

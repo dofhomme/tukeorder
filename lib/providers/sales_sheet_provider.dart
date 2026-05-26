@@ -4,6 +4,7 @@ import '../models/customer.dart';
 import '../models/order.dart';
 import '../models/order_item.dart';
 import '../models/product.dart';
+import '../services/customer_service.dart';
 import '../services/database_service.dart';
 import '../services/user_price_memory_service.dart';
 import '../services/auth_service.dart';
@@ -314,6 +315,70 @@ class SalesSheetProvider extends ChangeNotifier {
   void bindActiveOrder(int id, String orderNo) {
     activeOrderId = id;
     activeOrderNo = orderNo;
+  }
+
+  /// 从已有订单加载到首页本子（修改模式：保存时覆盖原单号）
+  Future<void> loadFromOrder(Order order) async {
+    snapshotForUndo();
+
+    selectedCustomer = null;
+    if (order.customerName != null && order.customerName!.trim().isNotEmpty) {
+      final all = await CustomerService.instance.loadAll();
+      final info = RecentOrderCustomerInfo(
+        name: order.customerName!.trim(),
+        phone: order.customerPhone?.trim(),
+        lastOrderAt: order.createdAt,
+      );
+      selectedCustomer = CustomerService.instance.resolveFromOrderInfo(info, all);
+    }
+
+    remark = order.remark;
+    sheetDate = order.createdAt;
+    isPaid = order.isPaid;
+    isShipped = order.isShipped;
+    isDelivered = order.isDelivered;
+    trackingNos = List<String>.from(order.trackingNos);
+    deliveryPhotoPath = order.deliveryPhotoPath;
+    isReturnMode = order.isReturn;
+    returnForDate = order.returnForDate;
+
+    rows
+      ..clear()
+      ..addAll(List.generate(defaultRowCount, (_) => SalesRowData()));
+
+    var i = 0;
+    for (final it in order.items) {
+      while (i >= rows.length) {
+        rows.add(SalesRowData());
+      }
+      _applyOrderItemToRow(rows[i], it);
+      i++;
+    }
+    while (rows.length < defaultRowCount) {
+      rows.add(SalesRowData());
+    }
+
+    if (order.id != null) {
+      bindActiveOrder(order.id!, order.orderNo);
+    } else {
+      clearActiveOrder();
+    }
+    notifyListeners();
+  }
+
+  void _applyOrderItemToRow(SalesRowData row, OrderItem it) {
+    row.productCode = it.productCode;
+    final name = it.productName.trim();
+    final code = it.productCode.trim();
+    row.productName = name.isNotEmpty ? name : code;
+    row.unit = it.unit ?? '';
+    row.quantityText = _formatNum(it.quantity);
+    row.priceText = _formatNum(it.price);
+  }
+
+  static String _formatNum(double v) {
+    if (v == v.roundToDouble()) return v.toInt().toString();
+    return v.toString();
   }
 
   void addRow() {

@@ -38,15 +38,22 @@ class SessionGuardService {
     _checking = true;
     try {
       final status = await AuthService.instance.checkSessionStatus();
-      if (!status.kicked) return false;
+      if (status.valid) return false;
       if (_isLoggedIn?.call() != true) return false;
       final handler = onRemoteLogout;
       if (handler == null) return false;
       stop();
-      await handler(
-        status.message ?? '您的账号已在其它设备登录，本设备已自动退出',
-      );
-      return true;
+      if (status.kicked) {
+        await handler(
+          status.message ?? '您的账号已在其它设备登录，本设备已自动退出',
+        );
+        return true;
+      }
+      if (status.message != null && status.message!.isNotEmpty) {
+        await handler(status.message!);
+        return true;
+      }
+      return false;
     } finally {
       _checking = false;
     }

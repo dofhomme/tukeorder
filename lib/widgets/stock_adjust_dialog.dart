@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/product.dart';
+import '../services/cloud_settings_sync_service.dart';
 import '../services/database_service.dart';
 import '../services/stock_service.dart';
 import '../utils/db_load_helper.dart';
@@ -122,6 +123,8 @@ class _StockAdjustDialogState extends State<StockAdjustDialog> {
       return;
     }
 
+    CloudSettingsSyncService.instance.pushCatalogInBackground();
+    if (!mounted) return;
     Navigator.pop(context, true);
   }
 

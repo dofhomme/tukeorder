@@ -62,6 +62,36 @@ class StockService {
     return _apply(product, -quantity, StockMovementType.stockOut, remark: remark);
   }
 
+  /// 手动设置绝对库存（写入出入库流水，与列表/入库数量保持一致）
+  Future<StockAdjustResult> setStock(
+    Product product,
+    int newStock, {
+    String? remark,
+  }) async {
+    if (product.id == null) {
+      return const StockAdjustResult(ok: false, message: '商品数据无效');
+    }
+    if (newStock < 0) {
+      return const StockAdjustResult(ok: false, message: '库存不能为负数');
+    }
+    final current = product.stock ?? 0;
+    if (product.stock == null && newStock == 0) {
+      return StockAdjustResult(ok: true, product: product);
+    }
+    final delta = newStock - current;
+    if (delta == 0) {
+      return StockAdjustResult(ok: true, product: product.copyWith(stock: newStock));
+    }
+    final type =
+        delta > 0 ? StockMovementType.stockIn : StockMovementType.stockOut;
+    return _apply(
+      product,
+      delta,
+      type,
+      remark: remark ?? '手动调整库存',
+    );
+  }
+
   /// 开单扣减库存、退单增加库存（高级设置开启时调用）。
   ///
   /// [replaceExisting]：覆盖保存同一单号时，先冲销该单号已有自动库存流水再重算。

@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../providers/main_shell_provider.dart';
 import '../services/app_update_service.dart';
 import '../services/printer/printer.dart';
 import '../utils/app_update_trigger.dart';
@@ -22,7 +24,6 @@ class MainShellScreen extends StatefulWidget {
 
 class _MainShellScreenState extends State<MainShellScreen>
     with WidgetsBindingObserver {
-  int _index = 0;
   StreamSubscription<PrintPreview>? _printSub;
   DateTime? _lastAutoUpdateCheck;
 
@@ -67,8 +68,9 @@ class _MainShellScreenState extends State<MainShellScreen>
 
   @override
   Widget build(BuildContext context) {
+    final shellIndex = context.watch<MainShellProvider>().index;
     final body = IndexedStack(
-      index: _index,
+      index: shellIndex,
       children: const [
         HomeScreen(),
         MyProductsTabScreen(),
@@ -80,8 +82,9 @@ class _MainShellScreenState extends State<MainShellScreen>
     final shell = Scaffold(
       body: body,
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        selectedIndex: shellIndex,
+        onDestinationSelected: (i) =>
+            context.read<MainShellProvider>().selectTab(i),
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),

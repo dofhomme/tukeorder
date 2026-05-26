@@ -43,7 +43,7 @@ class AppPrefsSyncService {
   /// 收集需云端备份的设置（含收款码图片 Base64）
   Future<Map<String, dynamic>> collectLocalPrefs() async {
     final prefs = await SharedPreferences.getInstance();
-    final customers = await CustomerService.instance.loadAll();
+    final customers = await CustomerService.instance.loadAllIncludingDeleted();
     final printOpt = <String, dynamic>{};
     final advanced = <String, dynamic>{};
 
@@ -107,17 +107,7 @@ class AppPrefsSyncService {
 
     final customersRaw = prefs['customers'];
     if (customersRaw is List && customersRaw.isNotEmpty) {
-      final local = await CustomerService.instance.loadAll();
-      if (local.isEmpty) {
-        final list = customersRaw
-            .whereType<Map>()
-            .map((e) => Customer.fromJson(Map<String, dynamic>.from(e)))
-            .where((c) => !c.isDeleted)
-            .toList();
-        if (list.isNotEmpty) {
-          await CustomerService.instance.saveAll(list);
-        }
-      }
+      await CustomerService.instance.mergeFromCloud(customersRaw);
     }
 
     final printTemplate = prefs['printTemplate'];

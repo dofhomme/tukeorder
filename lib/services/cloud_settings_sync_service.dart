@@ -56,6 +56,18 @@ class CloudSettingsSyncService {
     unawaited(_pushPrintPrefsGuarded());
   }
 
+  /// 商品库存变更后后台上传目录到云端
+  void pushCatalogInBackground() {
+    unawaited(_pushCatalogGuarded());
+  }
+
+  Future<void> _pushCatalogGuarded() async {
+    if (!await _canPush) return;
+    try {
+      await TeamService.instance.uploadCatalogFromLocal();
+    } catch (_) {}
+  }
+
   Future<void> _pushAllGuarded() async {
     if (_pushing || !await _canPush) return;
     _pushing = true;

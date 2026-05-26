@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import 'config/app_config.dart';
 import 'config/theme.dart';
+import 'providers/main_shell_provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/printer_provider.dart';
@@ -19,6 +20,7 @@ import 'widgets/app_startup_loading.dart';
 import 'services/auth_session_store.dart';
 import 'services/auth_service.dart';
 import 'services/cloud_sync_coordinator.dart';
+import 'services/cloud_sync_queue_service.dart';
 import 'services/database_service.dart';
 import 'services/print_options_service.dart';
 import 'services/print_template_service.dart';
@@ -52,6 +54,7 @@ class TukeApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => CartProvider()),
         ChangeNotifierProvider(create: (_) => SalesSheetProvider()),
+        ChangeNotifierProvider(create: (_) => MainShellProvider()),
         ChangeNotifierProvider(create: (_) => PrinterProvider()),
       ],
       child: Builder(

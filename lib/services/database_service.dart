@@ -696,7 +696,41 @@ class DatabaseService {
       final name = _sqlStr(rows.first['name']);
       final rawStock = rows.first['stock'];
       if (rawStock == null) {
-        return (ok: false, after: 0, message: '该商品未启用库存管理');
+        // 首次入库：自动启用库存管理
+        if (delta <= 0) {
+          return (ok: false, after: 0, message: '该商品未启用库存管理');
+        }
+        const before = 0;
+        final after = delta;
+        final updated = await txn.update(
+          'products',
+          {
+            'stock': after,
+            'updated_at': DateTime.now().toIso8601String(),
+          },
+          where: 'id = ? AND deleted_at IS NULL',
+          whereArgs: [productId],
+        );
+        if (updated == 0) {
+          return (ok: false, after: 0, message: '商品不存在');
+        }
+        await txn.insert(
+          'stock_movements',
+          StockMovement(
+            productId: productId,
+            productCode: code,
+            productName: name,
+            type: type,
+            quantity: delta,
+            stockBefore: before,
+            stockAfter: after,
+            remark: remark,
+            orderNo: orderNo,
+            createdAt: DateTime.now(),
+          ).toMap()
+            ..remove('id'),
+        );
+        return (ok: true, after: after, message: null);
       }
       final before = _sqlInt(rawStock);
 
@@ -846,13 +880,9 @@ class DatabaseService {
 
   /// 按单号合并云端订单（重装后拉取、多端同步）。
   ///
-  /// 关键策略：**云端只承载"账面"字段**（单号、客户、明细、金额、创建者），
-  /// 本地维护的履约/状态字段（`is_paid`、`is_shipped`、`tracking_nos`、`is_return`、
-  /// `payment_method`、`shipped_at`、`paid_at`、`fulfillment_note` 等）**绝不** 被
-  /// 云端拉取覆盖，避免本地标记的"已付/已发货"在同步后回归未付。
+  /// 云端字段（含履约状态、运单号、送货照）会写入本地，保证多端一致。
   Future<int> upsertOrderFromCloud(Order order) async {
     final db = await database;
-    // 仅保留这些"账面"字段做覆盖，其它字段（特别是履约状态）保留本地原值
     const cloudWritable = {
       'order_no',
       'customer_id',
@@ -864,6 +894,12 @@ class DatabaseService {
       'created_by_user_id',
       'created_at',
       'updated_at',
+      'is_paid',
+      'is_shipped',
+      'is_delivered',
+      'tracking_nos',
+      'tracking_no',
+      'delivery_photo_path',
     };
     return db.transaction<int>((txn) async {
       final existing = await txn.query(

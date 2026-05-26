@@ -21,6 +21,7 @@ import 'admin_users_screen.dart';
 import 'order_analytics_screen.dart';
 import 'printer_settings_screen.dart';
 import 'recycle_bin_screen.dart';
+import 'customer_manage_screen.dart';
 import 'shop_settings_screen.dart';
 import 'team_screen.dart';
 import '../utils/app_toast.dart';
@@ -119,54 +120,75 @@ class _MineTabScreenState extends State<MineTabScreen> {
           const SizedBox(height: 16),
           Row(
             children: [
-              GestureDetector(
-                onTap: () => _open(const ShopSettingsScreen()),
-                child: CircleAvatar(
-                  radius: 28,
-                  backgroundColor: Colors.white24,
-                  child: ClipOval(
-                    child: _logoPath != null && _logoPath!.isNotEmpty
-                        ? SizedBox(
-                            width: 56,
-                            height: 56,
-                            child: logo_preview.buildLogoPreview(
-                              _logoPath!,
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  CircleAvatar(
+                    radius: 28,
+                    backgroundColor: Colors.white24,
+                    child: ClipOval(
+                      child: _logoPath != null && _logoPath!.isNotEmpty
+                          ? SizedBox(
                               width: 56,
                               height: 56,
-                            ),
-                          )
-                        : const Icon(Icons.person, color: Colors.white, size: 32),
+                              child: logo_preview.buildLogoPreview(
+                                _logoPath!,
+                                width: 56,
+                                height: 56,
+                              ),
+                            )
+                          : const Icon(Icons.person, color: Colors.white, size: 32),
+                    ),
                   ),
-                ),
+                  Positioned(
+                    right: -2,
+                    top: -2,
+                    child: Material(
+                      color: Colors.white,
+                      elevation: 2,
+                      shadowColor: Colors.black26,
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        onTap: () => _open(const ShopSettingsScreen()),
+                        customBorder: const CircleBorder(),
+                        child: const Padding(
+                          padding: EdgeInsets.all(5),
+                          child: Icon(
+                            Icons.edit_outlined,
+                            size: 16,
+                            color: AppColors.toolbarButtonBlue,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: GestureDetector(
-                  onTap: () => _open(const ShopSettingsScreen()),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _shopName ?? AppConfig.defaultShopName,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _shopName ?? AppConfig.defaultShopName,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
                       ),
-                      if (_loggedInPhone != null && _loggedInPhone!.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            _loggedInPhone!,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 14,
-                            ),
+                    ),
+                    if (_loggedInPhone != null && _loggedInPhone!.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          _loggedInPhone!,
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 14,
                           ),
                         ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               ),
               _teamButton(),
@@ -237,6 +259,13 @@ class _MineTabScreenState extends State<MineTabScreen> {
               ),
               const SizedBox(height: 4),
               _MenuTile(
+                icon: Icons.people_outline,
+                iconBg: const Color(0xFFE8F5E9),
+                iconColor: const Color(0xFF43A047),
+                title: '客户管理',
+                onTap: () => _open(const CustomerManageScreen()),
+              ),
+              _MenuTile(
                 icon: Icons.cloud_sync_outlined,
                 iconBg: const Color(0xFFE8EAF6),
                 iconColor: const Color(0xFF5C6BC0),
@@ -305,26 +334,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 title: '清除缓存(慎用)',
                 onTap: _confirmClearCache,
               ),
-              _shopSettingsLink(),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _shopSettingsLink() {
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 4),
-      child: Center(
-        child: TextButton(
-          onPressed: () => _open(const ShopSettingsScreen()),
-          child: const Text(
-            '店铺设置',
-            style: TextStyle(
-              fontSize: 15,
-              color: AppColors.toolbarButtonBlue,
-            ),
           ),
         ),
       ),

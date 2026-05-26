@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../config/app_colors.dart';
 import '../widgets/app_page_ui.dart';
 import '../models/product.dart';
 import '../services/advanced_settings_service.dart';
 import '../services/category_service.dart';
+import '../services/cloud_settings_sync_service.dart';
 import '../services/database_service.dart';
 import '../services/product_password_service.dart';
 import '../services/permission_service.dart';
+import '../services/stock_service.dart';
 import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
 import 'category_manage_screen.dart';
@@ -224,10 +227,80 @@ class _ProductListScreenState extends State<ProductListScreen> {
 
   Future<void> _adjustStock(Product p, int delta) async {
     if (!_canManage || p.id == null) return;
-    final next = (p.stock ?? 0) + delta;
-    if (next < 0) return;
-    await DatabaseService.instance.updateProduct(p.copyWith(stock: next));
+    final res = delta > 0
+        ? await StockService.instance.stockIn(p, delta, remark: '列表快捷入库')
+        : await StockService.instance.stockOut(p, -delta, remark: '列表快捷出库');
+    if (!mounted) return;
+    if (!res.ok) {
+      _snack(res.message ?? '库存调整失败');
+      return;
+    }
+    _afterStockChanged();
+  }
+
+  void _afterStockChanged() {
+    CloudSettingsSyncService.instance.pushCatalogInBackground();
     _search();
+  }
+
+  Future<void> _editStock(Product p) async {
+    if (!_canManage || p.id == null) return;
+    final ctrl = TextEditingController(
+      text: p.stock == null ? '' : '${p.stock}',
+    );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('修改库存 · ${p.code}'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: '库存数量',
+            hintText: p.stock == null ? '留空表示不启用库存' : null,
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    final text = ctrl.text.trim();
+    if (text.isEmpty) {
+      await DatabaseService.instance.updateProduct(p.copyWith(stock: null));
+      _afterStockChanged();
+      return;
+    }
+
+    final newStock = int.tryParse(text);
+    if (newStock == null) {
+      _snack('请输入有效数量');
+      return;
+    }
+
+    final res = await StockService.instance.setStock(
+      p,
+      newStock,
+      remark: '列表手动改库存',
+    );
+    if (!mounted) return;
+    if (!res.ok) {
+      _snack(res.message ?? '保存失败');
+      return;
+    }
+    _afterStockChanged();
   }
 
   Future<void> _pickSort() async {
@@ -648,10 +721,22 @@ class _ProductListScreenState extends State<ProductListScreen> {
             ),
             _cell(
               flex: 2,
-              child: Text(
-                stockText,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13),
+              child: GestureDetector(
+                onTap: _canManage && !_isPicking ? () => _editStock(p) : null,
+                behavior: HitTestBehavior.opaque,
+                child: Text(
+                  stockText,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: _canManage && !_isPicking
+                        ? AppColors.toolbarButtonBlue
+                        : null,
+                    decoration: _canManage && !_isPicking
+                        ? TextDecoration.underline
+                        : null,
+                  ),
+                ),
               ),
             ),
             if (_showCost)

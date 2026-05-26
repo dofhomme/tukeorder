@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/customer.dart';
 import 'auth_service.dart';
+import 'cloud_settings_sync_service.dart';
 import 'database_service.dart';
 import 'permission_service.dart';
 
@@ -45,6 +46,27 @@ class CustomerService {
     return list.where((c) => !c.isDeleted).toList();
   }
 
+  /// 含回收站条目，供云端同步上传
+  Future<List<Customer>> loadAllIncludingDeleted() => _loadRaw();
+
+  /// 从云端合并客户（按 id；云端覆盖同 id 记录）
+  Future<void> mergeFromCloud(List<dynamic> customersRaw) async {
+    if (customersRaw.isEmpty) return;
+    final local = await _loadRaw();
+    final byId = {for (final c in local) c.id: c};
+    for (final raw in customersRaw) {
+      if (raw is! Map) continue;
+      final cloud = Customer.fromJson(Map<String, dynamic>.from(raw));
+      if (cloud.id.isEmpty || cloud.name.trim().isEmpty) continue;
+      byId[cloud.id] = cloud;
+    }
+    await saveAll(byId.values.toList(), syncCloud: false);
+  }
+
+  void _syncCloudInBackground() {
+    CloudSettingsSyncService.instance.pushPrintPrefsInBackground();
+  }
+
   Future<List<Customer>> loadTrash() async {
     final list = await _loadRaw();
     return list.where((c) => c.isDeleted).toList()
@@ -52,11 +74,15 @@ class CustomerService {
           .compareTo(a.deletedAt ?? DateTime(0)));
   }
 
-  Future<void> saveAll(List<Customer> customers) async {
+  Future<void> saveAll(
+    List<Customer> customers, {
+    bool syncCloud = true,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
     final encoded =
         jsonEncode(customers.map((c) => c.toJson()).toList());
     await prefs.setString(_key, encoded);
+    if (syncCloud) _syncCloudInBackground();
   }
 
   /// 换账号时彻底清空本地客户库 + 最近选用记录
