@@ -138,4 +138,43 @@ A：都往同一个 GitHub 仓库 push；以 `main` 上最后一次 push 为准�
 A：检查 GitHub 登录 / Personal Access Token；成功 push 后 Actions 页才会出现新任务。
 
 **Q：构建失败怎么办？**  
-A：点进红色任务看日志，把最后 30 行发给协助排查的人。
+A：点进红色任务，看**第一个变红的步骤**名称（不是最后一步）。常见原因见下节。
+
+**Q：手动 Run workflow 也失败？**  
+A：与 push 触发用的是同一套脚本；失败说明 GitHub 仓库配置或 Secrets 有问题，不是「没 push」导致的。
+
+---
+
+## GitHub Actions 编译失败排查（必读）
+
+推送 `main` 后会**自动**跑两个任务：
+
+| 工作流 | 产物 |
+|--------|------|
+| 构建 Android APK | `tukorder.apk` |
+| 构建 Windows 安装包 | `tukorder-setup.exe` |
+
+打开：https://github.com/dofhomme/tukeorder/actions（需登录 GitHub，仓库为私有）
+
+### 常见失败步骤与处理
+
+| 变红的步骤 | 原因 | 处理 |
+|------------|------|------|
+| **注入 release 签名配置** | 未配置 Android 签名 Secrets | 仓库 Settings → Secrets → Actions，配置 4 项：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。本地运行 `tool/export_signing_secrets.ps1` 查看导出指引 |
+| **静态检查** | 代码 analyze 报错 | 本地 `flutter analyze lib test`，修完再 push |
+| **校验版本号** | `pubspec.yaml` 与 `server/app_version.json` 不一致 | 运行 `powershell -File tool/bump_version.ps1 -Level patch -Notes "说明"` 后 push |
+| **部署到服务器** | SSH / 服务器问题 | **不影响 Artifacts 下载**（已设为部署失败不阻断编译）。修 Secrets：`DEPLOY_SSH_HOST`、`DEPLOY_SSH_KEY` 等，见 `tool/setup_github_deploy_secret.ps1` |
+
+### 编译成功怎么确认
+
+1. 任务整体为 **绿色**（部署步骤黄色警告可忽略，只要 Artifacts 有文件）
+2. 页面底部 **Artifacts** 能下载 `tukorder` / `tukorder-windows`
+3. 发版后 https://api.imageok.cn/api/v1/app/version 的 `build` 与 pubspec 中 `+` 后数字一致
+
+### 以后正常流程（改代码 → 自动编译）
+
+```powershell
+powershell -File tool/push_and_build.ps1 -Release -Notes "本次更新说明"
+```
+
+或改完代码后 `git push origin main`，无需再手动 Run workflow。
