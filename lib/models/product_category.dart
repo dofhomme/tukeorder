@@ -1,3 +1,5 @@
+import '../utils/json_coercion.dart';
+
 /// 商品自定义分类
 class ProductCategory {
   final int? id;
@@ -23,23 +25,22 @@ class ProductCategory {
       };
 
   factory ProductCategory.fromMap(Map<String, dynamic> map) => ProductCategory(
-        id: map['id'] as int?,
+        id: JsonCoercion.intOrNull(map['id']),
         name: map['name'] as String,
-        sortOrder: map['sort_order'] as int? ?? 0,
-        serverId: map['server_id'] as int?,
+        sortOrder: JsonCoercion.toInt(map['sort_order']),
+        serverId: JsonCoercion.intOrNull(map['server_id']),
         updatedAt: DateTime.fromMillisecondsSinceEpoch(
-          map['updated_at'] as int? ?? DateTime.now().millisecondsSinceEpoch,
+          JsonCoercion.toInt(
+            map['updated_at'],
+            fallback: DateTime.now().millisecondsSinceEpoch,
+          ),
         ),
       );
 
   factory ProductCategory.fromJson(Map<String, dynamic> json) => ProductCategory(
-        serverId: json['id'] is int
-            ? json['id'] as int
-            : int.tryParse('${json['id']}'),
+        serverId: JsonCoercion.intOrNull(json['id']),
         name: (json['name'] as String?) ?? '',
-        sortOrder: json['sortOrder'] is int
-            ? json['sortOrder'] as int
-            : int.tryParse('${json['sortOrder']}') ?? 0,
+        sortOrder: JsonCoercion.toInt(json['sortOrder']),
         updatedAt: DateTime.now(),
       );
 

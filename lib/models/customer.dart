@@ -1,3 +1,5 @@
+import '../utils/json_coercion.dart';
+
 /// 客户（开单时选择）
 class Customer {
   const Customer({
@@ -27,7 +29,9 @@ class Customer {
         phone: json['phone'] as String?,
         deletedAt: json['deletedAt'] == null
             ? null
-            : DateTime.fromMillisecondsSinceEpoch(json['deletedAt'] as int),
+            : DateTime.fromMillisecondsSinceEpoch(
+                JsonCoercion.toInt(json['deletedAt']),
+              ),
       );
 
   Customer copyWith({

@@ -1,4 +1,5 @@
 import 'order_item.dart';
+import '../utils/json_coercion.dart';
 import '../utils/tracking_nos_codec.dart';
 
 /// 订单（单据）
@@ -90,26 +91,29 @@ class Order {
   factory Order.fromMap(Map<String, dynamic> map,
           {List<OrderItem> items = const []}) =>
       Order(
-        id: map['id'] as int?,
+        id: JsonCoercion.intOrNull(map['id']),
         orderNo: map['order_no'] as String,
         customerName: map['customer_name'] as String?,
         customerPhone: map['customer_phone'] as String?,
         remark: map['remark'] as String?,
-        totalAmount: (map['total_amount'] as num).toDouble(),
-        totalQuantity: map['total_quantity'] as int,
-        createdAt:
-            DateTime.fromMillisecondsSinceEpoch(map['created_at'] as int),
-        createdByUserId: map['created_by_user_id'] as int?,
+        totalAmount: JsonCoercion.toDouble(map['total_amount']),
+        totalQuantity: JsonCoercion.toInt(map['total_quantity']),
+        createdAt: DateTime.fromMillisecondsSinceEpoch(
+          JsonCoercion.toInt(map['created_at']),
+        ),
+        createdByUserId: JsonCoercion.intOrNull(map['created_by_user_id']),
         createdByPhone: map['created_by_phone'] as String?,
         createdByName: map['created_by_name'] as String?,
-        isPaid: (map['is_paid'] as int? ?? 0) == 1,
-        isShipped: (map['is_shipped'] as int? ?? 0) == 1,
-        isDelivered: (map['is_delivered'] as int? ?? 0) == 1,
+        isPaid: JsonCoercion.toInt(map['is_paid']) == 1,
+        isShipped: JsonCoercion.toInt(map['is_shipped']) == 1,
+        isDelivered: JsonCoercion.toInt(map['is_delivered']) == 1,
         trackingNos: TrackingNosCodec.fromDb(map),
         deliveryPhotoPath: map['delivery_photo_path'] as String?,
-        isReturn: (map['is_return'] as int? ?? 0) == 1,
+        isReturn: JsonCoercion.toInt(map['is_return']) == 1,
         returnForDate: map['return_for_date'] != null
-            ? DateTime.fromMillisecondsSinceEpoch(map['return_for_date'] as int)
+            ? DateTime.fromMillisecondsSinceEpoch(
+                JsonCoercion.toInt(map['return_for_date']),
+              )
             : null,
         items: items,
       );

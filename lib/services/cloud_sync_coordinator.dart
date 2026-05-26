@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'platform_api.dart';
 import 'team_service.dart';
 
 /// 云端同步协调：后台执行，避免阻塞登录与手动操作 UI
@@ -46,7 +47,7 @@ class CloudSyncCoordinator {
       onFinished?.call(r);
       return r;
     } catch (e) {
-      final r = (ok: false, error: e.toString(), message: null);
+      final r = (ok: false, error: PlatformApi.errorMessage(e), message: null);
       onFinished?.call(r);
       return r;
     } finally {

@@ -7,6 +7,7 @@ import 'client_id_service.dart';
 import 'customer_service.dart';
 import 'platform_api.dart';
 import 'platform_config_service.dart';
+import '../utils/json_coercion.dart';
 
 /// 客户、打印模版、蓝牙等本地设置 — 登录后云端备份/恢复
 class AppPrefsSyncService {
@@ -115,6 +116,9 @@ class AppPrefsSyncService {
           await sp.setBool(key, v);
         } else if (v is int) {
           await sp.setInt(key, v);
+        } else {
+          final n = JsonCoercion.intOrNull(v);
+          if (n != null) await sp.setInt(key, n);
         }
       }
     }
@@ -147,8 +151,8 @@ class AppPrefsSyncService {
       if (name != null) {
         await sp.setString(_kPrinterLastName, name);
       }
-      final pw = printer['paperWidth'];
-      if (pw is int) {
+      final pw = JsonCoercion.intOrNull(printer['paperWidth']);
+      if (pw != null) {
         await sp.setInt(_kPrinterPaperWidth, pw);
       }
     }

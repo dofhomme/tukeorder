@@ -1,7 +1,7 @@
 {
-  "version": "1.0.17",
-  "build": 25,
+  "version": "1.0.18",
+  "build": 26,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "【更新】进入主界面及从后台返回时自动检查新版本；「我的」手动检查显示本机/云端 build；点「稍后再说」本次不再提示，完全退出 App 后再提示。"
+  "notes": "【修复】同步云端时不再因数字字段格式报错；顶部提示改为可读中文。"
 }

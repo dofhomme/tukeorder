@@ -1,3 +1,5 @@
+import '../utils/json_coercion.dart';
+
 /// 团队角色
 enum TeamRole { owner, member, none }
 
@@ -86,8 +88,8 @@ class TeamMemberInfo {
   });
 
   factory TeamMemberInfo.fromJson(Map<String, dynamic> json) => TeamMemberInfo(
-        id: json['id'] as int,
-        userId: json['userId'] as int,
+        id: JsonCoercion.toInt(json['id']),
+        userId: JsonCoercion.toInt(json['userId']),
         phone: json['phone'] as String,
         displayName: (json['displayName'] as String?) ?? json['phone'] as String,
         joinedAt: json['joinedAt'] as String?,

@@ -17,6 +17,7 @@ import 'shop_logo_storage.dart';
 import 'shop_settings_service.dart';
 import 'platform_config_service.dart';
 import 'app_prefs_sync_service.dart';
+import '../utils/json_coercion.dart';
 
 /// 团队：成员管理、云端同步商品/店铺/订单。
 class TeamService {
@@ -390,9 +391,11 @@ class TeamService {
           productName: name.isEmpty ? code : name,
           spec: map['spec'] as String?,
           unit: map['unit'] as String?,
-          price: (map['price'] as num?)?.toDouble() ?? 0,
-          quantity: (map['quantity'] as num?)?.toDouble() ?? 0,
-          subtotal: (map['subtotal'] as num?)?.toDouble(),
+          price: JsonCoercion.toDouble(map['price']),
+          quantity: JsonCoercion.toDouble(map['quantity']),
+          subtotal: map['subtotal'] == null
+              ? null
+              : JsonCoercion.toDouble(map['subtotal']),
         ));
       }
     }
@@ -402,14 +405,16 @@ class TeamService {
       customerPhone:
           m['customerPhone'] as String? ?? m['customer_phone'] as String?,
       remark: m['remark'] as String?,
-      totalAmount: (m['totalAmount'] as num?)?.toDouble() ??
-          (m['total_amount'] as num?)?.toDouble() ??
-          0,
-      totalQuantity: (m['totalQuantity'] as num?)?.toInt() ??
-          (m['total_quantity'] as num?)?.toInt() ??
-          0,
+      totalAmount: JsonCoercion.toDouble(
+        m['totalAmount'] ?? m['total_amount'],
+      ),
+      totalQuantity: JsonCoercion.toInt(
+        m['totalQuantity'] ?? m['total_quantity'],
+      ),
       createdAt: _parseCloudDateTime(m['createdAt'] ?? m['created_at']),
-      createdByUserId: m['creatorUserId'] as int? ?? m['creator_user_id'] as int?,
+      createdByUserId: JsonCoercion.intOrNull(
+        m['creatorUserId'] ?? m['creator_user_id'],
+      ),
       createdByPhone:
           m['creatorPhone'] as String? ?? m['creator_phone'] as String?,
       createdByName: m['creatorName'] as String? ?? m['creator_name'] as String?,
@@ -604,6 +609,18 @@ class TeamService {
     if (!await AuthService.instance.isLoggedIn) {
       return (ok: false, error: '未登录', message: null);
     }
+    try {
+      return await _syncCloudDataImpl();
+    } catch (e) {
+      return (
+        ok: false,
+        error: PlatformApi.errorMessage(e),
+        message: null,
+      );
+    }
+  }
+
+  Future<({bool ok, String? error, String? message})> _syncCloudDataImpl() async {
     await ensureProfileForSync();
     final profile = PermissionService.profile;
     if (profile.role == TeamRole.none) {

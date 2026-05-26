@@ -1,3 +1,5 @@
+import '../utils/json_coercion.dart';
+
 /// 商品（货号即唯一编码）
 class Product {
   final int? id;
@@ -44,19 +46,24 @@ class Product {
       };
 
   factory Product.fromMap(Map<String, dynamic> map) => Product(
-        id: map['id'] as int?,
+        id: JsonCoercion.intOrNull(map['id']),
         code: map['code'] as String,
         name: map['name'] as String,
         spec: map['spec'] as String?,
         unit: map['unit'] as String?,
-        price: (map['price'] as num).toDouble(),
-        cost: map['cost'] == null ? null : (map['cost'] as num).toDouble(),
+        price: JsonCoercion.toDouble(map['price']),
+        cost: map['cost'] == null
+            ? null
+            : JsonCoercion.toDouble(map['cost']),
         category: map['category'] as String?,
-        stock: map['stock'] as int?,
+        stock: JsonCoercion.intOrNull(map['stock']),
         barcode: map['barcode'] as String?,
         remark: map['remark'] as String?,
         updatedAt: DateTime.fromMillisecondsSinceEpoch(
-          map['updated_at'] as int? ?? DateTime.now().millisecondsSinceEpoch,
+          JsonCoercion.toInt(
+            map['updated_at'],
+            fallback: DateTime.now().millisecondsSinceEpoch,
+          ),
         ),
       );
 
