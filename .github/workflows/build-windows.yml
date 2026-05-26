@@ -181,11 +181,12 @@ jobs:
           echo "✓ 版本号一致: $VERSION_NAME (build $BUILD)"
 
       - name: 生成云端版本信息（Android + Windows 字段齐全）
+        shell: pwsh
         run: |
-          mkdir -p release
-          python3 tool/generate_app_version_json.py --release
-          echo '--- server/app_version.json ---'
-          cat server/app_version.json
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          python tool/generate_app_version_json.py --release
+          Write-Host '--- server/app_version.json ---'
+          Get-Content server/app_version.json
 
       - name: 上传产物到 Workflow
         uses: actions/upload-artifact@v5

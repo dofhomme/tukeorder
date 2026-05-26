@@ -77,10 +77,7 @@ class _LoginScreenState extends State<LoginScreen> {
       backgroundColor: AppColors.pageBg,
       body: Column(
         children: [
-          const AppBrandHeader(
-            title: AppConfig.appName,
-            subtitle: '商铺请先注册或登录；团队成员请使用老板分配的账号登录\n（成员不能自助注册）',
-          ),
+          const AppBrandHeader(title: AppConfig.appName),
           Expanded(
             child: Center(
               child: SingleChildScrollView(
@@ -187,14 +184,22 @@ class _LoginScreenState extends State<LoginScreen> {
                       _registerMode ? '已有账号？去登录' : '没有账号？商铺注册',
                     ),
                   ),
-                  const SizedBox(height: 24),
-                  const Text(
-                    '退出登录后将返回此页面，需重新登录才能使用全部功能。',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
                     ],
                   ),
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+              child: Text(
+                '© ${DateTime.now().year} ${AppConfig.author} 版权所有',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey.shade600,
                 ),
               ),
             ),
