@@ -1,11 +1,11 @@
 {
-  "version": "1.0.29",
-  "build": 37,
+  "version": "1.0.30",
+  "build": 38,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "我的页店铺名与账号分开展示；登录页显示版本号；店铺设置入口精简",
-  "windowsVersion": "1.0.29",
-  "windowsBuild": 37,
+  "notes": "修复手机端版本更新检测；我的页与登录页优化",
+  "windowsVersion": "1.0.30",
+  "windowsBuild": 38,
   "windowsDownloadUrl": "https://api.imageok.cn/downloads/tukorder-setup.exe",
-  "windowsReleaseNotes": "我的页店铺名与账号分开展示；登录页显示版本号；店铺设置入口精简"
+  "windowsReleaseNotes": "修复手机端版本更新检测；我的页与登录页优化"
 }

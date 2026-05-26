@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../services/app_update_service.dart';
 import '../services/printer/printer.dart';
+import '../utils/app_update_trigger.dart';
 import '../utils/platform_helper.dart';
-import '../widgets/app_update_dialog.dart';
 import 'home_screen.dart';
 import 'mine_tab_screen.dart';
 import 'my_products_tab_screen.dart';
@@ -62,11 +62,7 @@ class _MainShellScreenState extends State<MainShellScreen>
       return;
     }
     _lastAutoUpdateCheck = now;
-    // 略延迟，确保根 Navigator 已就绪再弹更新框
-    Future<void>.delayed(const Duration(milliseconds: 400), () {
-      if (!mounted) return;
-      AppUpdateDialog.showIfNeeded(context, onStartup: true);
-    });
+    AppUpdateTrigger.schedule(onStartup: true, delay: const Duration(milliseconds: 400));
   }
 
   @override

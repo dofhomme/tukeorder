@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 /// 平台 API 公共解析（与 server/app 返回格式一致）
@@ -71,6 +73,42 @@ class PlatformApi {
           : '请求失败',
       data: null,
     );
+  }
+
+  static Map<String, dynamic>? decodeResponseBody(dynamic body) {
+    if (body == null) return null;
+    if (body is Map<String, dynamic>) return body;
+    if (body is Map) return Map<String, dynamic>.from(body);
+    if (body is String) {
+      final trimmed = body.trim();
+      if (trimmed.isEmpty) return null;
+      try {
+        final decoded = jsonDecode(trimmed);
+        return asMap(decoded);
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /// 解析 HTTP 响应体：支持 `{code,data}` 信封或直接版本 Map。
+  static ({bool ok, String? message, dynamic data}) parseHttpBody(
+    dynamic body,
+  ) {
+    final raw = decodeResponseBody(body);
+    if (raw == null) {
+      return (ok: false, message: '服务器返回为空', data: null);
+    }
+    if (raw.containsKey('code')) {
+      return parse(raw);
+    }
+    if (raw.containsKey('build') ||
+        raw.containsKey('buildNumber') ||
+        raw.containsKey('version')) {
+      return (ok: true, message: null, data: raw);
+    }
+    return parse(raw);
   }
 
   static Map<String, dynamic>? asMap(dynamic data) {

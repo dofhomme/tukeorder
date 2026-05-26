@@ -90,6 +90,69 @@ class AppUpdateService {
         u.contains('/api/v1/app/windows');
   }
 
+  /// 版本检查 API 列表：生产环境优先，避免自定义地址返回旧版本后不再请求正式服。
+  Future<List<String>> _versionCheckBaseUrls() async {
+    const production = AppConfig.defaultPlatformApiUrl;
+    final urls = <String>[production];
+    final custom = (await PlatformConfigService.instance.getPlatformBaseUrl())
+        ?.trim()
+        .replaceAll(RegExp(r'/+$'), '');
+    if (custom != null &&
+        custom.isNotEmpty &&
+        custom != production) {
+      final uri = Uri.tryParse(custom);
+      if (uri != null &&
+          uri.hasScheme &&
+          (uri.scheme == 'http' || uri.scheme == 'https') &&
+          uri.host.isNotEmpty) {
+        urls.add(custom);
+      }
+    }
+    return urls;
+  }
+
+  bool _isNewer(AppUpdateInfo a, AppUpdateInfo b) {
+    if (a.build != b.build) return a.build > b.build;
+    return AppUpdateInfo.compareSemver(a.version, b.version) > 0;
+  }
+
+  Future<AppUpdateInfo?> _fetchVersionFrom(String base) async {
+    final res = await _dio.get<dynamic>(
+      '$base/api/v1/app/version',
+      queryParameters: {
+        '_t': DateTime.now().millisecondsSinceEpoch,
+      },
+      options: Options(
+        responseType: ResponseType.json,
+        receiveTimeout: const Duration(seconds: 20),
+        headers: const {
+          'Cache-Control': 'no-cache, no-store',
+          'Pragma': 'no-cache',
+          'Accept': 'application/json',
+        },
+      ),
+    );
+
+    final parsed = PlatformApi.parseHttpBody(res.data);
+    if (!parsed.ok) {
+      lastCheckError = parsed.message ?? '服务器返回错误';
+      return null;
+    }
+
+    final map = PlatformApi.asMap(parsed.data);
+    if (map == null) {
+      lastCheckError = '版本信息格式无效';
+      return null;
+    }
+
+    final info = AppUpdateInfo.fromJson(map, windows: _isWindows);
+    if (info.build <= 0 || info.version.isEmpty) {
+      lastCheckError = '云端未配置有效版本号';
+      return null;
+    }
+    return info;
+  }
+
   Future<AppUpdateInfo?> checkForUpdate({
     bool manual = false,
     bool onStartup = false,
@@ -97,54 +160,29 @@ class AppUpdateService {
     if (!isSupported) return null;
 
     lastCheckError = null;
-    final bases = <String>{
-      await PlatformConfigService.instance.ensurePlatformBaseUrl(),
-      AppConfig.defaultPlatformApiUrl,
-    };
+    await AppVersionService.refresh();
+
+    AppUpdateInfo? best;
     Object? lastError;
+    final bases = await _versionCheckBaseUrls();
+
     for (final base in bases) {
       try {
-        final res = await _dio.get<Map<String, dynamic>>(
-          '$base/api/v1/app/version',
-          queryParameters: {
-            '_t': DateTime.now().millisecondsSinceEpoch,
-          },
-          options: Options(
-            responseType: ResponseType.json,
-            receiveTimeout: const Duration(seconds: 15),
-            headers: const {
-              'Cache-Control': 'no-cache',
-              'Pragma': 'no-cache',
-            },
-          ),
-        );
-        final parsed = PlatformApi.parse(res.data);
-        if (!parsed.ok) {
-          lastCheckError = parsed.message ?? '服务器返回错误';
-          continue;
+        final info = await _fetchVersionFrom(base);
+        if (info == null) continue;
+        if (best == null || _isNewer(info, best)) {
+          best = info;
         }
-
-        final map = PlatformApi.asMap(parsed.data);
-        if (map == null) {
-          lastCheckError = '版本信息格式无效';
-          continue;
-        }
-
-        await AppVersionService.refresh();
-
-        final info = AppUpdateInfo.fromJson(map, windows: _isWindows);
-        if (info.build <= 0 || info.version.isEmpty) {
-          lastCheckError = '云端未配置有效版本号';
-          continue;
-        }
-
-        return info;
       } catch (e) {
         lastError = e;
         lastCheckError = PlatformApi.errorMessage(e, baseUrl: base);
       }
     }
-    if (lastError != null && (lastCheckError == null || lastCheckError!.isEmpty)) {
+
+    if (best != null) return best;
+
+    if (lastError != null &&
+        (lastCheckError == null || lastCheckError!.isEmpty)) {
       lastCheckError = PlatformApi.errorMessage(lastError);
     }
     return null;

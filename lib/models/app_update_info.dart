@@ -31,6 +31,9 @@ class AppUpdateInfo {
     return _compareSemver(version, AppVersionService.versionName) > 0;
   }
 
+  /// 供 [AppUpdateService] 比较云端多源版本时复用。
+  static int compareSemver(String a, String b) => _compareSemver(a, b);
+
   static int _compareSemver(String a, String b) {
     List<int> parts(String v) {
       return v
@@ -52,7 +55,10 @@ class AppUpdateInfo {
 
   static int _parseBuild(dynamic raw) {
     if (raw is int) return raw;
-    return int.tryParse('$raw') ?? 0;
+    if (raw is num) return raw.toInt();
+    final text = '$raw'.trim();
+    if (text.isEmpty) return 0;
+    return int.tryParse(text) ?? 0;
   }
 
   /// 从云端 JSON 构造。当 [windows] 为 true，优先读

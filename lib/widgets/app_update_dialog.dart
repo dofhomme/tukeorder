@@ -26,6 +26,8 @@ class AppUpdateDialog {
       return;
     }
 
+    await AppVersionService.refresh();
+
     if (manual && context.mounted) {
       showDialog<void>(
         context: context,
@@ -70,7 +72,8 @@ class AppUpdateDialog {
         _toast(
           context,
           '已是最新版本 ${AppVersionService.versionFullDisplay}\n'
-          '云端：${info.versionFullDisplay}',
+          '（本机 build ${AppVersionService.installedBuildNumber}，'
+          '云端 build ${info.build}）',
         );
       }
       return;

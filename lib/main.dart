@@ -16,7 +16,6 @@ import 'services/advanced_settings_service.dart';
 import 'services/app_update_service.dart';
 import 'services/app_version_service.dart';
 import 'widgets/app_startup_loading.dart';
-import 'widgets/app_update_dialog.dart';
 import 'services/auth_session_store.dart';
 import 'services/auth_service.dart';
 import 'services/cloud_sync_coordinator.dart';
@@ -29,6 +28,7 @@ import 'services/printer/printer.dart';
 import 'services/shop_settings_service.dart';
 import 'utils/app_messenger.dart';
 import 'utils/app_toast.dart';
+import 'utils/app_update_trigger.dart';
 import 'utils/platform_helper.dart';
 import 'utils/window_title.dart';
 
@@ -201,14 +201,7 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
       return;
     }
     _updateCheckScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      Future<void>.delayed(const Duration(milliseconds: 500), () {
-        if (!mounted) return;
-        final ctx = rootNavigatorKey.currentContext ?? context;
-        if (!ctx.mounted) return;
-        AppUpdateDialog.showIfNeeded(ctx, onStartup: true);
-      });
-    });
+    AppUpdateTrigger.schedule(onStartup: true);
   }
 
   void _scheduleStartupTasks() {
