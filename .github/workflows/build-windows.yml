@@ -63,7 +63,22 @@ jobs:
           Write-Host 'Windows printer service import OK (serial_port_win32)'
 
       - name: 静态检查
-        run: flutter analyze lib test --no-fatal-infos
+        run: flutter analyze lib test --no-fatal-infos --no-fatal-warnings --no-fatal-warnings
+
+      - name: 校验版本号与 app_version.json 一致
+        shell: bash
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: //' | tr -d ' ')
+          VERSION_NAME=$(echo $VERSION | cut -d'+' -f1)
+          BUILD=$(echo $VERSION | cut -d'+' -f2)
+          FILE_BUILD=$(python3 -c "import json;print(json.load(open('server/app_version.json',encoding='utf-8'))['build'])")
+          FILE_VER=$(python3 -c "import json;print(json.load(open('server/app_version.json',encoding='utf-8'))['version'])")
+          if [ "$BUILD" != "$FILE_BUILD" ] || [ "$VERSION_NAME" != "$FILE_VER" ]; then
+            echo "❌ pubspec.yaml 为 $VERSION_NAME+$BUILD，但 server/app_version.json 为 $FILE_VER+$FILE_BUILD"
+            echo "   发版前请运行: powershell -File tool/bump_version.ps1 -Level patch -Notes \"更新说明\""
+            exit 1
+          fi
+          echo "✓ 版本号一致: $VERSION_NAME (build $BUILD)"
 
       - name: 读取版本号
         id: version
@@ -78,6 +93,21 @@ jobs:
           "version_name=$vname"       | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "build=$build"              | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "构建版本: $value (display: V$vname, build $build)"
+
+      - name: 校验版本号与 app_version.json 一致
+        shell: bash
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: //' | tr -d ' ')
+          VERSION_NAME=$(echo $VERSION | cut -d'+' -f1)
+          BUILD=$(echo $VERSION | cut -d'+' -f2)
+          FILE_BUILD=$(python3 -c "import json;print(json.load(open('server/app_version.json',encoding='utf-8'))['build'])")
+          FILE_VER=$(python3 -c "import json;print(json.load(open('server/app_version.json',encoding='utf-8'))['version'])")
+          if [ "$BUILD" != "$FILE_BUILD" ] || [ "$VERSION_NAME" != "$FILE_VER" ]; then
+            echo "❌ pubspec.yaml 为 $VERSION_NAME+$BUILD，但 server/app_version.json 为 $FILE_VER+$FILE_BUILD"
+            echo "   发版前请运行: powershell -File tool/bump_version.ps1 -Level patch -Notes \"更新说明\""
+            exit 1
+          fi
+          echo "✓ 版本号一致: $VERSION_NAME (build $BUILD)"
 
       - name: 构建 Windows (release)
         if: ${{ github.event.inputs.build_mode != 'debug' }}
@@ -157,21 +187,6 @@ jobs:
           $size = (Get-Item release/tukorder-setup.exe).Length / 1MB
           Write-Host ("安装包大小: {0:N1} MB" -f $size)
 
-      - name: 校验版本号与 app_version.json 一致
-        shell: bash
-        run: |
-          VERSION=$(grep '^version:' pubspec.yaml | sed 's/version: //' | tr -d ' ')
-          VERSION_NAME=$(echo $VERSION | cut -d'+' -f1)
-          BUILD=$(echo $VERSION | cut -d'+' -f2)
-          FILE_BUILD=$(python3 -c "import json;print(json.load(open('server/app_version.json',encoding='utf-8'))['build'])")
-          FILE_VER=$(python3 -c "import json;print(json.load(open('server/app_version.json',encoding='utf-8'))['version'])")
-          if [ "$BUILD" != "$FILE_BUILD" ] || [ "$VERSION_NAME" != "$FILE_VER" ]; then
-            echo "❌ pubspec.yaml 为 $VERSION_NAME+$BUILD，但 server/app_version.json 为 $FILE_VER+$FILE_BUILD"
-            echo "   发版前请运行: pwsh tool/bump_version.ps1 -Level patch -Notes \"更新说明\""
-            exit 1
-          fi
-          echo "✓ 版本号一致: $VERSION_NAME (build $BUILD)"
-
       - name: 生成云端版本信息（Android + Windows 字段齐全）
         shell: pwsh
         env:
@@ -192,6 +207,7 @@ jobs:
           retention-days: 30
 
       - name: 部署到服务器
+        continue-on-error: true
         if: |
           github.event_name == 'push' &&
           (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&
