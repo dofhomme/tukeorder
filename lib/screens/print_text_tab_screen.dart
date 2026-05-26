@@ -6,6 +6,7 @@ import '../widgets/app_page_ui.dart';
 import '../services/printer/printer.dart';
 import '../utils/app_toast.dart';
 import '../utils/printer_connect_helper.dart';
+import 'printer_device_screen.dart';
 
 /// 底部栏：自定义打印文本（大文本框，直接打印）
 class PrintTextTabScreen extends StatefulWidget {

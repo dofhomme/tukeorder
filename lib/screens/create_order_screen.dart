@@ -318,25 +318,22 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                       label: Text(printer.isConnected ? '保存并打印' : '连接打印机'),
                       onPressed: cart.isEmpty
                           ? null
-                          : () {
+                          : () async {
                               if (!printer.isConnected) {
-                                Navigator.of(context)
-                                    .push(
+                                await Navigator.of(context).push<void>(
                                   MaterialPageRoute(
                                     builder: (_) =>
                                         const PrinterDeviceScreen(),
                                   ),
-                                )
-                                    .then((_) {
-                                  if (!context.mounted) return;
-                                  if (context
-                                      .read<PrinterProvider>()
-                                      .isConnected) {
-                                    _saveOrder(true);
-                                  }
-                                });
+                                );
+                                if (!context.mounted) return;
+                                if (context
+                                    .read<PrinterProvider>()
+                                    .isConnected) {
+                                  await _saveOrder(true);
+                                }
                               } else {
-                                _saveOrder(true);
+                                await _saveOrder(true);
                               }
                             },
                     ),

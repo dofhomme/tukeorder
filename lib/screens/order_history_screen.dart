@@ -13,6 +13,7 @@ import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
 import '../widgets/order_fulfillment_editor.dart';
 import '../utils/app_toast.dart';
+import '../utils/printer_connect_helper.dart';
 
 /// 按日汇总
 class _DayGroup {
