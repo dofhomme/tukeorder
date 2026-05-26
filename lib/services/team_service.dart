@@ -11,6 +11,7 @@ import '../models/product.dart';
 import '../models/team_profile.dart';
 import 'auth_service.dart';
 import 'auth_session_store.dart';
+import 'session_guard_service.dart';
 import 'client_id_service.dart';
 import 'category_service.dart';
 import 'database_service.dart';
@@ -56,6 +57,7 @@ class TeamService {
             userId: await AuthService.instance.userId,
             isAdmin: await AuthService.instance.isAdminFlag,
             teamProfileJson: json,
+            clientId: await ClientIdService.instance.getOrCreate(),
           ),
         );
       }
@@ -109,6 +111,10 @@ class TeamService {
       );
       final parsed = PlatformApi.parse(resp.data);
       if (!parsed.ok) {
+        final msg = parsed.message ?? '';
+        if (msg.contains('请先登录')) {
+          await SessionGuardService.verifyOrKick();
+        }
         await restoreCachedProfile();
         return (ok: false, error: parsed.message);
       }
@@ -652,19 +658,38 @@ class TeamService {
     );
   }
 
-  /// 双向同步云端数据：老板上传本地后拉取；成员上传订单后拉取。
-  ///
-  /// 关键修复：
-  /// - 老板 push 硬失败时仍执行 pull 会用残缺的云端快照覆盖本地。
-  ///   现在 push 失败则**立即返回**，让用户先解决上传问题再拉取，
-  ///   避免本地未上传完的订单被云端版本「清零」。
-  /// - 成员订单上传失败不阻塞拉取（订单是增量上传，不会破坏本地）。
-  Future<({bool ok, String? error, String? message})> syncCloudData() async {
+  /// 从云端拉取数据覆盖本地（以服务器为准，不上传本地数据）。
+  Future<({bool ok, String? error, String? message})> pullCloudData() async {
     if (!await AuthService.instance.isLoggedIn) {
       return (ok: false, error: '未登录', message: null);
     }
     try {
-      return await _syncCloudDataImpl();
+      await ensureProfileForSync();
+      final profile = PermissionService.profile;
+      if (profile.role == TeamRole.none) {
+        return (
+          ok: false,
+          error: '无法识别账号角色，请检查网络后重试',
+          message: null,
+        );
+      }
+
+      final pull = await pullAllFromCloud();
+      if (!pull.ok) {
+        return (ok: false, error: pull.error, message: null);
+      }
+
+      final refresh = await refreshTeamAndShopFromServer();
+      final parts = <String>[pull.summary];
+      if (!refresh.ok && refresh.error != null) {
+        parts.add('资料刷新失败：${refresh.error}');
+      }
+
+      return (
+        ok: true,
+        error: null,
+        message: parts.join('；'),
+      );
     } catch (e) {
       return (
         ok: false,
@@ -674,63 +699,13 @@ class TeamService {
     }
   }
 
-  Future<({bool ok, String? error, String? message})> _syncCloudDataImpl() async {
-    await ensureProfileForSync();
-    final profile = PermissionService.profile;
-    if (profile.role == TeamRole.none) {
-      return (
-        ok: false,
-        error: '无法识别账号角色，请检查网络后重试',
-        message: null,
-      );
-    }
-    final parts = <String>[];
+  /// 同 [pullCloudData]。
+  Future<({bool ok, String? error, String? message})> syncCloudData() =>
+      pullCloudData();
 
-    if (profile.isOwner) {
-      final push = await pushAllToCloud();
-      if (!push.ok) {
-        // 上传失败时拒绝拉取，否则会用云端旧版覆盖本地新数据
-        return (
-          ok: false,
-          error: push.error ?? '上传失败',
-          message: '上传失败：${push.error ?? "未知错误"}',
-        );
-      }
-      if (push.summary.isNotEmpty) parts.add(push.summary);
-    } else if (profile.isMember) {
-      final orders = await uploadAllLocalOrders();
-      if (orders.count > 0) {
-        parts.add('已上传 ${orders.count} 笔订单');
-      } else if (!orders.ok && orders.error != null) {
-        parts.add('订单上传失败：${orders.error}');
-      }
-    }
-
-    final pull = await pullAllFromCloud();
-    if (!pull.ok) {
-      return (
-        ok: false,
-        error: pull.error,
-        message: parts.isEmpty ? null : parts.join('；'),
-      );
-    }
-    parts.add(pull.summary);
-
-    final refresh = await refreshTeamAndShopFromServer();
-    if (!refresh.ok && refresh.error != null) {
-      parts.add('资料刷新失败：${refresh.error}');
-    }
-
-    return (
-      ok: true,
-      error: null,
-      message: parts.isEmpty ? '云端数据已同步' : parts.join('；'),
-    );
-  }
-
-  /// 登录后自动同步（同 [syncCloudData]）
+  /// 登录后必须从云端同步。
   Future<({bool ok, String? error, String? message})> syncAfterLogin() =>
-      syncCloudData();
+      pullCloudData();
 
   /// 成员登录后：拉取老板商品 + 分类 + 店铺设置 + 订单
   Future<({bool ok, String? error})> syncFromBoss() async {

@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_config.dart';
+import '../utils/platform_helper.dart';
 import 'client_id_service.dart';
 import 'customer_service.dart';
 import 'database_service.dart';
@@ -27,6 +28,7 @@ class AuthService {
   }
 
   Future<bool> get isLoggedIn async {
+    await AuthSessionStore.instance.restoreToPreferencesIfNeeded();
     final phone = await loggedInPhone;
     return phone != null && phone.isNotEmpty;
   }
@@ -36,11 +38,13 @@ class AuthService {
     final phone = await loggedInPhone;
     if (phone == null || phone.isEmpty) return;
     final prefs = await SharedPreferences.getInstance();
+    final clientId = await ClientIdService.instance.getOrCreate();
     await AuthSessionStore.instance.saveSession(
       phone: phone,
       userId: await userId,
       isAdmin: await isAdminFlag,
       teamProfileJson: prefs.getString(TeamService.teamProfilePrefsKey),
+      clientId: clientId,
     );
   }
 
@@ -78,11 +82,13 @@ class AuthService {
       await prefs.setInt(_kUserId, userId);
     }
     final prefsTeam = prefs.getString(TeamService.teamProfilePrefsKey);
+    final clientId = await ClientIdService.instance.getOrCreate();
     await AuthSessionStore.instance.saveSession(
       phone: phone,
       userId: userId,
       isAdmin: isAdmin || phone == AppConfig.adminPhone,
       teamProfileJson: prefsTeam,
+      clientId: clientId,
     );
   }
 
@@ -94,6 +100,67 @@ class AuthService {
     await AuthSessionStore.instance.clear();
     await TeamService.instance.clearOnLogout();
   }
+
+  /// 校验本机是否仍为账号的活跃会话（单设备登录）。
+  Future<({bool valid, bool kicked, String? message})> checkSessionStatus() async {
+    if (!await isLoggedIn) {
+      return (valid: true, kicked: false, message: null);
+    }
+    final phone = (await loggedInPhone)?.trim();
+    if (phone == null || phone.isEmpty) {
+      return (valid: true, kicked: false, message: null);
+    }
+    final clientId = await ClientIdService.instance.getOrCreate();
+    final base = await _baseUrl();
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>(
+        '$base/api/v1/auth/session-status',
+        queryParameters: {'phone': phone, 'clientId': clientId},
+        options: Options(
+          receiveTimeout: const Duration(seconds: 12),
+        ),
+      );
+      final parsed = PlatformApi.parse(resp.data);
+      if (!parsed.ok) {
+        return (valid: true, kicked: false, message: null);
+      }
+      final map = PlatformApi.asMap(parsed.data);
+      if (map == null) {
+        return (valid: true, kicked: false, message: null);
+      }
+      if (map['valid'] == true) {
+        return (valid: true, kicked: false, message: null);
+      }
+      if (map['reason'] == 'kicked') {
+        final msg = map['message']?.toString().trim();
+        return (
+          valid: false,
+          kicked: true,
+          message: msg != null && msg.isNotEmpty
+              ? msg
+              : _kickedMessageForDevice(map['activeDevice']?.toString()),
+        );
+      }
+      return (valid: false, kicked: false, message: null);
+    } catch (_) {
+      return (valid: true, kicked: false, message: null);
+    }
+  }
+
+  static String _kickedMessageForDevice(String? activeDevice) {
+    if (activeDevice == 'mobile') {
+      return '您的账号已在手机端登录，本设备已自动退出';
+    }
+    if (activeDevice == 'desktop') {
+      return '您的账号已在电脑端登录，本设备已自动退出';
+    }
+    return '您的账号已在其它设备登录，本设备已自动退出';
+  }
+
+  static Map<String, dynamic> _authBody(Map<String, dynamic> base) => {
+        ...base,
+        'deviceType': PlatformHelper.loginDeviceType,
+      };
 
   /// 登录前如果检测到「换账号」（与上次登录手机号不同），
   /// 清空本地业务库 + 客户库，防止 A 账号的数据被同步到 B 账号云端。
@@ -146,12 +213,12 @@ class AuthService {
     try {
       final resp = await _postAuth(
         '/api/v1/auth/register',
-        {
+        _authBody({
           'phone': p,
           'password': password,
           'clientId': clientId,
           'role': 'owner',
-        },
+        }),
       );
       final parsed = PlatformApi.parse(resp.data);
       if (!parsed.ok) {
@@ -201,7 +268,11 @@ class AuthService {
     try {
       final resp = await _postAuth(
         '/api/v1/auth/login',
-        {'phone': p, 'password': password, 'clientId': clientId},
+        _authBody({
+          'phone': p,
+          'password': password,
+          'clientId': clientId,
+        }),
       );
       final parsed = PlatformApi.parse(resp.data);
       if (!parsed.ok) {

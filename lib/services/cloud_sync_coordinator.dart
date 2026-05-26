@@ -3,7 +3,7 @@ import 'dart:async';
 import 'platform_api.dart';
 import 'team_service.dart';
 
-/// 云端同步协调：后台执行，避免阻塞登录与手动操作 UI
+/// 云端同步协调：默认仅从云端拉取（以服务器为准）。
 class CloudSyncCoordinator {
   CloudSyncCoordinator._();
 
@@ -43,7 +43,7 @@ class CloudSyncCoordinator {
   }) async {
     _running = true;
     try {
-      final r = await TeamService.instance.syncCloudData();
+      final r = await TeamService.instance.pullCloudData();
       onFinished?.call(r);
       return r;
     } catch (e) {

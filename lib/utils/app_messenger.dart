@@ -15,7 +15,7 @@ void showAppSnackBar(
 }
 
 String formatCloudSyncMessage(({bool ok, String? error, String? message}) r) {
-  if (r.ok) return r.message ?? '云端数据已同步';
+  if (r.ok) return r.message ?? '已从云端同步数据';
   final err = r.error?.trim();
   if (err == null || err.isEmpty) return '同步失败';
   if (err.contains('is not a subtype of type')) {

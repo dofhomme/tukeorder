@@ -97,46 +97,57 @@ class AppUpdateService {
     if (!isSupported) return null;
 
     lastCheckError = null;
-    final base = await PlatformConfigService.instance.ensurePlatformBaseUrl();
-    try {
-      final res = await _dio.get<Map<String, dynamic>>(
-        '$base/api/v1/app/version',
-        queryParameters: {
-          '_t': DateTime.now().millisecondsSinceEpoch,
-        },
-        options: Options(
-          responseType: ResponseType.json,
-          headers: const {
-            'Cache-Control': 'no-cache',
-            'Pragma': 'no-cache',
+    final bases = <String>{
+      await PlatformConfigService.instance.ensurePlatformBaseUrl(),
+      AppConfig.defaultPlatformApiUrl,
+    };
+    Object? lastError;
+    for (final base in bases) {
+      try {
+        final res = await _dio.get<Map<String, dynamic>>(
+          '$base/api/v1/app/version',
+          queryParameters: {
+            '_t': DateTime.now().millisecondsSinceEpoch,
           },
-        ),
-      );
-      final parsed = PlatformApi.parse(res.data);
-      if (!parsed.ok) {
-        lastCheckError = parsed.message ?? '服务器返回错误';
-        return null;
+          options: Options(
+            responseType: ResponseType.json,
+            receiveTimeout: const Duration(seconds: 15),
+            headers: const {
+              'Cache-Control': 'no-cache',
+              'Pragma': 'no-cache',
+            },
+          ),
+        );
+        final parsed = PlatformApi.parse(res.data);
+        if (!parsed.ok) {
+          lastCheckError = parsed.message ?? '服务器返回错误';
+          continue;
+        }
+
+        final map = PlatformApi.asMap(parsed.data);
+        if (map == null) {
+          lastCheckError = '版本信息格式无效';
+          continue;
+        }
+
+        await AppVersionService.refresh();
+
+        final info = AppUpdateInfo.fromJson(map, windows: _isWindows);
+        if (info.build <= 0 || info.version.isEmpty) {
+          lastCheckError = '云端未配置有效版本号';
+          continue;
+        }
+
+        return info;
+      } catch (e) {
+        lastError = e;
+        lastCheckError = PlatformApi.errorMessage(e, baseUrl: base);
       }
-
-      final map = PlatformApi.asMap(parsed.data);
-      if (map == null) {
-        lastCheckError = '版本信息格式无效';
-        return null;
-      }
-
-      await AppVersionService.refresh();
-
-      final info = AppUpdateInfo.fromJson(map, windows: _isWindows);
-      if (info.build <= 0 || info.version.isEmpty) {
-        lastCheckError = '云端未配置有效版本号';
-        return null;
-      }
-
-      return info;
-    } catch (e) {
-      lastCheckError = PlatformApi.errorMessage(e, baseUrl: base);
-      return null;
     }
+    if (lastError != null && (lastCheckError == null || lastCheckError!.isEmpty)) {
+      lastCheckError = PlatformApi.errorMessage(lastError);
+    }
+    return null;
   }
 
   Future<bool> shouldShowPrompt(

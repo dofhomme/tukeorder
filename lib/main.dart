@@ -14,10 +14,12 @@ import 'screens/login_screen.dart';
 import 'screens/main_shell_screen.dart';
 import 'services/app_update_service.dart';
 import 'services/app_version_service.dart';
+import 'widgets/app_update_dialog.dart';
 import 'services/auth_session_store.dart';
 import 'services/auth_service.dart';
 import 'services/cloud_sync_coordinator.dart';
 import 'services/database_service.dart';
+import 'services/session_guard_service.dart';
 import 'services/printer/printer.dart';
 import 'services/shop_settings_service.dart';
 import 'utils/app_messenger.dart';
@@ -49,9 +51,12 @@ class TukeApp extends StatelessWidget {
       ],
       child: Builder(
         builder: (context) {
-          context.read<AuthProvider>().bindSalesSheet(
-                context.read<SalesSheetProvider>(),
-              );
+          final auth = context.read<AuthProvider>();
+          auth.bindSalesSheet(context.read<SalesSheetProvider>());
+          SessionGuardService.bind(
+            isLoggedIn: () => auth.isLoggedIn,
+            onRemoteLogout: auth.logoutDueToRemoteLogin,
+          );
           return MaterialApp(
             title: AppConfig.appName,
             debugShowCheckedModeBanner: false,
@@ -91,26 +96,23 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    if (PlatformHelper.isMobile) {
-      WidgetsBinding.instance.addObserver(this);
-    }
+    WidgetsBinding.instance.addObserver(this);
     _init();
   }
 
   @override
   void dispose() {
-    if (PlatformHelper.isMobile) {
-      WidgetsBinding.instance.removeObserver(this);
-    }
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!PlatformHelper.isMobile || state != AppLifecycleState.resumed) {
-      return;
+    if (state != AppLifecycleState.resumed) return;
+    if (PlatformHelper.isMobile) {
+      unawaited(_restoreSessionAfterResume());
     }
-    unawaited(_restoreSessionAfterResume());
+    SessionGuardService.onAppResumed();
   }
 
   /// APK 安装完成回到前台时，若 prefs 被清空则从文件备份恢复登录态。
@@ -129,27 +131,53 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
   }
 
   Future<void> _init() async {
-    await Future.wait([
-      context.read<AuthProvider>().refresh(),
-      DatabaseService.warmUp(),
-    ]);
-    unawaited(Printer.instance.tryAutoReconnect());
+    final auth = context.read<AuthProvider>().refresh();
+    if (PlatformHelper.isWindows) {
+      // 电脑端：先出界面，数据库/打印机/云端同步延后，缩短首屏等待。
+      await auth;
+      unawaited(DatabaseService.warmUp());
+      Future<void>.delayed(const Duration(seconds: 4), () {
+        unawaited(Printer.instance.tryAutoReconnect());
+      });
+    } else {
+      await Future.wait([auth, DatabaseService.warmUp()]);
+      unawaited(Printer.instance.tryAutoReconnect());
+    }
     if (!mounted) return;
     setState(() => _ready = true);
+  }
+
+  bool _updateCheckScheduled = false;
+
+  void _scheduleStartupUpdateCheck() {
+    if (_updateCheckScheduled || !AppUpdateService.instance.isSupported) {
+      return;
+    }
+    _updateCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future<void>.delayed(const Duration(milliseconds: 500), () {
+        if (!mounted) return;
+        final ctx = rootNavigatorKey.currentContext ?? context;
+        if (!ctx.mounted) return;
+        AppUpdateDialog.showIfNeeded(ctx, onStartup: true);
+      });
+    });
   }
 
   void _scheduleStartupTasks() {
     if (_startupTasksScheduled) return;
     _startupTasksScheduled = true;
 
-    unawaited(_syncCloudInBackground());
-    // 版本更新检查改在 MainShellScreen（进入主界面/从后台回到前台时），
-    // 避免仅在登录页检查一次导致进主页后不再提示。
-  }
+    Future<void> pull() async {
+      if (!await AuthService.instance.isLoggedIn) return;
+      CloudSyncCoordinator.runInBackground();
+    }
 
-  Future<void> _syncCloudInBackground() async {
-    if (!await AuthService.instance.isLoggedIn) return;
-    CloudSyncCoordinator.runInBackground();
+    if (PlatformHelper.isWindows) {
+      Future<void>.delayed(const Duration(seconds: 3), pull);
+    } else {
+      unawaited(pull());
+    }
   }
 
   @override
@@ -159,6 +187,7 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
     }
 
     _scheduleStartupTasks();
+    _scheduleStartupUpdateCheck();
 
     return Consumer<AuthProvider>(
       builder: (_, auth, __) {
@@ -169,6 +198,11 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
         }
         // 每次登录状态变更后刷新 Windows 窗口标题（非 Windows 平台是 no-op）。
         _refreshWindowTitle(auth.isLoggedIn);
+        if (auth.isLoggedIn) {
+          SessionGuardService.ensureStarted();
+        } else {
+          SessionGuardService.stop();
+        }
         if (!auth.isLoggedIn) {
           return const LoginScreen();
         }
@@ -177,20 +211,22 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _refreshWindowTitle(bool loggedIn) async {
+  void _refreshWindowTitle(bool loggedIn) {
     if (!loggedIn) {
       WindowTitle.reset();
       return;
     }
-    try {
-      final phone = await AuthService.instance.loggedInPhone;
-      final shop = await ShopSettingsService.instance.load();
-      WindowTitle.setUser(
-        displayName: phone,
-        shopName: shop.name,
-      );
-    } catch (_) {
-      WindowTitle.reset();
-    }
+    unawaited(() async {
+      try {
+        final phone = await AuthService.instance.loggedInPhone;
+        final shop = await ShopSettingsService.instance.load();
+        WindowTitle.setUser(
+          displayName: phone,
+          shopName: shop.name,
+        );
+      } catch (_) {
+        WindowTitle.reset();
+      }
+    }());
   }
 }

@@ -1,7 +1,7 @@
 {
-  "version": "1.0.23",
-  "build": 31,
+  "version": "1.0.26",
+  "build": 34,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": ""
+  "notes": "单设备登录：手机/电脑互踢并提示"
 }

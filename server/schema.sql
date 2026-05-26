@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
   phone         VARCHAR(20)  NOT NULL COMMENT '手机号/登录名',
   password_hash VARCHAR(255) NOT NULL,
   client_id     VARCHAR(64)  NOT NULL COMMENT 'App 本机 UUID，与设备绑定',
+  last_login_device VARCHAR(16) NULL COMMENT 'mobile=手机端 desktop=电脑端',
   nickname      VARCHAR(64)  NULL,
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

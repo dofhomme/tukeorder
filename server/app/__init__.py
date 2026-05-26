@@ -38,6 +38,24 @@ def is_admin_phone(phone):
     return (phone or '').strip() == admin_phone()
 
 
+def normalize_login_device(raw):
+    """客户端 deviceType：mobile / desktop。"""
+    s = (raw or '').strip().lower()
+    if s in ('mobile', 'android', 'ios', 'phone', '手机', '手机端'):
+        return 'mobile'
+    if s in ('desktop', 'windows', 'pc', '电脑', '电脑端'):
+        return 'desktop'
+    return 'mobile' if s == '' else s[:16]
+
+
+def device_type_label(device):
+    if device == 'mobile':
+        return '手机端'
+    if device == 'desktop':
+        return '电脑端'
+    return '其他设备'
+
+
 def require_admin(f):
     @wraps(f)
     def wrapped(*args, **kwargs):
@@ -314,9 +332,11 @@ def register():
             err = validate_boss_self_register(cur, phone, client_id, role=role)
             if err:
                 return fail(err)
+            device = normalize_login_device(body.get('deviceType') or body.get('device'))
             cur.execute(
-                'INSERT INTO users (phone, password_hash, client_id) VALUES (%s,%s,%s)',
-                (phone, generate_password_hash(password), client_id),
+                '''INSERT INTO users (phone, password_hash, client_id, last_login_device)
+                   VALUES (%s,%s,%s,%s)''',
+                (phone, generate_password_hash(password), client_id, device),
             )
             cur.execute('SELECT * FROM users WHERE client_id=%s', (client_id,))
             new_user = cur.fetchone()
@@ -350,12 +370,14 @@ def login():
             user = cur.fetchone()
             if not user or not check_password_hash(user['password_hash'], password):
                 return fail('账号或密码错误')
-            if client_id and user['client_id'] != client_id:
+            device = normalize_login_device(body.get('deviceType') or body.get('device'))
+            if client_id:
                 cur.execute(
-                    'UPDATE users SET client_id=%s WHERE id=%s',
-                    (client_id, user['id']),
+                    '''UPDATE users SET client_id=%s, last_login_device=%s WHERE id=%s''',
+                    (client_id, device, user['id']),
                 )
                 user['client_id'] = client_id
+                user['last_login_device'] = device
     finally:
         conn.close()
     return ok({
@@ -365,6 +387,38 @@ def login():
         'isAdmin': is_admin_phone(user['phone']),
         'team': team_payload_for_login(user),
     }, '登录成功')
+
+
+@app.route('/api/v1/auth/session-status', methods=['GET'])
+@rate_limit(60, 600)
+def session_status():
+    """校验本机 clientId 是否仍为该账号的活跃会话（单设备登录）。"""
+    phone = (request.args.get('phone') or '').strip()
+    client_id = (request.args.get('clientId') or '').strip()
+    if not phone or not client_id:
+        return fail('需要 phone、clientId')
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                'SELECT client_id, last_login_device FROM users WHERE phone=%s',
+                (phone,),
+            )
+            user = cur.fetchone()
+    finally:
+        conn.close()
+    if not user:
+        return ok({'valid': False, 'reason': 'not_found'})
+    if (user.get('client_id') or '') == client_id:
+        return ok({'valid': True})
+    active = user.get('last_login_device') or 'desktop'
+    label = device_type_label(active)
+    return ok({
+        'valid': False,
+        'reason': 'kicked',
+        'activeDevice': active,
+        'message': f'您的账号已在{label}登录，本设备已自动退出',
+    })
 
 
 # ---------- App 管理员（手机号 13429142148 登录，Header 鉴权） ----------

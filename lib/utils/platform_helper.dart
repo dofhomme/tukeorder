@@ -23,6 +23,9 @@ class PlatformHelper {
   /// 是否运行在 Web
   static bool get isWeb => kIsWeb;
 
+  /// 登录/会话接口用的设备类型（单设备互踢）
+  static String get loginDeviceType => isMobile ? 'mobile' : 'desktop';
+
   /// 是否处于"演示模式"：当前仅 macOS / Linux / Web 没有真实打印通道；
   /// Android / iOS 走 [BluetoothPrinterService]，Windows 走
   /// [WindowsBluetoothPrinterService]。

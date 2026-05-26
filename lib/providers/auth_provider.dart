@@ -5,16 +5,22 @@ import '../services/auth_session_store.dart';
 import '../services/auth_service.dart';
 import '../services/permission_service.dart';
 import '../services/team_service.dart';
-import '../widgets/cloud_sync_action.dart';
+import '../services/cloud_sync_coordinator.dart';
 import 'sales_sheet_provider.dart';
 /// 全局登录状态：未登录时 App 仅显示登录页，禁止所有业务操作。
 class AuthProvider extends ChangeNotifier {
   bool _checked = false;
   bool _loggedIn = false;
+  String? _logoutNotice;
   SalesSheetProvider? _salesSheet;
 
   bool get checked => _checked;
   bool get isLoggedIn => _loggedIn;
+
+  /// 被其它设备顶下线后，在登录页展示的提示。
+  String? get logoutNotice => _logoutNotice;
+
+  void clearLogoutNotice() => _logoutNotice = null;
 
   void bindSalesSheet(SalesSheetProvider sheet) => _salesSheet = sheet;
 
@@ -43,9 +49,15 @@ class AuthProvider extends ChangeNotifier {
     final r = await AuthService.instance.login(phone: phone, password: password);
     if (r.ok) {
       _clearSalesSheet();
+      final sync = await CloudSyncCoordinator.runAndWait();
       _loggedIn = true;
       notifyListeners();
-      scheduleCloudSyncAfterLogin();
+      if (!sync.ok) {
+        return (
+          ok: true,
+          error: sync.error ?? '云端同步失败，可在「我的」中重试',
+        );
+      }
     }
     return r;
   }
@@ -58,14 +70,31 @@ class AuthProvider extends ChangeNotifier {
         await AuthService.instance.register(phone: phone, password: password);
     if (r.ok) {
       _clearSalesSheet();
+      final sync = await CloudSyncCoordinator.runAndWait();
       _loggedIn = true;
       notifyListeners();
-      scheduleCloudSyncAfterLogin();
+      if (!sync.ok) {
+        return (
+          ok: true,
+          error: sync.error ?? '云端同步失败，可在「我的」中重试',
+        );
+      }
     }
     return r;
   }
 
   Future<void> logout() async {
+    _logoutNotice = null;
+    _clearSalesSheet();
+    await AuthService.instance.logout();
+    PermissionService.clear();
+    _loggedIn = false;
+    notifyListeners();
+  }
+
+  /// 其它设备登录导致本机会话失效。
+  Future<void> logoutDueToRemoteLogin(String message) async {
+    _logoutNotice = message;
     _clearSalesSheet();
     await AuthService.instance.logout();
     PermissionService.clear();
