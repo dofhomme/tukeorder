@@ -1,10 +1,6 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
-
 import 'auth_service.dart';
-import 'platform_api.dart';
-import 'platform_config_service.dart';
 
 /// 单设备登录：轮询会话状态，被其它端顶下线时自动退出并提示。
 class SessionGuardService {
