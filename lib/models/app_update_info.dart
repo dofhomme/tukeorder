@@ -22,7 +22,33 @@ class AppUpdateInfo {
   String get versionFullDisplay => 'V$version (build $build)';
 
   /// 是否比本机新（需先 [AppVersionService.refresh]）。
-  bool isNewerThanInstalled() => build > AppVersionService.buildNumber;
+  ///
+  /// 优先比较 build；build 相同时再比较语义化版本号（如 1.0.18 vs 1.0.19）。
+  bool isNewerThanInstalled() {
+    final installedBuild = AppVersionService.installedBuildNumber;
+    if (build > installedBuild) return true;
+    if (build < installedBuild) return false;
+    return _compareSemver(version, AppVersionService.versionName) > 0;
+  }
+
+  static int _compareSemver(String a, String b) {
+    List<int> parts(String v) {
+      return v
+          .split(RegExp(r'[.\-+]'))
+          .map((e) => int.tryParse(e.trim()) ?? 0)
+          .toList();
+    }
+
+    final pa = parts(a);
+    final pb = parts(b);
+    final len = pa.length > pb.length ? pa.length : pb.length;
+    for (var i = 0; i < len; i++) {
+      final da = i < pa.length ? pa[i] : 0;
+      final db = i < pb.length ? pb[i] : 0;
+      if (da != db) return da.compareTo(db);
+    }
+    return 0;
+  }
 
   static int _parseBuild(dynamic raw) {
     if (raw is int) return raw;

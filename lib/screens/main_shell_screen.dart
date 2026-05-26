@@ -53,7 +53,7 @@ class _MainShellScreenState extends State<MainShellScreen>
     }
   }
 
-  /// 进入主界面或从后台回到前台时检查；用户点「稍后」则本次进程内不再弹。
+  /// 进入主界面或从后台回到前台时检查；用户点「稍后」仅影响非启动类检查。
   void _checkUpdateOnLaunch() {
     if (!AppUpdateService.instance.isSupported || !mounted) return;
     final now = DateTime.now();
@@ -62,7 +62,11 @@ class _MainShellScreenState extends State<MainShellScreen>
       return;
     }
     _lastAutoUpdateCheck = now;
-    AppUpdateDialog.showIfNeeded(context, onStartup: true);
+    // 略延迟，确保根 Navigator 已就绪再弹更新框
+    Future<void>.delayed(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      AppUpdateDialog.showIfNeeded(context, onStartup: true);
+    });
   }
 
   @override

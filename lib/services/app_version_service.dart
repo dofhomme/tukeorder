@@ -19,12 +19,17 @@ class AppVersionService {
 
   static String get versionName => _pkg?.version ?? AppConfig.appVersion;
 
+  /// 本机安装包 build（仅读系统包信息，不用 [AppConfig] 兜底，避免误判「已是最新」）。
+  static int get installedBuildNumber {
+    final n = int.tryParse(_pkg?.buildNumber ?? '');
+    if (n != null && n > 0) return n;
+    return 0;
+  }
+
+  /// 展示用 build；读不到安装包时再回退编译期常量。
   static int get buildNumber {
-    final raw = _pkg?.buildNumber;
-    if (raw != null) {
-      final n = int.tryParse(raw);
-      if (n != null && n > 0) return n;
-    }
+    final installed = installedBuildNumber;
+    if (installed > 0) return installed;
     return AppConfig.buildNumber;
   }
 

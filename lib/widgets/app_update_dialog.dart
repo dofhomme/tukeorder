@@ -7,7 +7,7 @@ import '../utils/platform_detect_stub.dart'
     if (dart.library.io) '../utils/platform_detect_io.dart' as detect;
 import '../models/app_update_info.dart';
 import '../services/app_update_service.dart';
-import '../utils/app_toast.dart';
+import '../utils/app_toast.dart' show AppToast, rootNavigatorKey;
 
 /// 展示版本更新弹窗（App 内下载 + 安装）
 class AppUpdateDialog {
@@ -76,13 +76,18 @@ class AppUpdateDialog {
       return;
     }
 
-    if (!manual && !await service.shouldShowPrompt(info)) return;
-    if (!context.mounted) return;
+    if (!manual &&
+        !await service.shouldShowPrompt(info, onStartup: onStartup)) {
+      return;
+    }
+
+    final dialogContext = rootNavigatorKey.currentContext ?? context;
+    if (!dialogContext.mounted) return;
 
     await showDialog<void>(
-      context: context,
+      context: dialogContext,
       useRootNavigator: true,
-      barrierDismissible: !info.forceUpdate,
+      barrierDismissible: false,
       builder: (ctx) => _UpdateDialog(info: info),
     );
   }
@@ -166,11 +171,6 @@ class _UpdateDialogState extends State<_UpdateDialog> {
 
     return PopScope(
       canPop: !info.forceUpdate && !_downloading,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop && !info.forceUpdate && !_downloading) {
-          AppUpdateService.instance.snoozeUntilNextLaunch();
-        }
-      },
       child: AlertDialog(
         title: const Text('发现新版本'),
         content: SingleChildScrollView(
