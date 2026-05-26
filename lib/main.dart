@@ -12,13 +12,18 @@ import 'providers/printer_provider.dart';
 import 'providers/sales_sheet_provider.dart';
 import 'screens/login_screen.dart';
 import 'screens/main_shell_screen.dart';
+import 'services/advanced_settings_service.dart';
 import 'services/app_update_service.dart';
 import 'services/app_version_service.dart';
+import 'widgets/app_startup_loading.dart';
 import 'widgets/app_update_dialog.dart';
 import 'services/auth_session_store.dart';
 import 'services/auth_service.dart';
 import 'services/cloud_sync_coordinator.dart';
 import 'services/database_service.dart';
+import 'services/print_options_service.dart';
+import 'services/print_template_service.dart';
+import 'services/sales_sheet_column_service.dart';
 import 'services/session_guard_service.dart';
 import 'services/printer/printer.dart';
 import 'services/shop_settings_service.dart';
@@ -92,6 +97,8 @@ class _Bootstrap extends StatefulWidget {
 class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
   bool _ready = false;
   bool _startupTasksScheduled = false;
+  double _progress = 0;
+  String _statusMessage = '正在启动…';
 
   @override
   void initState() {
@@ -130,19 +137,59 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
     }
   }
 
+  void _reportProgress(double value, String message) {
+    if (!mounted) return;
+    setState(() {
+      _progress = value.clamp(0.0, 1.0);
+      _statusMessage = message;
+    });
+  }
+
+  Future<void> _preloadLoggedInSettings() async {
+    await Future.wait([
+      ShopSettingsService.instance.load(),
+      PrintOptionsService.instance.load(),
+      PrintTemplateService.instance.load(),
+      SalesSheetColumnService.instance.load(),
+      AdvancedSettingsService.instance.load(),
+    ]);
+  }
+
   Future<void> _init() async {
-    final auth = context.read<AuthProvider>().refresh();
-    if (PlatformHelper.isWindows) {
-      // 电脑端：先出界面，数据库/打印机/云端同步延后，缩短首屏等待。
-      await auth;
-      unawaited(DatabaseService.warmUp());
+    final auth = context.read<AuthProvider>();
+
+    if (PlatformHelper.isDesktop) {
+      _reportProgress(0.05, '正在初始化…');
+      await DatabaseService.ensureInitialized();
+
+      _reportProgress(0.22, '正在验证登录…');
+      await auth.refresh();
+
+      _reportProgress(0.48, '正在打开数据库…');
+      await DatabaseService.warmUp();
+
+      if (auth.isLoggedIn) {
+        _reportProgress(0.72, '正在加载店铺与打印设置…');
+        await _preloadLoggedInSettings();
+      }
+
+      _reportProgress(1.0, '加载完成');
+      await Future<void>.delayed(const Duration(milliseconds: 280));
+
       Future<void>.delayed(const Duration(seconds: 4), () {
         unawaited(Printer.instance.tryAutoReconnect());
       });
     } else {
-      await Future.wait([auth, DatabaseService.warmUp()]);
+      _reportProgress(0.12, '正在验证登录…');
+      await Future.wait([
+        auth.refresh(),
+        DatabaseService.warmUp(),
+      ]);
+      _reportProgress(1.0, '加载完成');
+      await Future<void>.delayed(const Duration(milliseconds: 150));
       unawaited(Printer.instance.tryAutoReconnect());
     }
+
     if (!mounted) return;
     setState(() => _ready = true);
   }
@@ -183,7 +230,10 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     if (!_ready) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return AppStartupLoading(
+        progress: _progress,
+        message: _statusMessage,
+      );
     }
 
     _scheduleStartupTasks();
@@ -192,8 +242,9 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
     return Consumer<AuthProvider>(
       builder: (_, auth, __) {
         if (!auth.checked) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+          return AppStartupLoading(
+            progress: _progress,
+            message: '正在验证登录…',
           );
         }
         // 每次登录状态变更后刷新 Windows 窗口标题（非 Windows 平台是 no-op）。
