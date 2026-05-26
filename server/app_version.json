@@ -1,7 +1,7 @@
 {
-  "version": "1.0.16",
-  "build": 24,
+  "version": "1.0.17",
+  "build": 25,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "【打印】采用标准 ESC/POS 自检指令(Hello居中)；分包128字节；收尾换行走纸。Windows 不经过打印后台，直写 COM。"
+  "notes": "【更新】进入主界面及从后台返回时自动检查新版本；「我的」手动检查显示本机/云端 build；点「稍后再说」本次不再提示，完全退出 App 后再提示。"
 }

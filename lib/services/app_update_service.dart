@@ -4,7 +4,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_config.dart';
@@ -22,11 +21,11 @@ class AppUpdateService {
   AppUpdateService._();
   static final AppUpdateService instance = AppUpdateService._();
 
-  static const _kLastCheckMs = 'app_update.last_check_ms';
-  static const _autoCheckInterval = Duration(hours: 6);
-
-  /// 本次启动内用户点了「稍后」：关闭 App 再打开才会再提示。
+  /// 本次启动内用户点了「稍后」：杀掉进程再打开才会再提示。
   static bool _snoozedThisSession = false;
+
+  /// 最近一次检查失败原因（供「检查更新」展示）。
+  String? lastCheckError;
 
   /// 新一次冷启动时调用（在 [main] 里）。
   static void resetForNewLaunch() {
@@ -95,39 +94,45 @@ class AppUpdateService {
   }) async {
     if (!isSupported) return null;
 
-    if (!manual && !onStartup) {
-      final prefs = await SharedPreferences.getInstance();
-      final last = prefs.getInt(_kLastCheckMs);
-      if (last != null) {
-        final elapsed = DateTime.now().millisecondsSinceEpoch - last;
-        if (elapsed < _autoCheckInterval.inMilliseconds) {
-          return null;
-        }
-      }
-    }
-
+    lastCheckError = null;
     final base = await PlatformConfigService.instance.ensurePlatformBaseUrl();
     try {
       final res = await _dio.get<Map<String, dynamic>>(
         '$base/api/v1/app/version',
-        options: Options(responseType: ResponseType.json),
+        queryParameters: {
+          '_t': DateTime.now().millisecondsSinceEpoch,
+        },
+        options: Options(
+          responseType: ResponseType.json,
+          headers: const {
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache',
+          },
+        ),
       );
       final parsed = PlatformApi.parse(res.data);
-      if (!parsed.ok) return null;
+      if (!parsed.ok) {
+        lastCheckError = parsed.message ?? '服务器返回错误';
+        return null;
+      }
 
       final map = PlatformApi.asMap(parsed.data);
-      if (map == null) return null;
+      if (map == null) {
+        lastCheckError = '版本信息格式无效';
+        return null;
+      }
 
       await AppVersionService.refresh();
 
       final info = AppUpdateInfo.fromJson(map, windows: _isWindows);
-      if (info.build <= 0 || info.version.isEmpty) return null;
-
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setInt(_kLastCheckMs, DateTime.now().millisecondsSinceEpoch);
+      if (info.build <= 0 || info.version.isEmpty) {
+        lastCheckError = '云端未配置有效版本号';
+        return null;
+      }
 
       return info;
-    } catch (_) {
+    } catch (e) {
+      lastCheckError = PlatformApi.errorMessage(e, baseUrl: base);
       return null;
     }
   }

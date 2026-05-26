@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../services/app_update_service.dart';
 import '../services/printer/printer.dart';
 import '../utils/platform_helper.dart';
+import '../widgets/app_update_dialog.dart';
 import 'home_screen.dart';
 import 'mine_tab_screen.dart';
 import 'my_products_tab_screen.dart';
@@ -18,25 +20,49 @@ class MainShellScreen extends StatefulWidget {
   State<MainShellScreen> createState() => _MainShellScreenState();
 }
 
-class _MainShellScreenState extends State<MainShellScreen> {
+class _MainShellScreenState extends State<MainShellScreen>
+    with WidgetsBindingObserver {
   int _index = 0;
   StreamSubscription<PrintPreview>? _printSub;
+  DateTime? _lastAutoUpdateCheck;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (Printer.instance.isDemoMode) {
       _printSub = Printer.instance.printStream.listen((preview) {
         if (!mounted) return;
         PrintPreviewDialog.show(context, preview);
       });
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdateOnLaunch());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _printSub?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkUpdateOnLaunch();
+    }
+  }
+
+  /// 进入主界面或从后台回到前台时检查；用户点「稍后」则本次进程内不再弹。
+  void _checkUpdateOnLaunch() {
+    if (!AppUpdateService.instance.isSupported || !mounted) return;
+    final now = DateTime.now();
+    if (_lastAutoUpdateCheck != null &&
+        now.difference(_lastAutoUpdateCheck!) < const Duration(seconds: 2)) {
+      return;
+    }
+    _lastAutoUpdateCheck = now;
+    AppUpdateDialog.showIfNeeded(context, onStartup: true);
   }
 
   @override

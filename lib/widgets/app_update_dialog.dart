@@ -56,14 +56,22 @@ class AppUpdateDialog {
 
     if (info == null) {
       if (manual && context.mounted) {
-        _toast(context, '检查失败，请稍后重试');
+        final err = service.lastCheckError;
+        _toast(
+          context,
+          err != null && err.isNotEmpty ? err : '检查失败，请稍后重试',
+        );
       }
       return;
     }
 
     if (!info.isNewerThanInstalled()) {
       if (manual && context.mounted) {
-        _toast(context, '已是最新版本 ${AppVersionService.versionFullDisplay}');
+        _toast(
+          context,
+          '已是最新版本 ${AppVersionService.versionFullDisplay}\n'
+          '云端：${info.versionFullDisplay}',
+        );
       }
       return;
     }
@@ -73,6 +81,7 @@ class AppUpdateDialog {
 
     await showDialog<void>(
       context: context,
+      useRootNavigator: true,
       barrierDismissible: !info.forceUpdate,
       builder: (ctx) => _UpdateDialog(info: info),
     );
@@ -236,7 +245,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           if (!info.forceUpdate && !_downloading)
             TextButton(
               onPressed: _dismissLater,
-              child: const Text('稍后（下次打开再提示）'),
+              child: const Text('稍后再说'),
             ),
           if (!_downloading)
             FilledButton(

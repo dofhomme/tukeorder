@@ -22,7 +22,6 @@ import 'services/shop_settings_service.dart';
 import 'utils/app_messenger.dart';
 import 'utils/app_toast.dart';
 import 'utils/window_title.dart';
-import 'widgets/app_update_dialog.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -105,13 +104,8 @@ class _BootstrapState extends State<_Bootstrap> {
     _startupTasksScheduled = true;
 
     unawaited(_syncCloudInBackground());
-
-    if (AppUpdateService.instance.isSupported) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        AppUpdateDialog.showIfNeeded(context, onStartup: true);
-      });
-    }
+    // 版本更新检查改在 MainShellScreen（进入主界面/从后台回到前台时），
+    // 避免仅在登录页检查一次导致进主页后不再提示。
   }
 
   Future<void> _syncCloudInBackground() async {
