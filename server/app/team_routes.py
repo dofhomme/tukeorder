@@ -634,6 +634,33 @@ def register_team_routes(app, ok, fail):
             conn.close()
         return ok([_team_order_row(r, full=full) for r in rows])
 
+    @app.route('/api/v1/team/orders/delete', methods=['POST'])
+    @_require_client_user
+    def team_order_delete_by_no(user, ctx, client_id):
+        """按单号删除云端订单（App 本地删除后同步）。"""
+        body = request.get_json(force=True, silent=True) or {}
+        order_no = (body.get('orderNo') or body.get('order_no') or '').strip()
+        if not order_no:
+            return fail('需要 orderNo')
+        owner_id = ctx['ownerUserId']
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    '''SELECT * FROM team_orders
+                       WHERE owner_user_id=%s AND order_no=%s''',
+                    (owner_id, order_no),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return ok({'orderNo': order_no}, '订单不存在或已删除')
+                if ctx['role'] == 'member' and row['creator_user_id'] != user['id']:
+                    return fail('只能删除自己的开单记录', http_status=403)
+                cur.execute('DELETE FROM team_orders WHERE id=%s', (row['id'],))
+        finally:
+            conn.close()
+        return ok({'orderNo': order_no}, '已删除')
+
     @app.route('/api/v1/team/orders/<int:order_id>', methods=['DELETE'])
     @_require_client_user
     def team_order_delete(user, ctx, client_id, order_id):

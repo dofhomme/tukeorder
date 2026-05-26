@@ -63,6 +63,9 @@ class MockPrinterService implements PrinterService {
   bool get isConnected => _connected;
 
   @override
+  Future<bool> refreshConnectionStatus() async => _connected;
+
+  @override
   PrinterDevice? get currentDevice => _currentDevice;
 
   @override

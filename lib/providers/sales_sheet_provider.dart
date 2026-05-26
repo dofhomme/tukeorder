@@ -118,6 +118,10 @@ class SalesSheetProvider extends ChangeNotifier {
   bool isReturnMode = false;
   DateTime? returnForDate;
 
+  /// 当前本子已落库的订单（未点「另存」前再次保存/打印会覆盖同一条）。
+  int? activeOrderId;
+  String? activeOrderNo;
+
   List<SalesRowData>? _undoRows;
   Customer? _undoCustomer;
   DateTime? _undoDate;
@@ -298,7 +302,18 @@ class SalesSheetProvider extends ChangeNotifier {
     deliveryPhotoPath = null;
     isReturnMode = false;
     returnForDate = null;
+    clearActiveOrder();
     notifyListeners();
+  }
+
+  void clearActiveOrder() {
+    activeOrderId = null;
+    activeOrderNo = null;
+  }
+
+  void bindActiveOrder(int id, String orderNo) {
+    activeOrderId = id;
+    activeOrderNo = orderNo;
   }
 
   void addRow() {
@@ -324,7 +339,7 @@ class SalesSheetProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<Order?> buildOrder() async {
+  Future<Order?> buildOrder({bool forceNewOrder = false}) async {
     final items = <OrderItem>[];
     for (final r in rows) {
       if (!r.hasContent) continue;
@@ -348,10 +363,18 @@ class SalesSheetProvider extends ChangeNotifier {
     final totalQty =
         items.fold(0, (sum, it) => sum + it.quantity.ceil());
 
+    final reuseNo = !forceNewOrder &&
+        activeOrderNo != null &&
+        activeOrderNo!.trim().isNotEmpty;
+    final orderNo = reuseNo
+        ? activeOrderNo!.trim()
+        : (isReturnMode
+            ? 'R${CartProvider.generateOrderNo()}'
+            : CartProvider.generateOrderNo());
+
     final order = Order(
-      orderNo: isReturnMode
-          ? 'R${CartProvider.generateOrderNo()}'
-          : CartProvider.generateOrderNo(),
+      id: reuseNo ? activeOrderId : null,
+      orderNo: orderNo,
       customerName: selectedCustomer?.name,
       customerPhone: selectedCustomer?.phone,
       remark: remark,

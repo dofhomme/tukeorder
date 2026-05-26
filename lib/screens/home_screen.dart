@@ -6,7 +6,6 @@ import 'package:provider/provider.dart';
 import '../config/app_colors.dart';
 import '../models/order.dart';
 import '../models/product.dart';
-import '../providers/printer_provider.dart';
 import '../providers/sales_sheet_provider.dart';
 import '../services/auth_service.dart';
 import '../services/database_service.dart';
@@ -25,8 +24,8 @@ import '../widgets/customer_picker_dialog.dart';
 import '../widgets/order_image_export.dart';
 import '../widgets/order_fulfillment_bar.dart';
 import '../widgets/product_name_suggest_field.dart';
-import 'printer_device_screen.dart';
 import '../utils/app_toast.dart';
+import '../utils/printer_connect_helper.dart';
 
 /// 首页：销售开单本子（参考截图布局）
 class HomeScreen extends StatelessWidget {
@@ -39,6 +38,21 @@ class HomeScreen extends StatelessWidget {
       allowManage: PermissionService.canManageCustomers,
     );
     if (context.mounted) sheet.selectCustomer(c);
+  }
+
+  /// 打印 / 退单打印前必须先选择客户。
+  Future<bool> _ensureCustomerSelected(
+    BuildContext context,
+    SalesSheetProvider sheet,
+  ) async {
+    final name = sheet.selectedCustomer?.name.trim() ?? '';
+    if (name.isNotEmpty) return true;
+    if (!context.mounted) return false;
+    _toast(context, '请先添加客户名称');
+    await _pickCustomer(context, sheet);
+    if (!context.mounted) return false;
+    final after = sheet.selectedCustomer?.name.trim() ?? '';
+    return after.isNotEmpty;
   }
 
   Future<void> _pickDate(BuildContext context, SalesSheetProvider sheet) async {
@@ -65,8 +79,11 @@ class HomeScreen extends StatelessWidget {
     BuildContext context,
     SalesSheetProvider sheet, {
     bool alsoPrint = false,
+    bool saveAsNew = false,
   }) async {
-    final raw = await sheet.buildOrder();
+    final wasUpdate =
+        !saveAsNew && sheet.activeOrderId != null && sheet.activeOrderNo != null;
+    final raw = await sheet.buildOrder(forceNewOrder: saveAsNew);
     if (raw == null) {
       if (context.mounted) {
         _toast(context, sheet.isReturnMode ? '请先填写退货商品和数量' : '请先填写商品名和数量');
@@ -75,18 +92,30 @@ class HomeScreen extends StatelessWidget {
     }
 
     final order = await _attachCreator(raw);
+
+    Future<Order> persistToDb() async {
+      final orderId = await DatabaseService.instance.saveOrder(order);
+      sheet.bindActiveOrder(orderId, order.orderNo);
+      return order.copyWith(id: orderId);
+    }
+
     if (!alsoPrint) {
-      await DatabaseService.instance.saveOrder(order);
+      final saved = await persistToDb();
       if (context.mounted) {
-        await _maybeAutoStockAdjust(context, order);
+        await _maybeAutoStockAdjust(
+          context,
+          saved,
+          replaceExisting: wasUpdate,
+        );
       }
-      final cloud = await TeamService.instance.uploadOrder(order);
+      final cloud = await TeamService.instance.uploadOrder(saved);
       if (context.mounted) {
+        final action = wasUpdate ? '已更新' : (saveAsNew ? '已另存' : '已保存');
         _toast(
           context,
           cloud.ok
-              ? '已保存'
-              : '已保存到本机；云端：${cloud.error ?? "上传失败"}',
+              ? '$action（${saved.orderNo}）'
+              : '$action到本机（${saved.orderNo}）；云端：${cloud.error ?? "上传失败"}',
         );
       }
       return true;
@@ -96,15 +125,8 @@ class HomeScreen extends StatelessWidget {
     final opts = PrintOptionsService.instance.current;
 
     if (!context.mounted) return false;
-    final printer = context.read<PrinterProvider>();
-    if (!printer.isConnected) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const PrinterDeviceScreen()),
-      );
-      if (!context.mounted || !context.read<PrinterProvider>().isConnected) {
-        return false;
-      }
+    if (!await ensurePrinterConnectedBeforePrint(context)) {
+      return false;
     }
 
     final shop = await ShopSettingsService.instance.load();
@@ -113,20 +135,26 @@ class HomeScreen extends StatelessWidget {
     // / 云端 / 库存全部丢失」的严重业务漏洞。改为：除非用户显式关闭
     // 「打印后自动保存」，否则**先保存再打印**，确保即使打印中途故障也有
     // 落地数据；用户显式关闭时则强提示后再打印。
+    var toPrint = order;
     if (opts.autoSaveOrderAfterPrint) {
-      await DatabaseService.instance.saveOrder(order);
+      toPrint = await persistToDb();
       if (context.mounted) {
-        await _maybeAutoStockAdjust(context, order);
+        await _maybeAutoStockAdjust(
+          context,
+          toPrint,
+          replaceExisting: wasUpdate,
+        );
       }
-      final cloud = await TeamService.instance.uploadOrder(order);
+      final cloud = await TeamService.instance.uploadOrder(toPrint);
       if (context.mounted && !cloud.ok) {
-        _toast(context, '已保存到本机；云端：${cloud.error ?? "上传失败"}');
+        final verb = wasUpdate ? '已更新到本机' : '已保存到本机';
+        _toast(context, '$verb；云端：${cloud.error ?? "上传失败"}');
       }
     }
 
     // 抬头/足部/模版类型以「打印模版设置」为准；店铺仅提供 Logo、地址、电话
     final ok = await Printer.instance.printOrder(
-      order,
+      toPrint,
       logoPath: shop.logoPath,
       address: shop.address,
       phone: shop.phone,
@@ -184,12 +212,19 @@ class HomeScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _maybeAutoStockAdjust(BuildContext context, Order order) async {
+  Future<void> _maybeAutoStockAdjust(
+    BuildContext context,
+    Order order, {
+    bool replaceExisting = false,
+  }) async {
     await AdvancedSettingsService.instance.load();
     if (!AdvancedSettingsService.instance.current.autoStockOutOnSave) {
       return;
     }
-    final res = await StockService.instance.applyStockForOrder(order);
+    final res = await StockService.instance.applyStockForOrder(
+      order,
+      replaceExisting: replaceExisting,
+    );
     if (!context.mounted || !res.hasWarnings) return;
     final tip = res.warnings.length == 1
         ? res.warnings.first
@@ -201,6 +236,7 @@ class HomeScreen extends StatelessWidget {
     BuildContext context,
     SalesSheetProvider sheet,
   ) async {
+    // 第一次点「退单打印」：仅选退单日期并进入退单模式，不打印。
     if (!sheet.isReturnMode) {
       final picked = await showChineseDatePicker(
         context,
@@ -210,15 +246,30 @@ class HomeScreen extends StatelessWidget {
       if (picked == null || !context.mounted) return;
       await sheet.startReturnMode(picked);
       if (context.mounted) {
-        _toast(context, '已开启退单模式，数量自动为负');
+        _toast(
+          context,
+          '已选择退单日期，请填写商品后再次点击「退单打印」',
+        );
       }
+      return;
     }
+
+    if (!await _ensureCustomerSelected(context, sheet)) return;
     if (sheet.isEmpty) {
       if (context.mounted) {
         _toast(context, '请先填写退货商品');
       }
       return;
     }
+    if (!context.mounted) return;
+    await _saveOrder(context, sheet, alsoPrint: true);
+  }
+
+  Future<void> _startNormalPrint(
+    BuildContext context,
+    SalesSheetProvider sheet,
+  ) async {
+    if (!await _ensureCustomerSelected(context, sheet)) return;
     if (!context.mounted) return;
     await _saveOrder(context, sheet, alsoPrint: true);
   }
@@ -242,19 +293,14 @@ class HomeScreen extends StatelessWidget {
                   : null,
               onAddCustomer: () => _pickCustomer(context, sheet),
               onEditDate: () => _pickDate(context, sheet),
-              onPrint: () async {
-                await _saveOrder(context, sheet, alsoPrint: true);
-              },
+              onPrint: () => _startNormalPrint(context, sheet),
               onReturnPrint: () => _startReturnPrint(context, sheet),
               onExitReturn: () {
                 sheet.exitReturnMode();
                 _toast(context, '已退出退单模式');
               },
               onSaveAs: () async {
-                final ok = await _saveOrder(context, sheet);
-                if (ok && context.mounted) {
-                  _toast(context, '已另存为订单');
-                }
+                await _saveOrder(context, sheet, saveAsNew: true);
               },
               onSave: () async {
                 await _saveOrder(context, sheet);

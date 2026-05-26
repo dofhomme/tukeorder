@@ -134,7 +134,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
   Future<void> _confirmPurge({
     required String title,
     required String message,
-    required Future<bool> Function() onConfirm,
+    required Future<({bool ok, String? cloudError})> Function() onConfirm,
   }) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -154,9 +154,9 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
       ),
     );
     if (ok != true) return;
-    final success = await onConfirm();
+    final result = await onConfirm();
     if (!mounted) return;
-    if (success) {
+    if (result.ok) {
       _toast('已永久删除');
       await _load();
     } else {
@@ -314,7 +314,17 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
             onPurge: () => _confirmPurge(
               title: '永久删除订单',
               message: '确定永久删除订单「$no」？删除后无法恢复。',
-              onConfirm: () => RecycleBinService.instance.purgeOrder(o),
+              onConfirm: () async {
+                final r = await RecycleBinService.instance.purgeOrder(o);
+                if (!mounted) return (ok: false, cloudError: null);
+                if (r.cloudError != null && r.cloudError!.isNotEmpty) {
+                  AppToast.info(
+                    context,
+                    '本地已删除；云端：${r.cloudError}',
+                  );
+                }
+                return r;
+              },
             ),
           ),
         );
@@ -342,7 +352,10 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
             onPurge: () => _confirmPurge(
               title: '永久删除商品',
               message: '确定永久删除商品「$code」？',
-              onConfirm: () => RecycleBinService.instance.purgeProduct(p),
+              onConfirm: () async {
+                final ok = await RecycleBinService.instance.purgeProduct(p);
+                return (ok: ok, cloudError: null);
+              },
             ),
           ),
         );
@@ -369,7 +382,10 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
             onPurge: () => _confirmPurge(
               title: '永久删除分类',
               message: '确定永久删除分类「$name」？关联商品将变为无分类。',
-              onConfirm: () => RecycleBinService.instance.purgeCategory(c),
+              onConfirm: () async {
+                final ok = await RecycleBinService.instance.purgeCategory(c);
+                return (ok: ok, cloudError: null);
+              },
             ),
           ),
         );
@@ -396,7 +412,10 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
             onPurge: () => _confirmPurge(
               title: '永久删除客户',
               message: '确定永久删除客户「${c.name}」？',
-              onConfirm: () => RecycleBinService.instance.purgeCustomer(c),
+              onConfirm: () async {
+                final ok = await RecycleBinService.instance.purgeCustomer(c);
+                return (ok: ok, cloudError: null);
+              },
             ),
           ),
         );

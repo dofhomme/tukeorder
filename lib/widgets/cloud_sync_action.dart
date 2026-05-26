@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../services/cloud_sync_coordinator.dart';
+import '../services/team_service.dart';
 import '../utils/app_messenger.dart';
 import '../utils/app_toast.dart';
 
@@ -25,15 +26,21 @@ Future<void> runCloudSync(BuildContext context) async {
   }
 
   CloudSyncCoordinator.runInBackground(
-    onFinished: (r) => showAppSnackBar(formatCloudSyncMessage(r)),
+    onFinished: (r) async {
+      if (r.ok) {
+        await TeamService.instance.refreshTeamAndShopFromServer();
+      }
+      showAppSnackBar(formatCloudSyncMessage(r));
+    },
   );
 }
 
 /// 登录/注册成功后后台同步
 void scheduleCloudSyncAfterLogin() {
   CloudSyncCoordinator.runInBackground(
-    onFinished: (r) {
+    onFinished: (r) async {
       if (r.ok) {
+        await TeamService.instance.refreshTeamAndShopFromServer();
         showAppSnackBar(formatCloudSyncMessage(r));
       } else {
         showAppSnackBar('云端同步失败：${r.error ?? "未知错误"}');

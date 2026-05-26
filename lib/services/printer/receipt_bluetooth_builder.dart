@@ -23,10 +23,16 @@ class ReceiptBluetoothBuilder {
     required String displayFooter,
     required DateTime printTime,
     required int paperWidthMm,
+    PrintMode printMode = PrintMode.defaultMode,
+    int printMissingCorrection = 0,
     String? address,
     String? phone,
   }) {
-    final b = EscPosBuilder(paperWidthMm: paperWidthMm);
+    final b = EscPosBuilder(
+      paperWidthMm: paperWidthMm,
+      printMode: printMode,
+      extraLineFeedsPerText: printMissingCorrection,
+    );
     switch (template.template) {
       case PrintTemplateType.cashierReceipt:
         _cashier(b, order, template, displayShop, displayFooter, printTime,

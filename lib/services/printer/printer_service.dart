@@ -76,6 +76,9 @@ abstract class PrinterService {
   bool get isConnected;
   PrinterDevice? get currentDevice;
 
+  /// 从底层同步连接状态，避免内存标记与真实蓝牙/COM 不一致。
+  Future<bool> refreshConnectionStatus();
+
   /// 当前是否为演示模式（桌面 / Web）
   bool get isDemoMode;
 

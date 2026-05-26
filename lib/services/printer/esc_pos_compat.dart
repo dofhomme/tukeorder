@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:gbk_codec/gbk_codec.dart';
 
+import '../../models/print_options_settings.dart';
+
 /// ESC/POS 多品牌便携热敏机兼容层（SPP 蓝牙串口通用）。
 ///
 /// Android：RFCOMM UUID 00001101 → `OutputStream.write(byte[])`。
@@ -39,15 +41,35 @@ class EscPosCompat {
 
   static Uint8List minimalAsciiSelfTest() => standardEscPosHelloTest;
 
-  static void writeCompatibleInit(BytesBuilder buf) {
+  /// 默认：ESC @ + 代码页 16（GBK），与插件历史逻辑一致，避免 FS& 导致部分机停纸。
+  static void writeStandardInit(BytesBuilder buf) {
     buf.add(const [0x1B, 0x40]);
-    buf.add(const [0x1C, 0x26]);
-    buf.add(const [0x1B, 0x74, 15]);
-    buf.add(const [0x1B, 0x52, 15]);
+    buf.add(const [0x1C, 0x2E]);
+    buf.add(const [0x1B, 0x74, 0x10]);
+  }
+
+  /// 兼容模式：额外字符集指令（部分老款需要）。
+  static void writeCompatibleInit(BytesBuilder buf) {
+    writeStandardInit(buf);
+    buf.add(const [0x1B, 0x52, 0x0F]);
   }
 
   static void writeAsciiInit(BytesBuilder buf) {
     buf.add(const [0x1B, 0x40]);
+  }
+
+  static void applyPrintModeInit(BytesBuilder buf, PrintMode mode) {
+    switch (mode) {
+      case PrintMode.compat:
+        writeCompatibleInit(buf);
+        break;
+      case PrintMode.dense:
+        writeAsciiInit(buf);
+        break;
+      case PrintMode.defaultMode:
+        writeStandardInit(buf);
+        break;
+    }
   }
 
   /// 收尾：ESC d 进纸 + LF，避免内容留在缓冲区只走纸不出字。

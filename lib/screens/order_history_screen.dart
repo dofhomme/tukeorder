@@ -7,6 +7,7 @@ import '../services/database_service.dart';
 import '../services/permission_service.dart';
 import '../services/printer/printer.dart';
 import '../services/shop_settings_service.dart';
+import '../services/team_service.dart';
 import '../utils/chinese_date_picker.dart';
 import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
@@ -610,8 +611,20 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                                   ),
                                 );
                                 if (ok != true) return;
-                                await DatabaseService.instance
+                                final del = await DatabaseService.instance
                                     .deleteOrder(full.id!);
+                                if (del.orderNoForCloud != null) {
+                                  final cloud = await TeamService.instance
+                                      .deleteOrderFromCloud(
+                                          del.orderNoForCloud!);
+                                  if (!mounted) return;
+                                  if (!cloud.ok) {
+                                    AppToast.info(
+                                      context,
+                                      '已移入回收站；云端：${cloud.error ?? "删除失败"}',
+                                    );
+                                  }
+                                }
                                 if (!mounted) return;
                                 Navigator.pop(context);
                                 _load();
@@ -625,6 +638,11 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                         icon: const Icon(Icons.print),
                         label: const Text('重新打印'),
                         onPressed: () async {
+                          if (!await ensurePrinterConnectedBeforePrint(
+                            context,
+                          )) {
+                            return;
+                          }
                           final shop =
                               await ShopSettingsService.instance.load();
                           final ok = await Printer.instance.printOrder(

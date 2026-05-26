@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 import '../config/app_colors.dart';
-import '../providers/printer_provider.dart';
 import '../services/custom_print_text_service.dart';
 import '../widgets/app_page_ui.dart';
 import '../services/printer/printer.dart';
-import 'printer_device_screen.dart';
 import '../utils/app_toast.dart';
+import '../utils/printer_connect_helper.dart';
 
 /// 底部栏：自定义打印文本（大文本框，直接打印）
 class PrintTextTabScreen extends StatefulWidget {
@@ -59,17 +57,7 @@ class _PrintTextTabScreenState extends State<PrintTextTabScreen> {
     await _save();
 
     if (!mounted) return;
-    final printer = context.read<PrinterProvider>();
-    if (!printer.isConnected) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const PrinterDeviceScreen()),
-      );
-      if (!mounted) return;
-      if (!context.read<PrinterProvider>().isConnected) {
-        return;
-      }
-    }
+    if (!await ensurePrinterConnectedBeforePrint(context)) return;
 
     setState(() => _printing = true);
     final ok = await Printer.instance.printRawText(text);

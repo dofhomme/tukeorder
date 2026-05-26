@@ -61,8 +61,10 @@ class WindowsBluetoothPrinterService implements PrinterService {
     CBR_38400,
   ];
 
-  /// 单块写入上限（与 Android 一致，适配 ≤146 字节的蓝牙模块缓冲）。
-  static const _kWriteChunkBytes = 128;
+  /// 单块写入上限（便携蓝牙模块缓冲小，64 字节更稳）。
+  static const _kWriteChunkBytes = 64;
+  static const _interChunkDelay = Duration(milliseconds: 55);
+  static const _postHeaderDelay = Duration(milliseconds: 200);
 
   /// 蓝牙 SPP 服务 UUID 在 hardwareID 中的特征（00001101 = RFCOMM 串口）。
   static final RegExp _bthenumSpp = RegExp(
@@ -119,6 +121,20 @@ class WindowsBluetoothPrinterService implements PrinterService {
 
   @override
   bool get isConnected => _connected;
+
+  @override
+  Future<bool> refreshConnectionStatus() async {
+    final portUp = _port != null && _port!.isOpened;
+    final ok = _connected &&
+        portUp &&
+        _currentDevice != null &&
+        _currentDevice!.isOutgoingCom != false;
+    if (_connected && !ok) {
+      _connected = false;
+      _connectionController.add(false);
+    }
+    return ok;
+  }
 
   @override
   PrinterDevice? get currentDevice => _currentDevice;
@@ -555,6 +571,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
   Future<bool> _sendBytes(
     Uint8List bytes, {
     bool skipPrepare = false,
+    bool paced = true,
   }) async {
     final port = _port;
     if (port == null || !port.isOpened) {
@@ -565,27 +582,43 @@ class WindowsBluetoothPrinterService implements PrinterService {
     final payload =
         skipPrepare ? bytes : EscPosCompat.prepareForSend(bytes);
     try {
-      var offset = 0;
-      while (offset < payload.length) {
-        final end = min(offset + _kWriteChunkBytes, payload.length);
-        final chunk = payload.sublist(offset, end);
-        final ok = await port.writeBytesFromUint8List(
-          chunk,
-          timeout: 15000,
-        );
-        if (!ok) {
-          if (kDebugMode) {
-            debugPrint(
-              '[WinPrinter] write failed @offset=$offset baud=$_activeBaud',
-            );
+      Future<bool> sendPass(Uint8List data) async {
+        var offset = 0;
+        while (offset < data.length) {
+          final end = min(offset + _kWriteChunkBytes, data.length);
+          final chunk = data.sublist(offset, end);
+          final ok = await port.writeBytesFromUint8List(
+            chunk,
+            timeout: 15000,
+          );
+          if (!ok) {
+            if (kDebugMode) {
+              debugPrint(
+                '[WinPrinter] write failed @offset=$offset baud=$_activeBaud',
+              );
+            }
+            return false;
           }
-          return false;
+          if (paced && end < data.length) {
+            await Future<void>.delayed(_interChunkDelay);
+          }
+          offset = end;
         }
-        if (end < payload.length) {
-          await Future<void>.delayed(const Duration(milliseconds: 40));
-        }
-        offset = end;
+        return true;
       }
+
+      if (!paced || payload.length <= _kWriteChunkBytes) {
+        final ok = await sendPass(payload);
+        if (ok && paced) {
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+        }
+        return ok;
+      }
+
+      final headEnd = min(_kWriteChunkBytes, payload.length);
+      if (!await sendPass(payload.sublist(0, headEnd))) return false;
+      await Future<void>.delayed(_postHeaderDelay);
+      if (!await sendPass(payload.sublist(headEnd))) return false;
       await Future<void>.delayed(const Duration(milliseconds: 300));
       return true;
     } catch (e) {
@@ -729,6 +762,8 @@ class WindowsBluetoothPrinterService implements PrinterService {
           displayFooter: displayFooter,
           printTime: printTime,
           paperWidthMm: mm,
+          printMode: opts.printMode,
+          printMissingCorrection: opts.printMissingCorrection,
           address: address,
           phone: phone,
         );
@@ -773,7 +808,12 @@ class WindowsBluetoothPrinterService implements PrinterService {
     PrintTemplateSettings template,
     int paperWidthMm,
   ) async {
-    final b = EscPosBuilder(paperWidthMm: paperWidthMm);
+    final opts = PrintOptionsService.instance.current;
+    final b = EscPosBuilder(
+      paperWidthMm: paperWidthMm,
+      printMode: opts.printMode,
+      extraLineFeedsPerText: opts.printMissingCorrection,
+    );
     var added = false;
 
     void addOne(String? path, String label) {

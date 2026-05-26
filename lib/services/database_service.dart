@@ -750,6 +750,19 @@ class DatabaseService {
     return rows.map(StockMovement.fromMap).toList();
   }
 
+  Future<List<StockMovement>> listStockMovementsByOrderNo(String orderNo) async {
+    final no = orderNo.trim();
+    if (no.isEmpty) return [];
+    final db = await database;
+    final rows = await db.query(
+      'stock_movements',
+      where: 'order_no = ?',
+      whereArgs: [no],
+      orderBy: 'id ASC',
+    );
+    return rows.map(StockMovement.fromMap).toList();
+  }
+
   Future<Product?> findProductByCode(String code) async {
     final db = await database;
     final rows = await db.query(
@@ -764,15 +777,59 @@ class DatabaseService {
 
   // ============== 订单（Orders） ==============
 
-  /// 保存订单 + 明细（事务）
+  /// 保存订单 + 明细（事务）。
+  ///
+  /// 若 [Order.id] 或同 [orderNo] 已存在且未删除，则覆盖原订单与明细（不重复插入）。
   Future<int> saveOrder(Order order) async {
     final db = await database;
     return db.transaction<int>((txn) async {
-      final orderId = await txn.insert('orders', order.toMap()..remove('id'));
+      var orderId = order.id;
+      if (orderId == null && order.orderNo.trim().isNotEmpty) {
+        final existing = await txn.query(
+          'orders',
+          columns: ['id'],
+          where: 'order_no = ? AND deleted_at IS NULL',
+          whereArgs: [order.orderNo.trim()],
+          limit: 1,
+        );
+        if (existing.isNotEmpty) {
+          orderId = _sqlInt(existing.first['id']);
+        }
+      }
+
+      final fullMap = order.toMap()..remove('id');
+      if (orderId == null) {
+        orderId = await txn.insert('orders', fullMap);
+      } else {
+        final prev = await txn.query(
+          'orders',
+          columns: ['created_at'],
+          where: 'id = ?',
+          whereArgs: [orderId],
+          limit: 1,
+        );
+        if (prev.isNotEmpty) {
+          fullMap['created_at'] = prev.first['created_at'];
+        }
+        await txn.update(
+          'orders',
+          fullMap,
+          where: 'id = ?',
+          whereArgs: [orderId],
+        );
+        await txn.delete(
+          'order_items',
+          where: 'order_id = ?',
+          whereArgs: [orderId],
+        );
+      }
+
       final batch = txn.batch();
       for (final item in order.items) {
         batch.insert(
-            'order_items', item.toMap()..['order_id'] = orderId..remove('id'));
+          'order_items',
+          item.toMap()..['order_id'] = orderId..remove('id'),
+        );
       }
       await batch.commit(noResult: true);
       return orderId;
@@ -886,23 +943,25 @@ class DatabaseService {
     );
   }
 
-  /// 软删除订单（移入回收站）
-  Future<int> deleteOrder(int id) async {
+  /// 软删除订单（移入回收站），并返回删除前真实单号供同步云端。
+  Future<({int rows, String? orderNoForCloud})> deleteOrder(int id) async {
     final db = await database;
     final rows = await db.query('orders', where: 'id = ?', whereArgs: [id]);
-    if (rows.isEmpty) return 0;
+    if (rows.isEmpty) return (rows: 0, orderNoForCloud: null);
     final row = rows.first;
-    final orderNo = row['order_no'] as String;
+    final storedNo = row['order_no'] as String;
+    final realOrderNo = TrashKeyHelper.display(storedNo);
     final now = DateTime.now().millisecondsSinceEpoch;
-    return db.update(
+    final n = await db.update(
       'orders',
       {
         'deleted_at': now,
-        'order_no': TrashKeyHelper.encode(id, orderNo),
+        'order_no': TrashKeyHelper.encode(id, realOrderNo),
       },
       where: 'id = ?',
       whereArgs: [id],
     );
+    return (rows: n, orderNoForCloud: realOrderNo);
   }
 
   Future<int> countTrashedOrders({int? creatorUserId}) async {

@@ -16,6 +16,7 @@ import '../services/local_data_reset_service.dart';
 import '../services/client_id_service.dart';
 import '../services/permission_service.dart';
 import '../services/shop_settings_service.dart';
+import '../services/team_service.dart';
 import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
 import '../utils/platform_helper.dart';
@@ -50,14 +51,21 @@ class _MineTabScreenState extends State<MineTabScreen> {
   Future<void> _reload() async {
     final admin = await AuthService.instance.isAdmin;
     final phone = await AuthService.instance.loggedInPhone;
+    if (await AuthService.instance.isLoggedIn) {
+      await TeamService.instance.refreshTeamAndShopFromServer();
+    }
+    final profile = PermissionService.profile;
     final shop = await ShopSettingsService.instance.load();
     final clientId = await ClientIdService.instance.getOrCreate();
     final shortId = clientId.replaceAll('-', '').toUpperCase();
-    final name = shop.name.trim().isNotEmpty && shop.name != AppConfig.defaultShopName
-        ? shop.name
-        : (phone != null && phone.length >= 4
-            ? phone.substring(phone.length - 4)
-            : shortId.substring(shortId.length - 4));
+    final profileName = profile.displayName.trim();
+    final name = profileName.isNotEmpty
+        ? profileName
+        : (shop.name.trim().isNotEmpty && shop.name != AppConfig.defaultShopName
+            ? shop.name
+            : (phone != null && phone.length >= 4
+                ? phone.substring(phone.length - 4)
+                : shortId.substring(shortId.length - 4)));
     if (mounted) {
       setState(() {
         _isAdmin = admin;

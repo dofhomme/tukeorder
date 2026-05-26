@@ -14,9 +14,10 @@ import '../services/stock_service.dart';
 import '../services/team_service.dart';
 import '../services/user_price_memory_service.dart';
 import '../utils/formatters.dart';
-import 'printer_settings_screen.dart';
+import 'printer_device_screen.dart';
 import 'product_list_screen.dart';
 import '../utils/app_toast.dart';
+import '../utils/printer_connect_helper.dart';
 
 class CreateOrderScreen extends StatefulWidget {
   const CreateOrderScreen({super.key});
@@ -319,10 +320,21 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                           ? null
                           : () {
                               if (!printer.isConnected) {
-                                Navigator.of(context).push(MaterialPageRoute(
-                                  builder: (_) =>
-                                      const PrinterSettingsScreen(),
-                                ));
+                                Navigator.of(context)
+                                    .push(
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        const PrinterDeviceScreen(),
+                                  ),
+                                )
+                                    .then((_) {
+                                  if (!context.mounted) return;
+                                  if (context
+                                      .read<PrinterProvider>()
+                                      .isConnected) {
+                                    _saveOrder(true);
+                                  }
+                                });
                               } else {
                                 _saveOrder(true);
                               }
@@ -349,6 +361,12 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
         _remarkCtrl.text.trim().isEmpty ? null : _remarkCtrl.text.trim();
 
     final order = cart.buildOrder();
+
+    if (alsoPrint) {
+      if (!await ensurePrinterConnectedBeforePrint(context)) return;
+      if (!mounted) return;
+    }
+
     await UserPriceMemoryService.instance.saveFromOrder(order);
     await DatabaseService.instance.saveOrder(order);
     await _maybeAutoStockOut(order);

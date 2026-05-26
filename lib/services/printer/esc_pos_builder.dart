@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
+import '../../models/print_options_settings.dart';
 import 'esc_pos_compat.dart';
 
 /// 直接生成 ESC/POS 字节流，用于通过 SPP 蓝牙发送到热敏打印机。
@@ -12,12 +13,19 @@ import 'esc_pos_compat.dart';
 /// - 换行使用 LF（0x0A），避免 CRLF 导致只走纸无字。
 /// - 不发送切纸/钱箱指令（便携蓝牙机一般无切刀）。
 class EscPosBuilder {
-  EscPosBuilder({this.paperWidthMm = 58}) {
-    EscPosCompat.writeCompatibleInit(_buf);
+  EscPosBuilder({
+    this.paperWidthMm = 58,
+    PrintMode printMode = PrintMode.defaultMode,
+    this.extraLineFeedsPerText = 0,
+  }) {
+    EscPosCompat.applyPrintModeInit(_buf, printMode);
   }
 
   /// 58mm 纸宽 → 384 点；80mm → 576 点（标准 8 点/mm）。
   final int paperWidthMm;
+
+  /// 「打印缺失修正」：每行文字后额外进纸（0~20）。
+  final int extraLineFeedsPerText;
 
   int get _dotsPerLine => paperWidthMm >= 80 ? 576 : 384;
 
@@ -70,6 +78,9 @@ class EscPosBuilder {
     if (zoom != 1) _size(1);
     if (bold) _bold(false);
     _buf.add(EscPosCompat.lineEnding);
+    if (extraLineFeedsPerText > 0) {
+      linefeed(extraLineFeedsPerText.clamp(0, 20));
+    }
   }
 
   /// 整段文本：按 \n 拆行后逐行输出。

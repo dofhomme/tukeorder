@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/app_config.dart';
 import '../models/order.dart';
 import '../models/order_item.dart';
 import '../models/product.dart';
@@ -277,6 +278,15 @@ class TeamService {
     }
   }
 
+  /// 从云端刷新团队角色与本机展示名（写入 [PermissionService] 与缓存）。
+  Future<({bool ok, String? error})> refreshTeamProfileFromServer() async {
+    if (!await AuthService.instance.isLoggedIn) {
+      return (ok: false, error: '未登录');
+    }
+    return refreshProfile();
+  }
+
+  /// 从云端拉取店铺资料并**覆盖**本地（以服务器为准，避免手机/电脑各存一份不一致）。
   Future<({bool ok, String? error})> pullShopToLocal() async {
     final base = await _baseUrl();
     final clientId = await ClientIdService.instance.getOrCreate();
@@ -291,32 +301,57 @@ class TeamService {
       if (d['hasShop'] != true) {
         return (ok: true, error: null);
       }
-      final cur = await ShopSettingsService.instance.load();
-      final shopName = (d['shopName'] as String?)?.trim();
+      final shopName = (d['shopName'] as String?)?.trim() ?? '';
       final hasLogo = d['hasLogo'] == true;
       String? logoPath;
-      var clearLogo = false;
       if (hasLogo) {
         final b64 = (d['logoBase64'] as String?)?.trim();
         if (b64 != null && b64.isNotEmpty) {
-          final savedPath = await ShopLogoStorage.instance.saveFromBase64(b64);
-          logoPath = savedPath ?? cur.logoPath;
+          logoPath = await ShopLogoStorage.instance.saveFromBase64(b64);
         }
-      } else {
-        clearLogo = true;
-        logoPath = null;
       }
-      await ShopSettingsService.instance.save(cur.copyWith(
-        name: (shopName != null && shopName.isNotEmpty) ? shopName : cur.name,
-        address: _nullableText(d['address']),
-        phone: _nullableText(d['phone']),
-        footer: (d['footer'] as String?)?.trim().isNotEmpty == true
-            ? (d['footer'] as String).trim()
-            : cur.footer,
-        logoPath: logoPath,
-        clearLogo: clearLogo,
-      ));
+      await ShopSettingsService.instance.save(
+        ShopSettings(
+          name: shopName.isNotEmpty ? shopName : AppConfig.defaultShopName,
+          address: _nullableText(d['address']),
+          phone: _nullableText(d['phone']),
+          footer: (d['footer'] as String?)?.trim().isNotEmpty == true
+              ? (d['footer'] as String).trim()
+              : AppConfig.defaultFooter,
+          logoPath: logoPath,
+        ),
+      );
       return (ok: true, error: null);
+    } catch (e) {
+      return (ok: false, error: PlatformApi.errorMessage(e));
+    }
+  }
+
+  /// 登录后 / 手动同步后：团队资料 + 店铺均以云端最新为准。
+  Future<({bool ok, String? error})> refreshTeamAndShopFromServer() async {
+    final profile = await refreshTeamProfileFromServer();
+    if (!profile.ok) return profile;
+    final shop = await pullShopToLocal();
+    if (!shop.ok) return shop;
+    return (ok: true, error: null);
+  }
+
+  /// 删除云端订单（本地软删/永久删除后调用）。
+  Future<({bool ok, String? error})> deleteOrderFromCloud(String orderNo) async {
+    if (!await AuthService.instance.isLoggedIn) {
+      return (ok: true, error: null);
+    }
+    final no = orderNo.trim();
+    if (no.isEmpty) return (ok: true, error: null);
+    final base = await _baseUrl();
+    final clientId = await ClientIdService.instance.getOrCreate();
+    try {
+      final resp = await _dio.post<Map<String, dynamic>>(
+        '$base/api/v1/team/orders/delete',
+        data: {'clientId': clientId, 'orderNo': no},
+      );
+      final parsed = PlatformApi.parse(resp.data);
+      return (ok: parsed.ok, error: parsed.ok ? null : parsed.message);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e));
     }
@@ -661,6 +696,11 @@ class TeamService {
       );
     }
     parts.add(pull.summary);
+
+    final refresh = await refreshTeamAndShopFromServer();
+    if (!refresh.ok && refresh.error != null) {
+      parts.add('资料刷新失败：${refresh.error}');
+    }
 
     return (
       ok: true,

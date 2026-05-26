@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../config/app_colors.dart';
-import '../providers/printer_provider.dart';
 import '../models/order.dart';
 import '../services/database_service.dart';
 import '../services/permission_service.dart';
@@ -12,8 +11,8 @@ import '../services/shop_settings_service.dart';
 import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
 import '../widgets/app_page_ui.dart';
-import 'printer_device_screen.dart';
 import '../utils/app_toast.dart';
+import '../utils/printer_connect_helper.dart';
 
 /// 订单统计：按时间 / 用户 / 货号分析，打印客户对账单
 class OrderAnalyticsScreen extends StatefulWidget {
@@ -180,14 +179,7 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
     );
 
     if (!mounted) return;
-    final printer = context.read<PrinterProvider>();
-    if (!printer.isConnected) {
-      await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const PrinterDeviceScreen()),
-      );
-      if (!mounted || !context.read<PrinterProvider>().isConnected) return;
-    }
+    if (!await ensurePrinterConnectedBeforePrint(context)) return;
 
     final ok = await Printer.instance.printRawText(text);
     if (!mounted) return;

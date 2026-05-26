@@ -109,13 +109,18 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
     }
     await _service.startScan(timeout: const Duration(seconds: 12));
     if (!mounted) return;
-    if (PlatformHelper.isWindows && !PlatformHelper.isDemoMode) {
+    final canAutoConnect = (PlatformHelper.isWindows || PlatformHelper.isMobile) &&
+        !PlatformHelper.isDemoMode;
+    if (canAutoConnect) {
       final needAuto = !_service.isConnected ||
-          _service.currentDevice?.isOutgoingCom == false;
+          (PlatformHelper.isWindows &&
+              _service.currentDevice?.isOutgoingCom == false);
       if (needAuto) {
         setState(() {
           _connecting = true;
-          _statusMsg = '正在自动检测并连接打印机…';
+          _statusMsg = PlatformHelper.isMobile
+              ? '正在自动连接上次使用的打印机…'
+              : '正在自动检测并连接打印机…';
         });
         final ok = await _service.autoConnectBestPort();
         if (!mounted) return;

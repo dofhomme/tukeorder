@@ -155,29 +155,32 @@ class PrintBluetoothThermalPlugin: FlutterPlugin, MethodCallHandler {
         }
       }
 
-    if (outputStream != null) {
-        try {
-            val chunkSize = 16 * 1024 // 16 KB
-            val total = bytes.size
-            var offset = 0
-
-            outputStream?.run {
-                while (offset < total) {
-                    val end = minOf(offset + chunkSize, total)
-                    write(bytes, offset, end - offset)
-                    flush()
-                    offset = end
-                }
-                result.success(true)
-            }
-        } catch (e: Exception) {
-            result.success(false)
-            outputStream = null
-            Log.e(TAG, "Error al imprimir: ${e.message}", e)
-        }
-    } else {
+      val stream = outputStream
+      val socket = bluetoothSocket
+      if (stream == null || socket?.isConnected != true) {
         result.success(false)
-    }
+        return
+      }
+      GlobalScope.launch(Dispatchers.IO) {
+        try {
+          val chunkSize = 512
+          var offset = 0
+          while (offset < bytes.size) {
+            val end = minOf(offset + chunkSize, bytes.size)
+            stream.write(bytes, offset, end - offset)
+            stream.flush()
+            offset = end
+            if (offset < bytes.size) {
+              Thread.sleep(20)
+            }
+          }
+          withContext(Dispatchers.Main) { result.success(true) }
+        } catch (e: Exception) {
+          Log.e(TAG, "writebytes failed: ${e.message}", e)
+          closeBluetoothConnection()
+          withContext(Dispatchers.Main) { result.success(false) }
+        }
+      }
     }else if (call.method == "printstring") {
       var stringllego: String = call.arguments.toString()
       //var lista = stringllego.split("*")

@@ -32,8 +32,10 @@ class BluetoothPrinterService implements PrinterService {
   static const _kLastDeviceName = 'printer.last_name';
   static const _kPaperWidth = 'printer.paper_width';
 
-  /// 部分热敏机蓝牙模块单次写入上限约 128~146 字节，分小包发送更稳。
-  static const _kChannelChunkBytes = 128;
+  /// 便携热敏蓝牙模块缓冲常 ≤128 字节；64 字节 + 间隔更不易中途停纸。
+  static const _kChannelChunkBytes = 64;
+  static const _interChunkDelay = Duration(milliseconds: 55);
+  static const _postHeaderDelay = Duration(milliseconds: 200);
 
   final _scanController = StreamController<List<PrinterDevice>>.broadcast();
   final _scanningController = StreamController<bool>.broadcast();
@@ -80,6 +82,34 @@ class BluetoothPrinterService implements PrinterService {
 
   @override
   bool get isConnected => _connected;
+
+  @override
+  Future<bool> refreshConnectionStatus() => _runExclusive(() async {
+        try {
+          final pluginOk = await PrintBluetoothThermal.connectionStatus;
+          if (_connected && !pluginOk) {
+            _connected = false;
+            _connectionController.add(false);
+            return false;
+          }
+          if (!_connected && pluginOk && _currentDevice != null) {
+            _connected = true;
+            _connectionController.add(true);
+            _startConnectionWatch();
+            return true;
+          }
+          if (!_connected && pluginOk && _currentDevice == null) {
+            return tryAutoReconnect();
+          }
+          return _connected;
+        } catch (_) {
+          if (_connected) {
+            _connected = false;
+            _connectionController.add(false);
+          }
+          return false;
+        }
+      });
 
   @override
   PrinterDevice? get currentDevice => _currentDevice;
@@ -168,7 +198,11 @@ class BluetoothPrinterService implements PrinterService {
   }
 
   @override
-  Future<bool> connect(PrinterDevice device) => _runExclusive(() async {
+  Future<bool> connect(
+    PrinterDevice device, {
+    bool verifyChannel = true,
+  }) =>
+      _runExclusive(() async {
         final addr = device.address?.trim();
         if (addr == null || addr.isEmpty) {
           _scanHint = '设备地址无效';
@@ -191,17 +225,18 @@ class BluetoothPrinterService implements PrinterService {
             return false;
           }
 
-          // 验证 SPP 通道可写（最小 ESC/POS ASCII 包）
-          final probeOk =
-              await _writeBytesRaw(EscPosCompat.channelProbe());
-          if (!probeOk) {
-            _scanHint = '蓝牙已配对但数据通道未就绪，请断开重连或重启打印机';
-            try {
-              await PrintBluetoothThermal.disconnect;
-            } catch (_) {}
-            _connected = false;
-            _connectionController.add(false);
-            return false;
+          if (verifyChannel) {
+            final probeOk =
+                await _writeBytesRaw(EscPosCompat.channelProbe(), paced: false);
+            if (!probeOk) {
+              _scanHint = '蓝牙已配对但数据通道未就绪，请断开重连或重启打印机';
+              try {
+                await PrintBluetoothThermal.disconnect;
+              } catch (_) {}
+              _connected = false;
+              _connectionController.add(false);
+              return false;
+            }
           }
 
           _connected = true;
@@ -288,37 +323,54 @@ class BluetoothPrinterService implements PrinterService {
   }
 
   Future<void> _ensureReady() async {
-    var ok = await PrintBluetoothThermal.connectionStatus;
-    if (!ok && _currentDevice != null) {
+    if (_connected && _currentDevice != null) {
+      final ok = await PrintBluetoothThermal.connectionStatus;
+      if (ok) return;
       final dev = _currentDevice!;
       _connected = false;
-      final re = await connect(dev);
+      final re = await connect(dev, verifyChannel: false);
       if (re) return;
-    }
-    if (ok || _connected) {
-      if (!_connected) {
-        _connected = true;
-        _connectionController.add(true);
-      }
-      return;
+    } else if (_currentDevice != null) {
+      final re = await connect(_currentDevice!, verifyChannel: false);
+      if (re) return;
     }
     _connected = false;
     _connectionController.add(false);
     throw StateError('打印机未连接，请到「打印机」页面重新连接');
   }
 
-  Future<bool> _writeBytesRaw(Uint8List payload) async {
+  Future<bool> _writeBytesRaw(
+    Uint8List payload, {
+    bool paced = true,
+  }) async {
     if (payload.isEmpty) return true;
-    for (var offset = 0; offset < payload.length; offset += _kChannelChunkBytes) {
-      final end = min(offset + _kChannelChunkBytes, payload.length);
-      final chunk = payload.sublist(offset, end);
-      final ok = await PrintBluetoothThermal.writeBytes(chunk);
-      if (!ok) return false;
-      if (end < payload.length) {
-        await Future<void>.delayed(const Duration(milliseconds: 25));
+
+    Future<bool> sendPass(Uint8List data) async {
+      for (var offset = 0; offset < data.length; offset += _kChannelChunkBytes) {
+        final end = min(offset + _kChannelChunkBytes, data.length);
+        final chunk = data.sublist(offset, end);
+        final ok = await PrintBluetoothThermal.writeBytes(chunk);
+        if (!ok) return false;
+        if (paced && end < data.length) {
+          await Future<void>.delayed(_interChunkDelay);
+        }
       }
+      return true;
     }
-    await Future<void>.delayed(const Duration(milliseconds: 150));
+
+    if (!paced || payload.length <= _kChannelChunkBytes) {
+      final ok = await sendPass(payload);
+      if (ok && paced) {
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      }
+      return ok;
+    }
+
+    final headEnd = min(_kChannelChunkBytes, payload.length);
+    if (!await sendPass(payload.sublist(0, headEnd))) return false;
+    await Future<void>.delayed(_postHeaderDelay);
+    if (!await sendPass(payload.sublist(headEnd))) return false;
+    await Future<void>.delayed(const Duration(milliseconds: 120));
     return true;
   }
 
@@ -334,7 +386,7 @@ class BluetoothPrinterService implements PrinterService {
       if (kDebugMode) {
         debugPrint('[Printer] write failed, reconnecting…');
       }
-      final re = await connect(_currentDevice!);
+      final re = await connect(_currentDevice!, verifyChannel: false);
       if (re) {
         ok = await _writeBytesRaw(payload);
       }
@@ -449,6 +501,8 @@ class BluetoothPrinterService implements PrinterService {
           displayFooter: displayFooter,
           printTime: printTime,
           paperWidthMm: mm,
+          printMode: opts.printMode,
+          printMissingCorrection: opts.printMissingCorrection,
           address: address,
           phone: phone,
         );
@@ -501,7 +555,12 @@ class BluetoothPrinterService implements PrinterService {
     PrintTemplateSettings template,
     int paperWidthMm,
   ) async {
-    final b = EscPosBuilder(paperWidthMm: paperWidthMm);
+    final opts = PrintOptionsService.instance.current;
+    final b = EscPosBuilder(
+      paperWidthMm: paperWidthMm,
+      printMode: opts.printMode,
+      extraLineFeedsPerText: opts.printMissingCorrection,
+    );
     var added = false;
 
     void addOne(String? path, String label) {

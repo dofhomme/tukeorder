@@ -1,7 +1,7 @@
 {
-  "version": "1.0.18",
-  "build": 26,
+  "version": "1.0.19",
+  "build": 27,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "【修复】同步云端时不再因数字字段格式报错；顶部提示改为可读中文。"
+  "notes": ""
 }

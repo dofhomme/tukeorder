@@ -62,8 +62,17 @@ class StockService {
     return _apply(product, -quantity, StockMovementType.stockOut, remark: remark);
   }
 
-  /// 开单扣减库存、退单增加库存（高级设置开启时调用）
-  Future<StockOrderAdjustResult> applyStockForOrder(Order order) async {
+  /// 开单扣减库存、退单增加库存（高级设置开启时调用）。
+  ///
+  /// [replaceExisting]：覆盖保存同一单号时，先冲销该单号已有自动库存流水再重算。
+  Future<StockOrderAdjustResult> applyStockForOrder(
+    Order order, {
+    bool replaceExisting = false,
+  }) async {
+    if (replaceExisting && order.orderNo.trim().isNotEmpty) {
+      await _revertStockForOrderNo(order.orderNo.trim());
+    }
+
     final warnings = <String>[];
     var adjusted = 0;
     var skipped = 0;
@@ -123,6 +132,28 @@ class StockService {
 
   Future<List<StockMovement>> recentMovements({int limit = 200}) =>
       DatabaseService.instance.listStockMovements(limit: limit);
+
+  Future<void> _revertStockForOrderNo(String orderNo) async {
+    final movements =
+        await DatabaseService.instance.listStockMovementsByOrderNo(orderNo);
+    for (final m in movements) {
+      if (m.productId == null) continue;
+      if (m.type != StockMovementType.orderOut &&
+          m.type != StockMovementType.orderReturn) {
+        continue;
+      }
+      final delta = m.type == StockMovementType.orderOut
+          ? m.quantity
+          : -m.quantity;
+      await DatabaseService.instance.adjustStockAtomic(
+        productId: m.productId!,
+        delta: delta,
+        type: StockMovementType.stockIn,
+        remark: '订单修改冲销',
+        orderNo: orderNo,
+      );
+    }
+  }
 
   Future<Product?> _findByName(String name) async {
     if (name.isEmpty) return null;

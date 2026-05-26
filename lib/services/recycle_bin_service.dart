@@ -5,6 +5,8 @@ import '../models/product_category.dart';
 import 'customer_service.dart';
 import 'database_service.dart';
 import 'permission_service.dart';
+import 'team_service.dart';
+import '../utils/trash_key_helper.dart';
 
 enum RecycleEntityType { order, product, category, customer }
 
@@ -96,15 +98,17 @@ class RecycleBinService {
     return true;
   }
 
-  Future<bool> purgeOrder(Order order) async {
-    if (order.id == null) return false;
+  Future<({bool ok, String? cloudError})> purgeOrder(Order order) async {
+    if (order.id == null) return (ok: false, cloudError: null);
     if (!PermissionService.canDeleteOrder(
       createdByUserId: order.createdByUserId,
     )) {
-      return false;
+      return (ok: false, cloudError: null);
     }
+    final orderNo = TrashKeyHelper.display(order.orderNo);
     await DatabaseService.instance.purgeOrder(order.id!);
-    return true;
+    final cloud = await TeamService.instance.deleteOrderFromCloud(orderNo);
+    return (ok: true, cloudError: cloud.ok ? null : cloud.error);
   }
 
   Future<bool> purgeProduct(Product product) async {
