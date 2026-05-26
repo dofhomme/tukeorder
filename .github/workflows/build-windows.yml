@@ -3,14 +3,6 @@ name: 构建 Windows 安装包
 on:
   push:
     branches: [main, master]
-    paths:
-      - 'lib/**'
-      - 'windows/**'
-      - 'pubspec.yaml'
-      - 'pubspec.lock'
-      - 'server/app_version.json'
-      - 'tool/installer/**'
-      - '.github/workflows/build-windows.yml'
     tags:
       - 'v*'
   workflow_dispatch:
