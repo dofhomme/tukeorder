@@ -301,6 +301,9 @@ class BluetoothPrinterService implements PrinterService {
   @override
   Future<bool> autoConnectBestPort() => tryAutoReconnect();
 
+  @override
+  Future<bool> quickReconnectLastPort() => tryAutoReconnect();
+
   Future<void> _persistDevice(PrinterDevice device) async {
     final prefs = await SharedPreferences.getInstance();
     if (device.address != null) {

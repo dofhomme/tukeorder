@@ -25,7 +25,10 @@ import '../utils/app_toast.dart';
 
 /// 连接蓝牙打印机
 class PrinterDeviceScreen extends StatefulWidget {
-  const PrinterDeviceScreen({super.key});
+  const PrinterDeviceScreen({super.key, this.fromPrintFlow = false});
+
+  /// 从「打印」入口进入：仅快速重连上次 COM，避免遍历全部端口导致界面卡死。
+  final bool fromPrintFlow;
 
   @override
   State<PrinterDeviceScreen> createState() => _PrinterDeviceScreenState();
@@ -122,12 +125,26 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
               ? '正在自动连接上次使用的打印机…'
               : '正在自动检测并连接打印机…';
         });
-        final ok = await _service.autoConnectBestPort();
+        Future<bool> connectTask;
+        if (widget.fromPrintFlow && PlatformHelper.isWindows) {
+          connectTask = _service.quickReconnectLastPort();
+        } else {
+          connectTask = _service.autoConnectBestPort();
+        }
+        final timeoutSecs =
+            widget.fromPrintFlow && PlatformHelper.isWindows ? 6 : 25;
+        final ok = await connectTask.timeout(
+          Duration(seconds: timeoutSecs),
+          onTimeout: () => false,
+        );
         if (!mounted) return;
         setState(() {
           _connecting = false;
           _scanning = false;
-          _statusMsg = _service.scanHint;
+          _statusMsg = _service.scanHint ??
+              (widget.fromPrintFlow
+                  ? '未连接打印机，请手动选择 COM 端口后点「连接」'
+                  : null);
           _selected = _service.currentDevice ?? _selected;
         });
         if (ok) {

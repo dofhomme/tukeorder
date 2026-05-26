@@ -24,7 +24,9 @@ Future<bool> ensurePrinterConnectedBeforePrint(BuildContext context) async {
 
   await Navigator.push<void>(
     context,
-    MaterialPageRoute(builder: (_) => const PrinterDeviceScreen()),
+    MaterialPageRoute(
+      builder: (_) => const PrinterDeviceScreen(fromPrintFlow: true),
+    ),
   );
 
   if (!context.mounted) return false;

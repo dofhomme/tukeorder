@@ -467,6 +467,23 @@ class WindowsBluetoothPrinterService implements PrinterService {
   @override
   Future<bool> tryAutoReconnect() => autoConnectBestPort();
 
+  @override
+  Future<bool> quickReconnectLastPort() => _runExclusive(() async {
+        if (_connected &&
+            _port?.isOpened == true &&
+            _currentDevice?.isOutgoingCom != false) {
+          return true;
+        }
+        final prefs = await SharedPreferences.getInstance();
+        final last =
+            prefs.getString(_kLastGoodPort) ?? prefs.getString(_kLastPortName);
+        if (last == null || last.isEmpty) return false;
+        _refreshPortCache();
+        final info = _knownPorts[last];
+        if (info == null) return false;
+        return _connectDeviceInternal(_toDevice(info), verifyChannel: true);
+      });
+
   Future<void> _persist(PrinterDevice device) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kLastPortName, device.address ?? '');
@@ -545,7 +562,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
 
   // ============== 打印 ==============
 
-  Future<void> _ensureReady() async {
+  Future<void> _ensureReady({bool allowFullAutoConnect = false}) async {
     final portUp = _port != null && _port!.isOpened;
     if (_connected &&
         portUp &&
@@ -561,8 +578,12 @@ class WindowsBluetoothPrinterService implements PrinterService {
       final ok = await _connectDeviceInternal(dev, verifyChannel: true);
       if (ok) return;
     }
-    final auto = await _autoConnectBestPortInternal();
-    if (auto) return;
+    final quick = await quickReconnectLastPort();
+    if (quick) return;
+    if (allowFullAutoConnect) {
+      final auto = await _autoConnectBestPortInternal();
+      if (auto) return;
+    }
     throw StateError('打印机未连接。请刷新并选择带「传出」标记的 COM 端口');
   }
 
@@ -652,7 +673,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
 
   @override
   Future<void> printSelfTest() => _runExclusive(() async {
-        await _ensureReady();
+        await _ensureReady(allowFullAutoConnect: true);
         // 先发纯 ASCII 最小包（ESC @ + Hello），排除 UTF-16/中文代码页干扰
         var ok = await _sendBytesResilient(EscPosCompat.standardEscPosHelloTest);
         if (!ok) {
@@ -686,7 +707,11 @@ class WindowsBluetoothPrinterService implements PrinterService {
   @override
   Future<bool> printRawText(String text) => _runExclusive(() async {
         if (text.trim().isEmpty) return false;
-        await _ensureReady();
+        try {
+          await _ensureReady(allowFullAutoConnect: false);
+        } catch (_) {
+          return false;
+        }
         final template =
             await PrintTemplateService.instance.loadWithDefaults();
         final mm = await paperWidth();
@@ -732,7 +757,11 @@ class WindowsBluetoothPrinterService implements PrinterService {
     String? phone,
   }) =>
       _runExclusive(() async {
-        await _ensureReady();
+        try {
+          await _ensureReady(allowFullAutoConnect: false);
+        } catch (_) {
+          return false;
+        }
 
         final template =
             await PrintTemplateService.instance.loadWithDefaults();

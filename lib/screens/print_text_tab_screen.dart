@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../config/app_colors.dart';
+import '../providers/printer_provider.dart';
 import '../services/custom_print_text_service.dart';
 import '../widgets/app_page_ui.dart';
 import '../services/printer/printer.dart';
@@ -49,6 +51,8 @@ class _PrintTextTabScreenState extends State<PrintTextTabScreen> {
   }
 
   Future<void> _print() async {
+    if (_printing) return;
+
     final text = _textCtrl.text.trim();
     if (text.isEmpty) {
       AppToast.info(context, '请先输入要打印的内容');
@@ -59,12 +63,19 @@ class _PrintTextTabScreenState extends State<PrintTextTabScreen> {
 
     if (!mounted) return;
     if (!await ensurePrinterConnectedBeforePrint(context)) return;
+    if (!mounted) return;
+    if (!context.read<PrinterProvider>().isConnected) {
+      AppToast.info(context, '请先连接打印机');
+      return;
+    }
 
     setState(() => _printing = true);
-    final ok = await Printer.instance.printRawText(text);
-    if (mounted) {
-      setState(() => _printing = false);
+    try {
+      final ok = await Printer.instance.printRawText(text);
+      if (!mounted) return;
       AppToast.info(context, ok ? '已发送打印' : '打印失败，请检查打印机连接');
+    } finally {
+      if (mounted) setState(() => _printing = false);
     }
   }
 

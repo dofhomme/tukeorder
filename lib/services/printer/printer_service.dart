@@ -104,6 +104,9 @@ abstract class PrinterService {
   /// Windows：跳过传入 COM，依次尝试传出/可打印端口；其它平台等同 [tryAutoReconnect]。
   Future<bool> autoConnectBestPort();
 
+  /// 快速重连上次端口（打印流程用，避免遍历全部 COM 导致界面卡死）。
+  Future<bool> quickReconnectLastPort();
+
   Future<int> paperWidth();
   Future<void> setPaperWidth(int mm);
 

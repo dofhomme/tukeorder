@@ -120,6 +120,9 @@ class MockPrinterService implements PrinterService {
   Future<bool> autoConnectBestPort() => tryAutoReconnect();
 
   @override
+  Future<bool> quickReconnectLastPort() => tryAutoReconnect();
+
+  @override
   Future<int> paperWidth() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getInt(_kPaperWidth) ?? 58;
