@@ -1110,7 +1110,7 @@ class _SalesRowLine extends StatefulWidget {
   final SalesRowData row;
   final bool isReturnMode;
   final VoidCallback onChanged;
-  final ValueChanged<Product> onSelectProduct;
+  final Future<void> Function(Product) onSelectProduct;
   final Future<void> Function() onLookupProduct;
 
   @override
