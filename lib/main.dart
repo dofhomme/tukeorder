@@ -14,6 +14,7 @@ import 'screens/login_screen.dart';
 import 'screens/main_shell_screen.dart';
 import 'services/app_update_service.dart';
 import 'services/app_version_service.dart';
+import 'services/auth_session_store.dart';
 import 'services/auth_service.dart';
 import 'services/cloud_sync_coordinator.dart';
 import 'services/database_service.dart';
@@ -28,8 +29,7 @@ Future<void> main() async {
 
   await AppVersionService.init();
   AppUpdateService.resetForNewLaunch();
-  await DatabaseService.warmUp();
-  Printer.instance.tryAutoReconnect();
+  await AuthSessionStore.instance.restoreToPreferencesIfNeeded();
 
   runApp(const TukeApp());
 }
@@ -94,7 +94,11 @@ class _BootstrapState extends State<_Bootstrap> {
   }
 
   Future<void> _init() async {
-    await context.read<AuthProvider>().refresh();
+    await Future.wait([
+      context.read<AuthProvider>().refresh(),
+      DatabaseService.warmUp(),
+    ]);
+    unawaited(Printer.instance.tryAutoReconnect());
     if (!mounted) return;
     setState(() => _ready = true);
   }

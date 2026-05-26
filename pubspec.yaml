@@ -1,7 +1,7 @@
 name: kaidan_printer
 description: "图可开单 App ｜ 蓝牙热敏打印 + 多店多终端 + 云端同步"
 publish_to: 'none'
-version: 1.0.20+28
+version: 1.0.21+29
 
 environment:
   sdk: ">=3.3.0 <4.0.0"

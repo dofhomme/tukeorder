@@ -7,6 +7,7 @@ import '../config/app_config.dart';
 import 'client_id_service.dart';
 import 'customer_service.dart';
 import 'database_service.dart';
+import 'auth_session_store.dart';
 import 'platform_api.dart';
 import 'platform_config_service.dart';
 import 'team_service.dart';
@@ -28,6 +29,17 @@ class AuthService {
   Future<bool> get isLoggedIn async {
     final phone = await loggedInPhone;
     return phone != null && phone.isNotEmpty;
+  }
+
+  /// 将当前 prefs 登录态写入文件备份（升级后 prefs 丢失时可恢复）。
+  Future<void> ensureSessionBackedUp() async {
+    final phone = await loggedInPhone;
+    if (phone == null || phone.isEmpty) return;
+    await AuthSessionStore.instance.saveSession(
+      phone: phone,
+      userId: await userId,
+      isAdmin: await isAdminFlag,
+    );
   }
 
   Future<bool> get isAdminFlag async {
@@ -60,6 +72,11 @@ class AuthService {
     if (userId != null) {
       await prefs.setInt(_kUserId, userId);
     }
+    await AuthSessionStore.instance.saveSession(
+      phone: phone,
+      userId: userId,
+      isAdmin: isAdmin || phone == AppConfig.adminPhone,
+    );
   }
 
   Future<void> logout() async {
@@ -67,6 +84,7 @@ class AuthService {
     await prefs.remove(_kPhone);
     await prefs.remove(_kUserId);
     await prefs.remove(_kIsAdmin);
+    await AuthSessionStore.instance.clear();
     await TeamService.instance.clearOnLogout();
   }
 

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../config/app_colors.dart';
 import '../config/app_config.dart';
 import '../providers/auth_provider.dart';
+import '../services/auth_service.dart';
 import '../widgets/app_page_ui.dart';
 import '../utils/app_toast.dart';
 
@@ -21,6 +22,18 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _registerMode = false;
   bool _busy = false;
   bool _obscure = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _prefillSavedPhone();
+  }
+
+  Future<void> _prefillSavedPhone() async {
+    final phone = await AuthService.instance.loggedInPhone;
+    if (!mounted || phone == null || phone.isEmpty) return;
+    _phoneCtrl.text = phone;
+  }
 
   @override
   void dispose() {

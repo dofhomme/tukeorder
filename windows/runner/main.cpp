@@ -5,8 +5,55 @@
 #include "flutter_window.h"
 #include "utils.h"
 
+namespace {
+
+// 与窗口标题一致（图可开单打印）
+constexpr wchar_t kWindowTitle[] = L"\u56FE\u53EF\u5F00\u5355\u6253\u5370";
+constexpr wchar_t kSingleInstanceMutexName[] =
+    L"Global\\cn.tuke.kaidan_printer.single_instance";
+
+BOOL CALLBACK FindMainWindowProc(HWND hwnd, LPARAM param) {
+  wchar_t title[256] = {};
+  const int len = ::GetWindowTextW(hwnd, title, 256);
+  if (len > 0 && wcscmp(title, kWindowTitle) == 0) {
+    *reinterpret_cast<HWND*>(param) = hwnd;
+    return FALSE;
+  }
+  return TRUE;
+}
+
+HWND FindExistingMainWindow() {
+  HWND hwnd = nullptr;
+  ::EnumWindows(FindMainWindowProc, reinterpret_cast<LPARAM>(&hwnd));
+  return hwnd;
+}
+
+bool ActivateExistingInstance() {
+  HWND hwnd = FindExistingMainWindow();
+  if (!hwnd) {
+    return false;
+  }
+  if (::IsIconic(hwnd)) {
+    ::ShowWindow(hwnd, SW_RESTORE);
+  }
+  ::SetForegroundWindow(hwnd);
+  return true;
+}
+
+}  // namespace
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  HANDLE single_instance_mutex =
+      ::CreateMutexW(nullptr, TRUE, kSingleInstanceMutexName);
+  if (single_instance_mutex == nullptr) {
+    return EXIT_FAILURE;
+  }
+  if (::GetLastError() == ERROR_ALREADY_EXISTS) {
+    ActivateExistingInstance();
+    ::CloseHandle(single_instance_mutex);
+    return EXIT_SUCCESS;
+  }
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
@@ -40,6 +87,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
+  ::ReleaseMutex(single_instance_mutex);
+  ::CloseHandle(single_instance_mutex);
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }
