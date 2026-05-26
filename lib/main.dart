@@ -22,6 +22,7 @@ import 'services/printer/printer.dart';
 import 'services/shop_settings_service.dart';
 import 'utils/app_messenger.dart';
 import 'utils/app_toast.dart';
+import 'utils/platform_helper.dart';
 import 'utils/window_title.dart';
 
 Future<void> main() async {
@@ -83,14 +84,48 @@ class _Bootstrap extends StatefulWidget {
   State<_Bootstrap> createState() => _BootstrapState();
 }
 
-class _BootstrapState extends State<_Bootstrap> {
+class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
   bool _ready = false;
   bool _startupTasksScheduled = false;
 
   @override
   void initState() {
     super.initState();
+    if (PlatformHelper.isMobile) {
+      WidgetsBinding.instance.addObserver(this);
+    }
     _init();
+  }
+
+  @override
+  void dispose() {
+    if (PlatformHelper.isMobile) {
+      WidgetsBinding.instance.removeObserver(this);
+    }
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!PlatformHelper.isMobile || state != AppLifecycleState.resumed) {
+      return;
+    }
+    unawaited(_restoreSessionAfterResume());
+  }
+
+  /// APK 安装完成回到前台时，若 prefs 被清空则从文件备份恢复登录态。
+  Future<void> _restoreSessionAfterResume() async {
+    final restored =
+        await AuthSessionStore.instance.restoreToPreferencesIfNeeded();
+    if (!mounted) return;
+    final sessionOk = await AuthService.instance.isLoggedIn;
+    if (!mounted) return;
+    if (!restored && !sessionOk) return;
+    final auth = context.read<AuthProvider>();
+    if (!auth.isLoggedIn && sessionOk) {
+      await auth.refresh();
+      if (mounted) setState(() {});
+    }
   }
 
   Future<void> _init() async {

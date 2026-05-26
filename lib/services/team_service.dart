@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -9,6 +10,7 @@ import '../models/order_item.dart';
 import '../models/product.dart';
 import '../models/team_profile.dart';
 import 'auth_service.dart';
+import 'auth_session_store.dart';
 import 'client_id_service.dart';
 import 'category_service.dart';
 import 'database_service.dart';
@@ -27,6 +29,9 @@ class TeamService {
 
   static const _kTeamJson = 'team.profile.json';
 
+  /// 供登录态备份读取团队角色缓存。
+  static String get teamProfilePrefsKey => _kTeamJson;
+
   final Dio _dio = PlatformApi.dio();
 
   Future<String?> _baseUrl() async {
@@ -40,7 +45,21 @@ class TeamService {
   Future<void> _saveProfile(TeamProfile profile) async {
     PermissionService.setProfile(profile);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kTeamJson, jsonEncode(profile.toJson()));
+    final json = jsonEncode(profile.toJson());
+    await prefs.setString(_kTeamJson, json);
+    if (await AuthService.instance.isLoggedIn) {
+      final phone = await AuthService.instance.loggedInPhone;
+      if (phone != null && phone.isNotEmpty) {
+        unawaited(
+          AuthSessionStore.instance.saveSession(
+            phone: phone,
+            userId: await AuthService.instance.userId,
+            isAdmin: await AuthService.instance.isAdminFlag,
+            teamProfileJson: json,
+          ),
+        );
+      }
+    }
   }
 
   /// 离线或网络失败时恢复上次缓存的团队角色

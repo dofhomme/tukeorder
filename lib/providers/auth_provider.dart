@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import '../services/auth_session_store.dart';
 import '../services/auth_service.dart';
 import '../services/permission_service.dart';
 import '../services/team_service.dart';
@@ -22,6 +23,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
+    await AuthSessionStore.instance.restoreToPreferencesIfNeeded();
     _loggedIn = await AuthService.instance.isLoggedIn;
     if (_loggedIn) {
       await AuthService.instance.ensureSessionBackedUp();

@@ -8,7 +8,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_config.dart';
 import '../models/app_update_info.dart';
+import '../utils/platform_helper.dart';
 import 'app_version_service.dart';
+import 'auth_service.dart';
 import '../utils/platform_detect_stub.dart'
     if (dart.library.io) '../utils/platform_detect_io.dart' as detect;
 import 'platform_api.dart';
@@ -249,6 +251,10 @@ class AppUpdateService {
     }
 
     onProgress?.call(1.0);
+
+    if (PlatformHelper.isMobile) {
+      await AuthService.instance.persistBeforeAppUpdate();
+    }
 
     try {
       final result = await OpenFilex.open(

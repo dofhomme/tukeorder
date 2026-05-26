@@ -35,12 +35,17 @@ class AuthService {
   Future<void> ensureSessionBackedUp() async {
     final phone = await loggedInPhone;
     if (phone == null || phone.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
     await AuthSessionStore.instance.saveSession(
       phone: phone,
       userId: await userId,
       isAdmin: await isAdminFlag,
+      teamProfileJson: prefs.getString(TeamService.teamProfilePrefsKey),
     );
   }
+
+  /// 安装 APK 覆盖更新前调用，确保登录态已落盘（手机端）。
+  Future<void> persistBeforeAppUpdate() => ensureSessionBackedUp();
 
   Future<bool> get isAdminFlag async {
     final prefs = await SharedPreferences.getInstance();
@@ -72,10 +77,12 @@ class AuthService {
     if (userId != null) {
       await prefs.setInt(_kUserId, userId);
     }
+    final prefsTeam = prefs.getString(TeamService.teamProfilePrefsKey);
     await AuthSessionStore.instance.saveSession(
       phone: phone,
       userId: userId,
       isAdmin: isAdmin || phone == AppConfig.adminPhone,
+      teamProfileJson: prefsTeam,
     );
   }
 
