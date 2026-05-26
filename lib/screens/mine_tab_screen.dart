@@ -13,13 +13,10 @@ import '../services/auth_service.dart';
 import '../widgets/app_update_dialog.dart';
 import '../widgets/cloud_sync_action.dart';
 import '../services/local_data_reset_service.dart';
-import '../services/client_id_service.dart';
-import '../services/permission_service.dart';
 import '../services/shop_settings_service.dart';
 import '../services/team_service.dart';
 import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
-import '../utils/platform_helper.dart';
 import 'admin_users_screen.dart';
 import 'order_analytics_screen.dart';
 import 'printer_settings_screen.dart';
@@ -38,7 +35,7 @@ class MineTabScreen extends StatefulWidget {
 
 class _MineTabScreenState extends State<MineTabScreen> {
   bool _isAdmin = false;
-  String? _displayName;
+  String? _shopName;
   String? _logoPath;
   String? _loggedInPhone;
 
@@ -54,22 +51,13 @@ class _MineTabScreenState extends State<MineTabScreen> {
     if (await AuthService.instance.isLoggedIn) {
       await TeamService.instance.refreshTeamAndShopFromServer();
     }
-    final profile = PermissionService.profile;
     final shop = await ShopSettingsService.instance.load();
-    final clientId = await ClientIdService.instance.getOrCreate();
-    final shortId = clientId.replaceAll('-', '').toUpperCase();
-    final profileName = profile.displayName.trim();
-    final name = profileName.isNotEmpty
-        ? profileName
-        : (shop.name.trim().isNotEmpty && shop.name != AppConfig.defaultShopName
-            ? shop.name
-            : (phone != null && phone.length >= 4
-                ? phone.substring(phone.length - 4)
-                : shortId.substring(shortId.length - 4)));
     if (mounted) {
       setState(() {
         _isAdmin = admin;
-        _displayName = name;
+        _shopName = shop.name.trim().isNotEmpty
+            ? shop.name.trim()
+            : AppConfig.defaultShopName;
         _logoPath = shop.logoPath;
         _loggedInPhone = phone;
       });
@@ -159,19 +147,22 @@ class _MineTabScreenState extends State<MineTabScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        _displayName ?? '…',
+                        _shopName ?? AppConfig.defaultShopName,
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      if (_loggedInPhone != null)
-                        Text(
-                          _loggedInPhone!,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 12,
+                      if (_loggedInPhone != null && _loggedInPhone!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            _loggedInPhone!,
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 14,
+                            ),
                           ),
                         ),
                     ],
@@ -314,7 +305,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 title: '清除缓存(慎用)',
                 onTap: _confirmClearCache,
               ),
-              _aboutSection(),
+              _shopSettingsLink(),
             ],
           ),
         ),
@@ -322,61 +313,20 @@ class _MineTabScreenState extends State<MineTabScreen> {
     );
   }
 
-  Widget _aboutSection() {
+  Widget _shopSettingsLink() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 16, 8, 8),
-      child: Column(
-        children: [
-          const Divider(height: 1),
-          const SizedBox(height: 16),
-          CircleAvatar(
-            radius: 28,
-            backgroundColor: AppColors.toolbarButtonBlue.withValues(alpha: 0.12),
-            child: const Icon(
-              Icons.receipt_long,
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: Center(
+        child: TextButton(
+          onPressed: () => _open(const ShopSettingsScreen()),
+          child: const Text(
+            '店铺设置',
+            style: TextStyle(
+              fontSize: 15,
               color: AppColors.toolbarButtonBlue,
-              size: 32,
             ),
           ),
-          const SizedBox(height: 10),
-          const Text(
-            AppConfig.appName,
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            AppVersionService.versionFullDisplay,
-            style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-          ),
-          const SizedBox(height: 8),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.store_outlined, size: 22),
-            title: const Text('店铺设置', style: TextStyle(fontSize: 14)),
-            subtitle: const Text('店铺名 / 地址 / 电话', style: TextStyle(fontSize: 12)),
-            trailing: const Icon(Icons.chevron_right, size: 20),
-            onTap: () => _open(const ShopSettingsScreen()),
-          ),
-          if (PlatformHelper.isDemoMode)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                '当前为演示模式，打印仅弹出预览',
-                style: TextStyle(fontSize: 12, color: Colors.orange.shade800),
-              ),
-            ),
-          Text(
-            '© ${DateTime.now().year} ${AppConfig.author}',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${AppConfig.author} 版权所有',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
-          ),
-        ],
+        ),
       ),
     );
   }

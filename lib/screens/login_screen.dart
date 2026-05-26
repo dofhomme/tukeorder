@@ -5,6 +5,7 @@ import '../config/app_colors.dart';
 import '../config/app_config.dart';
 import '../providers/auth_provider.dart';
 import '../services/auth_service.dart';
+import '../services/app_version_service.dart';
 import '../widgets/app_page_ui.dart';
 import '../utils/app_toast.dart';
 
@@ -195,7 +196,8 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
               child: Text(
-                '© ${DateTime.now().year} ${AppConfig.author} 版权所有',
+                '© ${DateTime.now().year} ${AppConfig.author} 版权所有  '
+                '${AppVersionService.versionFullDisplay}',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12,
