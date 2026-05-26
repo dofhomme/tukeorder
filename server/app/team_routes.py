@@ -717,6 +717,7 @@ def register_team_routes(app, ok, fail):
         raw = json.dumps(prefs, ensure_ascii=False)
         if len(raw) > 2_000_000:
             return fail('设置数据过大')
+        owner_id = ctx['ownerUserId']
         conn = get_conn()
         try:
             with conn.cursor() as cur:
@@ -724,7 +725,7 @@ def register_team_routes(app, ok, fail):
                     '''INSERT INTO team_app_prefs (owner_user_id, prefs_json)
                        VALUES (%s,%s)
                        ON DUPLICATE KEY UPDATE prefs_json=VALUES(prefs_json), updated_at=NOW()''',
-                    (user['id'], raw),
+                    (owner_id, raw),
                 )
         finally:
             conn.close()

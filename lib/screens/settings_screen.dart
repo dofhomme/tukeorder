@@ -24,7 +24,7 @@ class SettingsScreen extends StatelessWidget {
             context,
             icon: Icons.store_outlined,
             title: '店铺 / 个人资料',
-            subtitle: '店名、地址、电话、Logo、小票底部文字（保存后同步云端）',
+            subtitle: '店名、地址、电话、Logo（保存后同步云端）',
             page: const ShopSettingsScreen(),
           ),
           const _SectionTitle('云端数据'),

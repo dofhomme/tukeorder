@@ -1091,12 +1091,13 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
           wechat: wechat,
         );
         if (!mounted) return;
-        setState(() {
-          _template = wechat
-              ? _template!.copyWith(wechatQrPath: path)
-              : _template!.copyWith(alipayQrPath: path);
-        });
-        _toast('已绑定${wechat ? '微信' : '支付宝'}收款码');
+        final next = wechat
+            ? _template!.copyWith(wechatQrPath: path)
+            : _template!.copyWith(alipayQrPath: path);
+        await PrintTemplateService.instance.save(next);
+        if (!mounted) return;
+        setState(() => _template = next);
+        _toast('已绑定${wechat ? '微信' : '支付宝'}收款码，正在同步到云端…');
       } else {
         final picked = await ImagePicker().pickImage(
           source: ImageSource.gallery,
@@ -1109,12 +1110,13 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
           wechat: wechat,
         );
         if (!mounted) return;
-        setState(() {
-          _template = wechat
-              ? _template!.copyWith(wechatQrPath: path)
-              : _template!.copyWith(alipayQrPath: path);
-        });
-        _toast('已识别并生成${wechat ? '微信' : '支付宝'}收款码');
+        final next = wechat
+            ? _template!.copyWith(wechatQrPath: path)
+            : _template!.copyWith(alipayQrPath: path);
+        await PrintTemplateService.instance.save(next);
+        if (!mounted) return;
+        setState(() => _template = next);
+        _toast('已识别并生成${wechat ? '微信' : '支付宝'}收款码，正在同步到云端…');
       }
     } on PaymentQrException catch (e) {
       if (!mounted) return;
@@ -1129,18 +1131,26 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
     AppToast.info(context, msg);
   }
 
-  Future<void> _save() async {
-    if (_template == null) return;
-    final next = _template!.copyWith(
+  PrintTemplateSettings _mergedTemplate() {
+    final t = _template!;
+    return t.copyWith(
       headerTitle: _headerCtrl.text.trim(),
       footerText: _footerCtrl.text.trim(),
     );
+  }
+
+  Future<void> _persistTemplate({bool showToast = false}) async {
+    if (_template == null) return;
+    final next = _mergedTemplate();
     await PrintTemplateService.instance.save(next);
-    if (mounted) {
-      setState(() => _template = next);
-      AppToast.info(context, '模版已保存');
+    if (!mounted) return;
+    setState(() => _template = next);
+    if (showToast) {
+      AppToast.info(context, '模版已保存，正在同步到云端…');
     }
   }
+
+  Future<void> _save() async => _persistTemplate(showToast: true);
 
   Future<void> _changeTemplate() async {
     if (_template == null) return;
@@ -1242,8 +1252,12 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('加大抬头字体'),
                   value: t.enlargeHeaderFont,
-                  onChanged: (v) =>
-                      setState(() => _template = t.copyWith(enlargeHeaderFont: v)),
+                  onChanged: (v) {
+                    setState(
+                      () => _template = t.copyWith(enlargeHeaderFont: v),
+                    );
+                    unawaited(_persistTemplate());
+                  },
                 ),
                 const Text('底部', style: TextStyle(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 8),
@@ -1275,8 +1289,12 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('小票上打印收款码'),
                   value: t.printPaymentQr,
-                  onChanged: (v) =>
-                      setState(() => _template = t.copyWith(printPaymentQr: v)),
+                  onChanged: (v) {
+                    setState(
+                      () => _template = t.copyWith(printPaymentQr: v),
+                    );
+                    unawaited(_persistTemplate());
+                  },
                 ),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1287,9 +1305,12 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
                         accent: const Color(0xFF07C160),
                         path: t.wechatQrPath,
                         onPick: () => _pickPaymentQr(wechat: true),
-                        onClear: () => setState(
-                          () => _template = t.copyWith(clearWechatQr: true),
-                        ),
+                        onClear: () {
+                          setState(
+                            () => _template = t.copyWith(clearWechatQr: true),
+                          );
+                          unawaited(_persistTemplate());
+                        },
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -1299,9 +1320,12 @@ class _PrintTemplateConfigScreenState extends State<PrintTemplateConfigScreen> {
                         accent: const Color(0xFF1677FF),
                         path: t.alipayQrPath,
                         onPick: () => _pickPaymentQr(wechat: false),
-                        onClear: () => setState(
-                          () => _template = t.copyWith(clearAlipayQr: true),
-                        ),
+                        onClear: () {
+                          setState(
+                            () => _template = t.copyWith(clearAlipayQr: true),
+                          );
+                          unawaited(_persistTemplate());
+                        },
                       ),
                     ),
                   ],

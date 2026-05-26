@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_config.dart';
+import 'cloud_settings_sync_service.dart';
 import 'shop_logo_storage.dart';
 
 /// 店铺信息（打印小票时使用）
@@ -94,5 +95,6 @@ class ShopSettingsService {
           await ShopLogoStorage.instance.persistFrom(logoPath) ?? logoPath;
       await prefs.setString(_kLogo, logoPath);
     }
+    CloudSettingsSyncService.instance.pushShopInBackground();
   }
 }

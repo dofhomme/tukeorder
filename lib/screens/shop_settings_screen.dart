@@ -22,7 +22,6 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
   final _nameCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
-  final _footerCtrl = TextEditingController();
 
   String? _logoPath;
   bool _loading = true;
@@ -54,7 +53,6 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
       _nameCtrl.text = s.name;
       _addressCtrl.text = s.address ?? '';
       _phoneCtrl.text = s.phone ?? '';
-      _footerCtrl.text = s.footer;
       _logoPath = s.logoPath;
       _loading = false;
     });
@@ -80,7 +78,6 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
     _nameCtrl.dispose();
     _addressCtrl.dispose();
     _phoneCtrl.dispose();
-    _footerCtrl.dispose();
     super.dispose();
   }
 
@@ -118,26 +115,21 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
       AppToast.info(context, '店铺名不能为空');
       return;
     }
+    final existing = await ShopSettingsService.instance.load();
     await ShopSettingsService.instance.save(ShopSettings(
       name: _nameCtrl.text.trim(),
       address: _addressCtrl.text.trim(),
       phone: _phoneCtrl.text.trim(),
-      footer: _footerCtrl.text.trim(),
+      footer: existing.footer,
       logoPath: _logoPath,
     ));
-    if (PermissionService.profile.isOwner) {
-      final cloud = await TeamService.instance.uploadShopFromLocal();
-      if (!mounted) return;
-      if (!cloud.ok) {
-        AppToast.info(context, '已保存本地，云端同步失败：${cloud.error ?? "未知错误"}');
-        Navigator.pop(context, true);
-        return;
-      }
-    }
     if (!mounted) return;
-    AppToast.info(context, 
-          PermissionService.profile.isOwner ? '已保存并同步到云端' : '已保存',
-        );
+    AppToast.info(
+      context,
+      PermissionService.profile.isOwner
+          ? '已保存，正在同步到云端…'
+          : '已保存',
+    );
     Navigator.pop(context, true);
   }
 
@@ -280,16 +272,6 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
               labelText: '联系电话（可选）',
               prefixIcon: Icon(Icons.phone_outlined),
               hintText: '例如：020-12345678',
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _footerCtrl,
-            readOnly: readOnly,
-            decoration: const InputDecoration(
-              labelText: '小票底部口号',
-              prefixIcon: Icon(Icons.notes_outlined),
-              hintText: '例如：谢谢惠顾  欢迎再次光临',
             ),
           ),
           const SizedBox(height: 24),

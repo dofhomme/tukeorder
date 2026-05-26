@@ -583,9 +583,9 @@ class TeamService {
 
     final appPrefs = await AppPrefsSyncService.instance.pullFromCloud();
     if (appPrefs.ok && appPrefs.applied) {
-      parts.add('个人设置');
+      parts.add('打印模版与选项');
     } else if (!appPrefs.ok && appPrefs.error != null) {
-      warnings.add('设置恢复失败：${appPrefs.error}');
+      warnings.add('打印设置恢复失败：${appPrefs.error}');
     }
 
     if (parts.isEmpty && warnings.isNotEmpty) {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -1109,7 +1111,7 @@ class _SalesRowLine extends StatefulWidget {
   final bool isReturnMode;
   final VoidCallback onChanged;
   final ValueChanged<Product> onSelectProduct;
-  final VoidCallback onLookupProduct;
+  final Future<void> Function() onLookupProduct;
 
   @override
   State<_SalesRowLine> createState() => _SalesRowLineState();
@@ -1153,6 +1155,42 @@ class _SalesRowLineState extends State<_SalesRowLine> {
     super.dispose();
   }
 
+  void _syncControllersFromRow() {
+    final r = widget.row;
+    if (r.productName != _nameCtrl.text) _nameCtrl.text = r.productName;
+    if (r.unit != _unitCtrl.text) _unitCtrl.text = r.unit;
+    if (r.quantityText != _qtyCtrl.text) _qtyCtrl.text = r.quantityText;
+    if (r.priceText != _priceCtrl.text) _priceCtrl.text = r.priceText;
+  }
+
+  void _focusQuantityField() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _qtyFocusNode.requestFocus();
+      final text = _qtyCtrl.text;
+      _qtyCtrl.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: text.length,
+      );
+    });
+  }
+
+  Future<void> _onProductPicked(Product p) async {
+    await widget.onSelectProduct(p);
+    if (!mounted) return;
+    _syncControllersFromRow();
+    _focusQuantityField();
+  }
+
+  Future<void> _onLookupDone() async {
+    await widget.onLookupProduct();
+    if (!mounted) return;
+    _syncControllersFromRow();
+    if (widget.row.productName.trim().isNotEmpty) {
+      _focusQuantityField();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final no = widget.index + 1;
@@ -1186,15 +1224,14 @@ class _SalesRowLineState extends State<_SalesRowLine> {
             child: ProductNameSuggestField(
               controller: _nameCtrl,
               notebookStyle: true,
-              nextFocusNode: _qtyFocusNode,
               onChanged: (v) {
                 row.productName = v;
                 row.productCode = v.trim();
                 widget.onChanged();
               },
-              onProductSelected: widget.onSelectProduct,
-              onFocusLost: widget.onLookupProduct,
-              onSubmitted: widget.onLookupProduct,
+              onProductSelected: (p) => unawaited(_onProductPicked(p)),
+              onFocusLost: () => unawaited(_onLookupDone()),
+              onSubmitted: () => unawaited(_onLookupDone()),
             ),
           ),
           const _ColDivider(),

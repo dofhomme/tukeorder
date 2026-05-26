@@ -2,6 +2,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_config.dart';
 import '../models/print_template_settings.dart';
+import 'cloud_settings_sync_service.dart';
 import 'shop_settings_service.dart';
 
 /// 打印模版与小票样式持久化
@@ -62,6 +63,7 @@ class PrintTemplateService {
     } else {
       await prefs.setString(_kAlipayQr, s.alipayQrPath!);
     }
+    CloudSettingsSyncService.instance.pushPrintPrefsInBackground();
   }
 
   Future<void> resetTimeToNow() async {

@@ -81,14 +81,10 @@ class ReceiptTextRenderer {
     _writeHeader(sb, shopName, address, phone, paperWidth, enlargeHeader);
     _writeCustomerBlock(sb, order, printTime);
     sb.writeln(_divider(paperWidth));
-    sb.writeln('商品    产地  数量  单价  金额');
+    sb.writeln(ReceiptItemHelper.tableHeaderLine);
     sb.writeln(_divider(paperWidth));
     for (final it in order.items) {
-      sb.writeln(
-        '${it.productName}  ${ReceiptItemHelper.originOrDash(it)}  '
-        '${Formatters.qty(it.quantity)}  ${Formatters.money(it.price)}  '
-        '${Formatters.money(it.subtotal)}',
-      );
+      sb.writeln(ReceiptItemHelper.tableRowLine(it));
     }
     sb.writeln(_divider(paperWidth));
     _writeTotals(sb, order);
@@ -116,14 +112,10 @@ class ReceiptTextRenderer {
       sb.writeln(_center('★ 退 单 ★', paperWidth));
     }
     sb.writeln(_divider(paperWidth));
-    sb.writeln('商品    产地  数量  单价  金额');
+    sb.writeln(ReceiptItemHelper.tableHeaderLine);
     sb.writeln(_divider(paperWidth));
     for (final it in order.items) {
-      sb.writeln(
-        '${it.productName}  ${ReceiptItemHelper.originOrDash(it)}  '
-        '${Formatters.qty(it.quantity)}${it.unit ?? ''}  '
-        '${Formatters.money(it.price)}  ${Formatters.money(it.subtotal)}',
-      );
+      sb.writeln(ReceiptItemHelper.tableRowLine(it));
     }
     sb.writeln(_divider(paperWidth));
     _writeTotals(sb, order);
@@ -145,12 +137,12 @@ class ReceiptTextRenderer {
     if (shopName != null && shopName.isNotEmpty) sb.writeln(shopName);
     _writeCustomerBlock(sb, order, printTime);
     sb.writeln(_divider(paperWidth));
+    sb.writeln(ReceiptItemHelper.tableHeaderLine);
+    sb.writeln(_divider(paperWidth));
     for (final it in order.items) {
-      sb.writeln(
-        '${it.productName}  ${it.unit ?? '-'}  ${Formatters.qty(it.quantity)}  '
-        '${Formatters.money(it.price)}  ${Formatters.money(it.subtotal)}',
-      );
+      sb.writeln(ReceiptItemHelper.tableRowLine(it));
     }
+    sb.writeln(_divider(paperWidth));
     sb.writeln('总计大写: ${ChineseAmount.upper(order.totalAmount)}');
     sb.writeln('总计小写: ¥${Formatters.printTotalMoney(order.totalAmount)}');
     if (footer != null && footer.isNotEmpty) sb.writeln('\n$footer');

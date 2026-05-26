@@ -164,7 +164,7 @@ class ReceiptTemplatePreview extends StatelessWidget {
           _infoLine('联系方式', order.customerPhone!),
         _infoLine('时间', timeStr),
         SizedBox(height: mini ? 4 : 8),
-        _plainTableHeader(['商品', '产地', '数量', '单价', '金额']),
+        _plainTableHeader(ReceiptItemHelper.tableColumns),
         ...order.items.map(_plainTableRow),
         SizedBox(height: mini ? 4 : 8),
         _totalRow(order),
@@ -237,14 +237,13 @@ class ReceiptTemplatePreview extends StatelessWidget {
         SizedBox(height: mini ? 4 : 8),
         _borderedTable(
           order,
-          columns: const ['商品', '单位', '数量', '单价', '金额', '备注'],
+          columns: ReceiptItemHelper.tableColumns,
           cellBuilder: (it) => [
-            it.productName,
-            it.unit ?? '-',
+            ReceiptItemHelper.codeDisplay(it),
+            ReceiptItemHelper.unitOrDash(it),
             Formatters.qty(it.quantity),
             Formatters.money(it.price),
             Formatters.money(it.subtotal),
-            '-',
           ],
         ),
         SizedBox(height: mini ? 4 : 8),
@@ -331,8 +330,7 @@ class ReceiptTemplatePreview extends StatelessWidget {
     List<String>? columns,
     List<String> Function(OrderItem)? cellBuilder,
   }) {
-    final cols = columns ??
-        const ['商品', '产地', '数量', '单价', '金额'];
+    final cols = columns ?? ReceiptItemHelper.tableColumns;
     final border = BorderSide(color: Colors.grey.shade400, width: 0.8);
     return Table(
       border: TableBorder(
@@ -346,7 +344,7 @@ class ReceiptTemplatePreview extends StatelessWidget {
       defaultVerticalAlignment: TableCellVerticalAlignment.middle,
       columnWidths: {
         for (var i = 0; i < cols.length; i++)
-          i: FlexColumnWidth(cols[i] == '商品' ? 2 : 1),
+          i: FlexColumnWidth(cols[i] == '货号' ? 2 : 1),
       },
       children: [
         TableRow(
@@ -369,8 +367,8 @@ class ReceiptTemplatePreview extends StatelessWidget {
         ...order.items.map((it) {
           final cells = cellBuilder?.call(it) ??
               [
-                it.productName,
-                ReceiptItemHelper.originOrDash(it),
+                ReceiptItemHelper.codeDisplay(it),
+                ReceiptItemHelper.unitOrDash(it),
                 Formatters.qty(it.quantity),
                 Formatters.money(it.price),
                 Formatters.money(it.subtotal),
@@ -425,7 +423,7 @@ class ReceiptTemplatePreview extends StatelessWidget {
       children: cols
           .map(
             (c) => Expanded(
-              flex: c == '商品' ? 2 : 1,
+              flex: c == '货号' ? 2 : 1,
               child: Text(
                 c,
                 style: TextStyle(fontSize: _fs, fontWeight: FontWeight.bold),
@@ -444,11 +442,14 @@ class ReceiptTemplatePreview extends StatelessWidget {
         children: [
           Expanded(
             flex: 2,
-            child: Text(it.productName, style: TextStyle(fontSize: _fs)),
+            child: Text(
+              ReceiptItemHelper.codeDisplay(it),
+              style: TextStyle(fontSize: _fs),
+            ),
           ),
           Expanded(
             child: Text(
-              ReceiptItemHelper.originOrDash(it),
+              ReceiptItemHelper.unitOrDash(it),
               style: TextStyle(fontSize: _fs),
               textAlign: TextAlign.center,
             ),

@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/print_options_settings.dart';
+import 'cloud_settings_sync_service.dart';
 
 class PrintOptionsService {
   PrintOptionsService._();
@@ -39,6 +40,7 @@ class PrintOptionsService {
     await prefs.setInt(_kCorrection, s.printMissingCorrection);
     await prefs.setString(_kMode, s.printMode.id);
     _cached = s;
+    CloudSettingsSyncService.instance.pushPrintPrefsInBackground();
   }
 
   Future<void> resetDefaults() => save(PrintOptionsSettings.defaults);

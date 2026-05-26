@@ -1,7 +1,6 @@
 import 'dart:typed_data';
 
 import '../../models/order.dart';
-import '../../models/order_item.dart';
 import '../../models/print_template_settings.dart';
 import '../../models/print_options_settings.dart';
 import '../../utils/chinese_amount.dart';
@@ -73,10 +72,10 @@ class ReceiptBluetoothBuilder {
     _header(b, displayShop, template, order, printTime,
         address: address, phone: phone, showAddress: showAddress);
     b.divider();
-    b.text('商品    产地  数量  单价  金额');
+    b.text(ReceiptItemHelper.tableHeaderLine);
     b.divider();
     for (final it in order.items) {
-      b.text(_clip(_cashierItem(it), lw));
+      b.text(_clip(ReceiptItemHelper.tableRowLine(it), lw));
     }
     b.divider();
     _totals(b, order);
@@ -102,13 +101,13 @@ class ReceiptBluetoothBuilder {
       b.text('★ 退 单 ★', align: EscAlign.center, bold: true, zoom: 2);
     }
     b.divider();
-    b.text('商品    产地  数量  单价  金额');
+    b.text(ReceiptItemHelper.tableHeaderLine);
     b.divider();
     for (var i = 0; i < order.items.length; i++) {
       final it = order.items[i];
-      var name = it.productName;
-      if (opts.printLineNumber) name = '${i + 1}.$name';
-      b.text(_clip(_verticalItem(it, name), lw));
+      var code = ReceiptItemHelper.codeDisplay(it);
+      if (opts.printLineNumber) code = '${i + 1}.$code';
+      b.text(_clip(ReceiptItemHelper.tableRowLine(it, nameOverride: code), lw));
     }
     b.divider();
     b.text(
@@ -140,14 +139,10 @@ class ReceiptBluetoothBuilder {
     }
     _customerBlock(b, order, printTime, useContactLabel: true);
     b.divider();
-    b.text('商品  单位  数量  单价  金额');
+    b.text(ReceiptItemHelper.tableHeaderLine);
     b.divider();
     for (final it in order.items) {
-      b.text(
-        '${it.productName}  ${it.unit ?? '-'}  '
-        '${Formatters.qty(it.quantity)}  ${Formatters.money(it.price)}  '
-        '${Formatters.money(it.subtotal)}',
-      );
+      b.text(_clip(ReceiptItemHelper.tableRowLine(it), _lineWidth(b.paperWidthMm)));
     }
     b.divider();
     b.text('总计大写: ${ChineseAmount.upper(order.totalAmount)}');
@@ -244,18 +239,6 @@ class ReceiptBluetoothBuilder {
   // ============== 工具 ==============
 
   static int _lineWidth(int mm) => mm == 80 ? 48 : 32;
-
-  static String _cashierItem(OrderItem it) {
-    final origin = ReceiptItemHelper.originOrDash(it);
-    return '${it.productName}  $origin  ${Formatters.qty(it.quantity)}  '
-        '${Formatters.money(it.price)}  ${Formatters.money(it.subtotal)}';
-  }
-
-  static String _verticalItem(OrderItem it, String name) {
-    return '$name  ${ReceiptItemHelper.originOrDash(it)}  '
-        '${Formatters.qty(it.quantity)}${it.unit ?? ''}  '
-        '${Formatters.money(it.price)}  ${Formatters.money(it.subtotal)}';
-  }
 
   /// 按"可视列宽"裁剪（汉字算 2 列）
   static String _clip(String line, int lineWidth) {

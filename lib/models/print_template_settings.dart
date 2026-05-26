@@ -3,10 +3,10 @@ enum PrintTemplateType {
   /// 收银小票：纯文本列表
   cashierReceipt('cashier', '收银小票'),
 
-  /// 竖向表格：商品 / 产地 / 数量 / 单价 / 金额
+  /// 竖向表格：货号 / 单位 / 数量 / 单价 / 金额
   verticalTable('vertical', '竖向表格'),
 
-  /// 横向表格：含单位、备注列
+  /// 横向表格：货号 / 单位 / 数量 / 单价 / 金额
   horizontalTable('horizontal', '横向表格'),
 
   /// 收款收据：含大写金额

@@ -146,8 +146,12 @@ class _ProductNameSuggestFieldState extends State<ProductNameSuggestField> {
     _lastQuery = '';
     _suppressNextFocusLost = true;
     widget.onProductSelected(product);
-    if (widget.nextFocusNode != null) {
-      widget.nextFocusNode!.requestFocus();
+    final next = widget.nextFocusNode;
+    if (next != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        next.requestFocus();
+      });
     } else {
       _focusNode.unfocus();
     }

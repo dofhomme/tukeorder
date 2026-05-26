@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/advanced_settings.dart';
+import 'cloud_settings_sync_service.dart';
 
 class AdvancedSettingsService {
   AdvancedSettingsService._();
@@ -39,6 +40,7 @@ class AdvancedSettingsService {
     await prefs.setBool(_kSuggestions, s.productNameSuggestions);
     await prefs.setString(_kCurrency, s.currency.id);
     _cached = s;
+    CloudSettingsSyncService.instance.pushPrintPrefsInBackground();
   }
 
   Future<void> resetDefaults() => save(AdvancedSettings.defaults);

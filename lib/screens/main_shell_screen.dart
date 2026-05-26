@@ -10,7 +10,7 @@ import 'home_screen.dart';
 import 'mine_tab_screen.dart';
 import 'my_products_tab_screen.dart';
 import 'print_preview_dialog.dart';
-import 'print_text_tab_screen.dart';
+import 'order_history_screen.dart';
 
 /// 主框架：底部四栏导航
 class MainShellScreen extends StatefulWidget {
@@ -76,7 +76,7 @@ class _MainShellScreenState extends State<MainShellScreen>
       children: const [
         HomeScreen(),
         MyProductsTabScreen(),
-        PrintTextTabScreen(),
+        OrderHistoryScreen(),
         MineTabScreen(),
       ],
     );
@@ -98,9 +98,9 @@ class _MainShellScreenState extends State<MainShellScreen>
             label: '我的商品',
           ),
           NavigationDestination(
-            icon: Icon(Icons.edit_note_outlined),
-            selectedIcon: Icon(Icons.edit_note),
-            label: '打印文本',
+            icon: Icon(Icons.receipt_long_outlined),
+            selectedIcon: Icon(Icons.receipt_long),
+            label: '查看订单',
           ),
           NavigationDestination(
             icon: Icon(Icons.person_outline),

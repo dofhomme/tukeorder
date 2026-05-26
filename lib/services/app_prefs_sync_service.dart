@@ -5,6 +5,7 @@ import '../models/customer.dart';
 import 'auth_service.dart';
 import 'client_id_service.dart';
 import 'customer_service.dart';
+import 'payment_qr_storage.dart';
 import 'platform_api.dart';
 import 'platform_config_service.dart';
 import '../utils/json_coercion.dart';
@@ -23,6 +24,8 @@ class AppPrefsSyncService {
   static const _kEnlargeHeader = 'print.enlarge_header';
   static const _kFooter = 'print.footer';
   static const _kPrintPaymentQr = 'print.payment_qr';
+  static const _kWechatQr = 'print.wechat_qr';
+  static const _kAlipayQr = 'print.alipay_qr';
   static const _kPrintOptPrefix = 'print_opt.';
   static const _kAdvPrefix = 'adv.';
   static const _kPrinterLastAddress = 'printer.last_address';
@@ -37,7 +40,7 @@ class AppPrefsSyncService {
     return base;
   }
 
-  /// 收集需云端备份的设置（不含收款码图片路径）
+  /// 收集需云端备份的设置（含收款码图片 Base64）
   Future<Map<String, dynamic>> collectLocalPrefs() async {
     final prefs = await SharedPreferences.getInstance();
     final customers = await CustomerService.instance.loadAll();
@@ -54,8 +57,13 @@ class AppPrefsSyncService {
       }
     }
 
+    final wechatB64 = await PaymentQrStorage.instance
+        .toBase64FromPath(prefs.getString(_kWechatQr));
+    final alipayB64 = await PaymentQrStorage.instance
+        .toBase64FromPath(prefs.getString(_kAlipayQr));
+
     return {
-      'version': 1,
+      'version': 2,
       'customers': customers.map((c) => c.toJson()).toList(),
       'printTemplate': {
         if (prefs.containsKey(_kPrintTemplate))
@@ -70,6 +78,14 @@ class AppPrefsSyncService {
           _kFooter: prefs.getString(_kFooter),
         if (prefs.containsKey(_kPrintPaymentQr))
           _kPrintPaymentQr: prefs.getBool(_kPrintPaymentQr),
+        if (wechatB64 != null) 'wechatQrBase64': wechatB64,
+        if (alipayB64 != null) 'alipayQrBase64': alipayB64,
+        if (!prefs.containsKey(_kWechatQr) ||
+            (prefs.getString(_kWechatQr)?.isEmpty ?? true))
+          'clearWechatQr': true,
+        if (!prefs.containsKey(_kAlipayQr) ||
+            (prefs.getString(_kAlipayQr)?.isEmpty ?? true))
+          'clearAlipayQr': true,
       },
       'printOptions': printOpt,
       'advancedSettings': advanced,
@@ -106,7 +122,28 @@ class AppPrefsSyncService {
 
     final printTemplate = prefs['printTemplate'];
     if (printTemplate is Map) {
-      for (final entry in printTemplate.entries) {
+      final pt = Map<String, dynamic>.from(printTemplate);
+      if (pt.remove('clearWechatQr') == true) {
+        await sp.remove(_kWechatQr);
+        await PaymentQrStorage.instance.delete('wechat.png');
+      }
+      if (pt.remove('clearAlipayQr') == true) {
+        await sp.remove(_kAlipayQr);
+        await PaymentQrStorage.instance.delete('alipay.png');
+      }
+      final wechatB64 = pt.remove('wechatQrBase64')?.toString();
+      if (wechatB64 != null && wechatB64.isNotEmpty) {
+        final path = await PaymentQrStorage.instance
+            .saveFromBase64(wechatB64, 'wechat.png');
+        if (path != null) await sp.setString(_kWechatQr, path);
+      }
+      final alipayB64 = pt.remove('alipayQrBase64')?.toString();
+      if (alipayB64 != null && alipayB64.isNotEmpty) {
+        final path = await PaymentQrStorage.instance
+            .saveFromBase64(alipayB64, 'alipay.png');
+        if (path != null) await sp.setString(_kAlipayQr, path);
+      }
+      for (final entry in pt.entries) {
         final key = entry.key.toString();
         final v = entry.value;
         if (v == null) continue;

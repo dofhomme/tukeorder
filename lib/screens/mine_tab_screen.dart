@@ -21,7 +21,7 @@ import '../widgets/logo_preview_stub.dart'
     if (dart.library.io) '../widgets/logo_preview_io.dart' as logo_preview;
 import '../utils/platform_helper.dart';
 import 'admin_users_screen.dart';
-import 'order_history_screen.dart';
+import 'order_analytics_screen.dart';
 import 'printer_settings_screen.dart';
 import 'recycle_bin_screen.dart';
 import 'shop_settings_screen.dart';
@@ -253,11 +253,11 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 onTap: () => runCloudSync(context),
               ),
               _MenuTile(
-                icon: Icons.receipt_long,
+                icon: Icons.bar_chart_outlined,
                 iconBg: const Color(0xFFFFF3E0),
                 iconColor: const Color(0xFFFF9800),
-                title: PermissionService.orderListTitle,
-                onTap: () => _open(const OrderHistoryScreen()),
+                title: '订单统计',
+                onTap: () => _open(const OrderAnalyticsScreen()),
               ),
               _MenuTile(
                 icon: Icons.print,
