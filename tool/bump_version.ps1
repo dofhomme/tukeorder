@@ -33,7 +33,7 @@ Set-Location $root
 $pubspecPath = 'pubspec.yaml'
 $pubspec = Get-Content $pubspecPath -Raw -Encoding UTF8
 if ($pubspec -notmatch '(?m)^version:\s*(\d+)\.(\d+)\.(\d+)\+(\d+)') {
-    Write-Host '❌ pubspec.yaml 中找不到 X.Y.Z+N 格式的 version' -ForegroundColor Red
+    Write-Host '[ERROR] pubspec.yaml missing version X.Y.Z+N' -ForegroundColor Red
     exit 1
 }
 $major = [int]$matches[1]
@@ -56,7 +56,7 @@ $newVersion = "$major.$minor.$patch"
 $newBuild = $build
 $versionLine = "$newVersion+$newBuild"
 
-Write-Host "版本变更： $oldVersion (build $oldBuild)  →  $newVersion (build $newBuild)" -ForegroundColor Cyan
+Write-Host "Version: $oldVersion (build $oldBuild) -> $newVersion (build $newBuild)" -ForegroundColor Cyan
 
 # ---------- 3. 更新 pubspec.yaml ----------
 $newPubspec = $pubspec -replace '(?m)^version:\s*\d+\.\d+\.\d+\+\d+', "version: $versionLine"
@@ -67,7 +67,7 @@ function Write-Utf8NoBom([string]$Path, [string]$Content) {
 }
 
 Write-Utf8NoBom -Path $pubspecPath -Content $newPubspec
-Write-Host '  ✔ pubspec.yaml'
+Write-Host '  [OK] pubspec.yaml'
 
 # ---------- 4. 更新 app_config.dart ----------
 $configPath = 'lib/config/app_config.dart'
@@ -76,7 +76,7 @@ if (Test-Path $configPath) {
     $c = $c -replace "static const String appVersion = '[^']*';", "static const String appVersion = '$newVersion';"
     $c = $c -replace 'static const int buildNumber = \d+;', "static const int buildNumber = $newBuild;"
     Write-Utf8NoBom -Path $configPath -Content $c
-    Write-Host '  ✔ lib/config/app_config.dart'
+    Write-Host '  [OK] lib/config/app_config.dart'
 }
 
 # ---------- 6. 更新 server/app_version.json（云端版本检查） ----------
@@ -99,7 +99,7 @@ $appVersionJson = @"
 }
 "@
 Write-Utf8NoBom -Path $appVersionPath -Content $appVersionJson
-Write-Host '  ✔ server/app_version.json（含 Android + Windows 字段）'
+Write-Host '  [OK] server/app_version.json'
 
 # ---------- 5. 更新 CHANGELOG.md ----------
 $changelogPath = 'CHANGELOG.md'
@@ -127,16 +127,16 @@ if (Test-Path $changelogPath) {
         $merged = $old + "`n$entry"
         Write-Utf8NoBom -Path $changelogPath -Content $merged
     }
-    Write-Host '  ✔ CHANGELOG.md'
+    Write-Host '  [OK] CHANGELOG.md'
 }
 
 Write-Host ''
 Write-Host '============================================' -ForegroundColor Green
-Write-Host "✔ 已升级到 V$newVersion" -ForegroundColor Green
+Write-Host "Done: V$newVersion (build $newBuild)" -ForegroundColor Green
 Write-Host '============================================' -ForegroundColor Green
 Write-Host ''
-Write-Host '下一步：' -ForegroundColor Cyan
-Write-Host '  · 校验改动：git diff'
-Write-Host '  - run tests: flutter analyze; flutter test'
-Write-Host "  - commit: git commit -am `"release: V$newVersion`""
+Write-Host 'Next:' -ForegroundColor Cyan
+Write-Host '  git diff'
+Write-Host '  flutter analyze'
+Write-Host "  git commit -am `"release: V$newVersion`""
 Write-Host ''
