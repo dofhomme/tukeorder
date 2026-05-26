@@ -16,11 +16,31 @@ APK_URL = "https://api.imageok.cn/downloads/tukorder.apk"
 WIN_URL = "https://api.imageok.cn/downloads/tukorder-setup.exe"
 
 
+def _configure_stdio() -> None:
+    """Windows CI 默认 cp1252，打印中文 notes 会 UnicodeEncodeError。"""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8")
+        except (OSError, ValueError, TypeError):
+            pass
+
+
+def _safe_print(text: str) -> None:
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        # 兜底：仅日志用 ASCII，文件仍写 UTF-8
+        print(json.dumps(json.loads(text), ensure_ascii=True, indent=2))
+
+
 def parse_pubspec() -> tuple[str, int]:
     text = PUBSPEC.read_text(encoding="utf-8")
     m = re.search(r"^version:\s*(\d+\.\d+\.\d+)\+(\d+)", text, re.M)
     if not m:
-        print("❌ pubspec.yaml 中找不到 version: X.Y.Z+N", file=sys.stderr)
+        print("ERROR: pubspec.yaml missing version: X.Y.Z+N", file=sys.stderr)
         sys.exit(1)
     return m.group(1), int(m.group(2))
 
@@ -38,6 +58,7 @@ def load_existing_notes() -> tuple[str, bool]:
 
 
 def main() -> None:
+    _configure_stdio()
     version_name, build = parse_pubspec()
     notes, force = load_existing_notes()
     if not notes:
@@ -73,7 +94,7 @@ def main() -> None:
             encoding="utf-8",
         )
 
-    print(text)
+    _safe_print(text)
 
 
 if __name__ == "__main__":

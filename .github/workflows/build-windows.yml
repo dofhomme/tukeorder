@@ -182,6 +182,8 @@ jobs:
 
       - name: 生成云端版本信息（Android + Windows 字段齐全）
         shell: pwsh
+        env:
+          PYTHONIOENCODING: utf-8
         run: |
           New-Item -ItemType Directory -Force -Path release | Out-Null
           python tool/generate_app_version_json.py --release
