@@ -683,6 +683,20 @@ class _PrinterDeviceScreenState extends State<PrinterDeviceScreen> {
                 ),
               ),
               const SizedBox(height: 12),
+              const Text(
+                '与「打印机和扫描仪」的关系',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '本 App 不经过 Windows 打印后台（Print Spooler），直接向「传出」COM 发送 ESC/POS 字节（GBK 中文 + LF 换行）。\n'
+                '系统里打印机显示「脱机」不影响本 App；关键是设备管理器里要有传出 COM，且测试页能打出居中 Hello。',
+                style: TextStyle(
+                  color: Colors.grey.shade800,
+                  height: 1.6,
+                ),
+              ),
+              const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(

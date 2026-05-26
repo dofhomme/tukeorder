@@ -1,7 +1,7 @@
 {
-  "version": "1.0.15",
-  "build": 23,
+  "version": "1.0.16",
+  "build": 24,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "【Windows 打印】连接后 ESC/POS 通道探针验证；传出 COM 强制检查；写入失败换波特率并重连。与手机端协议一致。"
+  "notes": "【打印】采用标准 ESC/POS 自检指令(Hello居中)；分包128字节；收尾换行走纸。Windows 不经过打印后台，直写 COM。"
 }

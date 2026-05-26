@@ -32,8 +32,8 @@ class BluetoothPrinterService implements PrinterService {
   static const _kLastDeviceName = 'printer.last_name';
   static const _kPaperWidth = 'printer.paper_width';
 
-  /// 单包 MethodChannel 建议不超过 4KB，插件内再 16KB 写串口。
-  static const _kChannelChunkBytes = 4096;
+  /// 部分热敏机蓝牙模块单次写入上限约 128~146 字节，分小包发送更稳。
+  static const _kChannelChunkBytes = 128;
 
   final _scanController = StreamController<List<PrinterDevice>>.broadcast();
   final _scanningController = StreamController<bool>.broadcast();
@@ -192,7 +192,7 @@ class BluetoothPrinterService implements PrinterService {
 
           // 验证 SPP 通道可写（最小 ESC/POS ASCII 包）
           final probeOk =
-              await _writeBytesRaw(EscPosCompat.minimalAsciiSelfTest());
+              await _writeBytesRaw(EscPosCompat.channelProbe());
           if (!probeOk) {
             _scanHint = '蓝牙已配对但数据通道未就绪，请断开重连或重启打印机';
             try {
@@ -345,7 +345,7 @@ class BluetoothPrinterService implements PrinterService {
   Future<void> printSelfTest() => _runExclusive(() async {
         await _ensureReady();
         final asciiOk =
-            await _writeBytes(EscPosCompat.minimalAsciiSelfTest());
+            await _writeBytes(EscPosCompat.standardEscPosHelloTest);
         if (!asciiOk) {
           throw StateError(
             '数据发送失败。请确认：\n'

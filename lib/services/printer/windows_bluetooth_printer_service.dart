@@ -61,8 +61,8 @@ class WindowsBluetoothPrinterService implements PrinterService {
     CBR_38400,
   ];
 
-  /// 单块写入上限（蓝牙 SPP 虚拟 COM 建议 ≤512，且不得插入额外字节）。
-  static const _kWriteChunkBytes = 512;
+  /// 单块写入上限（与 Android 一致，适配 ≤146 字节的蓝牙模块缓冲）。
+  static const _kWriteChunkBytes = 128;
 
   /// 蓝牙 SPP 服务 UUID 在 hardwareID 中的特征（00001101 = RFCOMM 串口）。
   static final RegExp _bthenumSpp = RegExp(
@@ -395,7 +395,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
         if (!await _tryOpenPort(portName, baud)) continue;
         if (verifyChannel) {
           final channelOk = await _sendBytes(
-            EscPosCompat.minimalAsciiSelfTest(),
+            EscPosCompat.channelProbe(),
             skipPrepare: true,
           );
           if (!channelOk) {
@@ -622,7 +622,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
   Future<void> printSelfTest() => _runExclusive(() async {
         await _ensureReady();
         // 先发纯 ASCII 最小包（ESC @ + Hello），排除 UTF-16/中文代码页干扰
-        var ok = await _sendBytesResilient(EscPosCompat.minimalAsciiSelfTest());
+        var ok = await _sendBytesResilient(EscPosCompat.standardEscPosHelloTest);
         if (!ok) {
           throw StateError('串口已打开但打印机无反应，请确认连的是「传出」COM 且打印机已开机');
         }
