@@ -1,7 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../models/customer.dart';
 import 'auth_service.dart';
 import 'client_id_service.dart';
 import 'customer_service.dart';

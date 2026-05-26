@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import '../models/team_profile.dart';
 import '../services/auth_session_store.dart';
 import '../services/auth_service.dart';
 import '../services/permission_service.dart';
