@@ -137,7 +137,6 @@ Write-Host '============================================' -ForegroundColor Green
 Write-Host ''
 Write-Host '下一步：' -ForegroundColor Cyan
 Write-Host '  · 校验改动：git diff'
-Write-Host '  · 跑测试：  flutter analyze && flutter test'
-Write-Host '  · 打包：    pwsh tool/build_apk.ps1'
-Write-Host '  · 提交：    git commit -am "chore: release V'$newVersion'"'
+Write-Host '  - run tests: flutter analyze; flutter test'
+Write-Host "  - commit: git commit -am `"release: V$newVersion`""
 Write-Host ''
