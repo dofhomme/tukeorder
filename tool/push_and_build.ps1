@@ -22,9 +22,12 @@ Write-Host ''
 
 if ($Release) {
     Write-Host '[0/4] Bump version' -ForegroundColor Yellow
-    $bumpArgs = @('-Level', $BumpLevel)
-    if ($Notes) { $bumpArgs += @('-Notes', $Notes) }
-    & $bumpScript @bumpArgs
+    # 必须用 hashtable 或显式命名参数；数组 splat 会把 "-Level" 当成 Level 的值
+    if ($Notes) {
+        & $bumpScript -Level $BumpLevel -Notes $Notes
+    } else {
+        & $bumpScript -Level $BumpLevel
+    }
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $verLine = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(.+)$').Matches[0].Groups[1].Value.Trim()
     if (-not $Message -or $Message -eq 'chore: sync local changes to GitHub') {
