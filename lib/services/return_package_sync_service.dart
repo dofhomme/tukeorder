@@ -25,8 +25,9 @@ class ReturnPackageSyncService {
 
   final Dio _dio = PlatformApi.dio();
 
-  /// 防止同一条记录的并发 push 雪崩。
-  static final Set<String> _inflightPush = <String>{};
+  /// 同一 cloud_uid 的 push 串行排队，避免「先 update 后 markHandled」时
+  /// 后一次被跳过、云端仍停留在未处理状态。
+  static final Map<String, Future<void>> _pushChain = {};
 
   /// 整体后台同步是否正在跑（避免短时间重复 pull/push）。
   static bool _fullSyncRunning = false;
@@ -41,9 +42,8 @@ class ReturnPackageSyncService {
 
   /// 同步推送单条到云端。成功后把本地 cloud_dirty 置 0。
   ///
-  /// 若该记录是**软删状态**（deleted_at 不为空）：依然走 POST upsert，
-  /// 让云端记录的 deleted_at 跟着更新，**不**走 delete 接口。
-  /// 这样在用户「移到回收站 → 又恢复」的反复操作下数据不会丢。
+  /// 推送前 **重新读库** 取最新 is_handled / handled_at，避免调用方
+  /// 传入过期的 [pkg] 快照。同一 cloud_uid 串行排队，不会丢后到的修改。
   Future<({bool ok, String? error})> pushOne(ReturnPackage pkg) async {
     if (!await AuthService.instance.isLoggedIn) {
       return (ok: false, error: '未登录');
@@ -53,11 +53,23 @@ class ReturnPackageSyncService {
     if (uid.isEmpty || id == null) {
       return (ok: false, error: '记录缺少 cloud_uid 或本地 id');
     }
-    if (_inflightPush.contains(uid)) {
-      return (ok: true, error: null); // 同 UID 已在飞行中
-    }
-    _inflightPush.add(uid);
+
+    final previous = _pushChain[uid] ?? Future<void>.value();
+    final gate = Completer<void>();
+    _pushChain[uid] = gate.future;
+    await previous;
+
     try {
+      final fresh = await DatabaseService.instance.getReturnPackage(id);
+      if (fresh == null) {
+        return (ok: false, error: '本地记录不存在');
+      }
+      final freshUid = (fresh.cloudUid ?? '').trim();
+      if (freshUid.isEmpty) {
+        return (ok: false, error: '记录缺少 cloud_uid');
+      }
+      final pushedUpdatedAt = fresh.updatedAt.millisecondsSinceEpoch;
+
       final base = await _baseUrl();
       final clientId = await ClientIdService.instance.getOrCreate();
       try {
@@ -65,22 +77,26 @@ class ReturnPackageSyncService {
           '$base/api/v1/team/return-packages',
           data: {
             'clientId': clientId,
-            'cloudUid': uid,
-            'trackingNo': pkg.trackingNo,
-            'carrier': pkg.carrier,
-            'packageCount': pkg.packageCount,
-            'items': pkg.items.map((e) => e.toJson()).toList(),
-            'remark': pkg.remark,
-            'isHandled': pkg.isHandled,
-            'handledAt': pkg.handledAt?.toIso8601String(),
-            'createdAt': pkg.createdAt.toIso8601String(),
-            'updatedAt': pkg.updatedAt.toIso8601String(),
-            'deletedAt': pkg.deletedAt?.toIso8601String(),
+            'cloudUid': freshUid,
+            'trackingNo': fresh.trackingNo,
+            'carrier': fresh.carrier,
+            'packageCount': fresh.packageCount,
+            'items': fresh.items.map((e) => e.toJson()).toList(),
+            'remark': fresh.remark,
+            'isHandled': fresh.isHandled,
+            'handledAt': fresh.handledAt?.toIso8601String(),
+            'createdAt': fresh.createdAt.toIso8601String(),
+            'updatedAt': fresh.updatedAt.toIso8601String(),
+            'deletedAt': fresh.deletedAt?.toIso8601String(),
           },
         );
         final parsed = PlatformApi.parse(resp.data);
         if (parsed.ok) {
-          await DatabaseService.instance.markReturnPackageSynced(id);
+          // 推送过程中若又有新修改（updated_at 变了），不能清 dirty
+          await DatabaseService.instance.markReturnPackageSyncedIfUnchanged(
+            id,
+            expectedUpdatedAtMs: pushedUpdatedAt,
+          );
           return (ok: true, error: null);
         }
         return (ok: false, error: parsed.message);
@@ -88,7 +104,10 @@ class ReturnPackageSyncService {
         return (ok: false, error: PlatformApi.errorMessage(e));
       }
     } finally {
-      _inflightPush.remove(uid);
+      gate.complete();
+      if (identical(_pushChain[uid], gate.future)) {
+        _pushChain.remove(uid);
+      }
     }
   }
 
@@ -304,13 +323,20 @@ class ReturnPackageSyncService {
 
   /// fire-and-forget：业务写操作完成后调一下，把单条同步出去。
   ///
-  /// 任何异常都被吞掉，写操作不依赖云端可达性。
+  /// 走 [pushOne] 串行队列；若期间又有新修改会自动补推。
   void pushAsync(int localId) {
     unawaited(() async {
       try {
         final pkg = await DatabaseService.instance.getReturnPackage(localId);
         if (pkg == null) return;
-        await pushOne(pkg);
+        var r = await pushOne(pkg);
+        // push 期间产生新 dirty（典型：update 后立即 markHandled）时再推一次
+        if (r.ok) {
+          final again = await DatabaseService.instance.getReturnPackage(localId);
+          if (again != null && again.cloudDirty) {
+            await pushOne(again);
+          }
+        }
       } catch (_) {}
     }());
   }

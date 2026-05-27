@@ -100,8 +100,12 @@ class ReturnPackageService {
     final rows = await _db.markReturnPackageHandled(id);
     if (rows > 0) {
       await _ensureCloudUid(id);
-      _sync.pushAsync(id);
       DataChangeNotifier.instance.returnPackages.bump();
+      // 已处理是关键状态，必须 await 推上云（不能仅 fire-and-forget）
+      final pkg = await _db.getReturnPackage(id);
+      if (pkg != null) {
+        await _sync.pushOne(pkg);
+      }
     }
     return rows > 0;
   }

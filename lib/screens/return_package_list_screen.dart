@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../models/return_package.dart';
+import '../services/auth_service.dart';
 import '../services/data_change_notifier.dart';
 import '../services/return_package_service.dart';
+import '../services/return_package_sync_service.dart';
 import '../utils/app_toast.dart';
 import '../utils/chinese_date_picker.dart';
 import '../utils/formatters.dart';
@@ -88,6 +90,13 @@ class _ReturnPackageListScreenState extends State<ReturnPackageListScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
+      if (await AuthService.instance.isLoggedIn) {
+        try {
+          await ReturnPackageSyncService.instance.runFullSync();
+        } catch (_) {
+          // 同步失败仍展示本地缓存
+        }
+      }
       final list = await _service.list(
         filter: _filter,
         keyword: _searchCtrl.text,

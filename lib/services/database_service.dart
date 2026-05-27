@@ -2417,6 +2417,23 @@ class DatabaseService {
     );
   }
 
+  /// 仅当 [updated_at] 仍为推送时的值才清 dirty。
+  ///
+  /// 防止「旧 push 飞行中、本地又 markHandled」时误清 dirty，导致
+  /// 已处理状态永远不上云。
+  Future<int> markReturnPackageSyncedIfUnchanged(
+    int id, {
+    required int expectedUpdatedAtMs,
+  }) async {
+    final db = await database;
+    return db.update(
+      'return_packages',
+      {'cloud_dirty': 0},
+      where: 'id = ? AND updated_at = ?',
+      whereArgs: [id, expectedUpdatedAtMs],
+    );
+  }
+
   /// 云端 → 本地 upsert：按 cloud_uid 匹配；存在则覆盖业务字段并清 dirty；
   /// 不存在则插入（保留传入 cloud_uid + cloud_dirty=0）。
   ///
