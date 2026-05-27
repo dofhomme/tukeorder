@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:io' show exit;
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemNavigator;
 
 import '../config/app_config.dart';
 import '../services/app_version_service.dart';
@@ -196,9 +200,32 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         return;
       }
 
+      // Windows：安装器已启动，必须主动关掉本进程，否则：
+      //   1) 当前更新弹窗会和 Inno Setup 安装器视觉重影（两个顶层窗口叠在一起）；
+      //   2) 旧版 exe 仍被占用，Inno Setup 必须再发 WM_CLOSE 才能写入新版本。
+      if (!kIsWeb && detect.isWindows) {
+        // 保持弹窗到进程被杀掉为止，避免一瞬间露出后面的主界面
+        if (mounted) {
+          setState(() {
+            _progress = 1;
+            _status = '安装程序已启动，正在关闭本程序以便完成安装…';
+          });
+        }
+        AppToast.showGlobal('已启动安装程序，本程序将自动退出');
+        unawaited(Future<void>.delayed(const Duration(milliseconds: 800), () {
+          try {
+            exit(0);
+          } catch (_) {
+            SystemNavigator.pop();
+          }
+        }));
+        return;
+      }
+
+      // Android：系统安装器是独立 Activity，弹窗留着让用户点错时能再次触发
       setState(() {
         _downloading = false;
-        _status = '已打开系统安装界面，请点「安装」完成更新';
+        _status = '已打开系统安装界面，请按系统提示点「安装」完成更新';
       });
     } catch (e) {
       if (!mounted) return;

@@ -1,11 +1,11 @@
 {
-  "version": "1.0.36",
-  "build": 44,
+  "version": "1.0.37",
+  "build": 45,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "强更弹窗增加暂时关闭按钮，防止下载失败把用户挡死",
-  "windowsVersion": "1.0.36",
-  "windowsBuild": 44,
+  "notes": "Windows 下载安装后自动退出当前进程，避免与 Inno Setup 安装窗口重影",
+  "windowsVersion": "1.0.37",
+  "windowsBuild": 45,
   "windowsDownloadUrl": "https://api.imageok.cn/downloads/tukorder-setup.exe",
-  "windowsReleaseNotes": "强更弹窗增加暂时关闭按钮，防止下载失败把用户挡死"
+  "windowsReleaseNotes": "Windows 下载安装后自动退出当前进程，避免与 Inno Setup 安装窗口重影"
 }
