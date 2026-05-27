@@ -126,7 +126,10 @@ class AppUpdateService {
 
   Options _versionRequestOptions() => Options(
         responseType: ResponseType.json,
-        receiveTimeout: const Duration(seconds: 20),
+        // 整体收紧到 6s：版本元数据 JSON 很小，慢于此基本是接口异常，
+        // 留给 GitHub Releases 兜底分支去处理，不应阻塞冷启动 UI。
+        sendTimeout: const Duration(seconds: 4),
+        receiveTimeout: const Duration(seconds: 6),
         headers: {
           'Cache-Control': 'no-cache, no-store',
           'Pragma': 'no-cache',
@@ -156,11 +159,14 @@ class AppUpdateService {
   }
 
   Future<AppUpdateInfo?> _fetchVersionFrom(String base) async {
-    final res = await _dio.get<dynamic>(
-      '$base/api/v1/app/version',
-      queryParameters: {'_t': _cacheBust()},
-      options: _versionRequestOptions(),
-    );
+    // 用 Future.timeout 兜底连接慢的情况（Dio BaseOptions.connectTimeout=25s 太长）
+    final res = await _dio
+        .get<dynamic>(
+          '$base/api/v1/app/version',
+          queryParameters: {'_t': _cacheBust()},
+          options: _versionRequestOptions(),
+        )
+        .timeout(const Duration(seconds: 7));
     return _infoFromBody(res.data);
   }
 
@@ -169,17 +175,19 @@ class AppUpdateService {
     final repo = AppConfig.githubRepo.trim();
     if (repo.isEmpty) return null;
     try {
-      final res = await _dio.get<dynamic>(
-        'https://api.github.com/repos/$repo/releases/latest',
-        queryParameters: {'_t': _cacheBust()},
-        options: _versionRequestOptions().copyWith(
-          headers: {
-            ...?_versionRequestOptions().headers,
-            'User-Agent': 'TukeOrder/${AppConfig.appVersion}',
-            'Accept': 'application/vnd.github+json',
-          },
-        ),
-      );
+      final res = await _dio
+          .get<dynamic>(
+            'https://api.github.com/repos/$repo/releases/latest',
+            queryParameters: {'_t': _cacheBust()},
+            options: _versionRequestOptions().copyWith(
+              headers: {
+                ...?_versionRequestOptions().headers,
+                'User-Agent': 'TukeOrder/${AppConfig.appVersion}',
+                'Accept': 'application/vnd.github+json',
+              },
+            ),
+          )
+          .timeout(const Duration(seconds: 7));
       final body = res.data;
       if (body is! Map) return null;
       final map = Map<String, dynamic>.from(body);

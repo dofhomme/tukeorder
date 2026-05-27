@@ -188,41 +188,36 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
 
         // 冷启动不阻塞等待云端全量同步（后台拉取，避免卡在 5%/22%）
         await _runStep(
-          0.28,
+          0.32,
           '正在验证登录…',
           () => auth.refresh(),
         );
 
         await _runStep(
-          0.52,
+          0.62,
           '正在打开本地数据库…',
           DatabaseService.warmUp,
         );
 
         if (auth.isLoggedIn) {
           await _runStep(
-            0.78,
+            0.88,
             '正在加载店铺与打印设置…',
             _preloadLoggedInSettings,
           );
         }
 
-        if (AppUpdateService.instance.isSupported) {
-          await _runStep(
-            0.92,
-            '正在检查版本更新…',
-            AppUpdateTrigger.runAfterStartup,
-          );
-        }
+        // 注意：版本更新检查改为「进入主界面后异步」执行，避免在网络抖动
+        // 时阻塞 Bootstrap 10+ 秒导致界面卡死。详见 _scheduleStartupTasks。
         _reportProgress(1.0, '加载完成');
-        await Future<void>.delayed(const Duration(milliseconds: 280));
+        await Future<void>.delayed(const Duration(milliseconds: 200));
 
         Future<void>.delayed(const Duration(seconds: 4), () {
           unawaited(Printer.instance.tryAutoReconnect());
         });
       } else {
         await _runStep(
-          0.12,
+          0.18,
           '正在验证登录…',
           () async {
             await Future.wait([
@@ -231,15 +226,9 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
             ]);
           },
         );
-        if (AppUpdateService.instance.isSupported) {
-          await _runStep(
-            0.88,
-            '正在检查版本更新…',
-            AppUpdateTrigger.runAfterStartup,
-          );
-        }
+        // 注意：版本更新检查改为「进入主界面后异步」执行，移动端冷启动同样不阻塞。
         _reportProgress(1.0, '加载完成');
-        await Future<void>.delayed(const Duration(milliseconds: 150));
+        await Future<void>.delayed(const Duration(milliseconds: 120));
         unawaited(Printer.instance.tryAutoReconnect());
       }
     } catch (e, st) {
@@ -273,6 +262,17 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
       Future<void>.delayed(const Duration(seconds: 3), pull);
     } else {
       unawaited(pull());
+    }
+
+    // 进入主界面后再异步检查版本更新，让 UI 先渲染完，避免冷启动被网络阻塞
+    if (AppUpdateService.instance.isSupported) {
+      AppUpdateTrigger.schedule(
+        onStartup: true,
+        // 桌面端晚一点，让 splash 退出动画完成；移动端可以稍快
+        delay: PlatformHelper.isDesktop
+            ? const Duration(milliseconds: 1500)
+            : const Duration(milliseconds: 900),
+      );
     }
   }
 
