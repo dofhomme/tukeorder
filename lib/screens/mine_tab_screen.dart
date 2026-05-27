@@ -10,8 +10,8 @@ import '../providers/sales_sheet_provider.dart';
 import '../services/app_update_service.dart';
 import '../services/app_version_service.dart';
 import '../services/auth_service.dart';
-import '../widgets/app_update_dialog.dart';
 import '../widgets/cloud_sync_action.dart';
+import '../widgets/update_diagnose_dialog.dart';
 import '../services/local_data_reset_service.dart';
 import '../services/shop_settings_service.dart';
 import '../services/team_service.dart';
@@ -306,10 +306,9 @@ class _MineTabScreenState extends State<MineTabScreen> {
                       fontSize: 13,
                     ),
                   ),
-                  onTap: () => AppUpdateDialog.showIfNeeded(
-                        context,
-                        manual: true,
-                      ),
+                  // 始终弹「诊断 + 强制下载」对话框，避免极少数情况下静默判断为
+                  // 已是最新而用户无法知晓。
+                  onTap: () => UpdateDiagnoseDialog.show(context),
                 ),
               _MenuTile(
                 icon: Icons.headset_mic_outlined,

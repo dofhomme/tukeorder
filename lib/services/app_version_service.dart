@@ -13,8 +13,15 @@ class AppVersionService {
   }
 
   /// 每次检查更新前刷新，避免安装新版本后仍读到旧 build。
+  ///
+  /// 极少数 Android 机型 / Web 平台可能抛 PlatformException，此处吞掉以保证
+  /// 「检查更新」流程不会被打断；后续 getter 会回退到 [AppConfig]。
   static Future<void> refresh() async {
-    _pkg = await PackageInfo.fromPlatform();
+    try {
+      _pkg = await PackageInfo.fromPlatform();
+    } catch (_) {
+      _pkg = null;
+    }
   }
 
   static String get versionName => _pkg?.version ?? AppConfig.appVersion;

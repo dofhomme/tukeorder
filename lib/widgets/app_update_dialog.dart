@@ -18,7 +18,18 @@ class AppUpdateDialog {
   AppUpdateDialog._();
 
   /// 同一时刻只允许一个更新弹窗在屏上（避免冷启动+resume 重叠触发）。
-  static bool _dialogOpen = false;
+  /// 用 [DateTime] 而不是 bool：弹窗异常未关时不会卡死整个更新流程。
+  static DateTime? _dialogOpenedAt;
+  static bool get _dialogOpen {
+    final at = _dialogOpenedAt;
+    if (at == null) return false;
+    // 60 秒后强制视为已关闭，避免极少数情况下 finally 没走到导致永久卡死
+    if (DateTime.now().difference(at) > const Duration(seconds: 60)) {
+      _dialogOpenedAt = null;
+      return false;
+    }
+    return true;
+  }
 
   /// 返回 `true` 表示检查流程已结束（无需重试）；`false` 表示应稍后重试（如 Navigator 未就绪）。
   ///
@@ -152,7 +163,7 @@ class AppUpdateDialog {
       return false;
     }
 
-    _dialogOpen = true;
+    _dialogOpenedAt = DateTime.now();
     try {
       await showDialog<void>(
         context: nav.context,
@@ -162,7 +173,7 @@ class AppUpdateDialog {
         builder: (ctx) => _UpdateDialog(info: info!),
       );
     } finally {
-      _dialogOpen = false;
+      _dialogOpenedAt = null;
     }
     return true;
   }

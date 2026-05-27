@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -47,7 +48,18 @@ class AppUpdateService {
     _snoozedThisSession = true;
   }
 
-  final Dio _dio = PlatformApi.dio();
+  /// 版本检查专用 Dio：覆盖 PlatformApi 的 25s connectTimeout，
+  /// 避免 Android DNS 慢/弱网时 _fetchVersionFrom 因 Future.timeout(7s) 抛错被吞，
+  /// 表现为「检查更新没反应」。
+  final Dio _dio = Dio(BaseOptions(
+    connectTimeout: const Duration(seconds: 6),
+    sendTimeout: const Duration(seconds: 6),
+    receiveTimeout: const Duration(seconds: 8),
+    // 版本检查只走 GET，不要全局 Content-Type 触发某些 CDN/WAF 的奇怪拦截。
+    headers: {
+      'Accept': 'application/json',
+    },
+  ));
 
   bool get isSupported {
     if (kIsWeb) return false;
@@ -126,10 +138,9 @@ class AppUpdateService {
 
   Options _versionRequestOptions() => Options(
         responseType: ResponseType.json,
-        // 整体收紧到 6s：版本元数据 JSON 很小，慢于此基本是接口异常，
-        // 留给 GitHub Releases 兜底分支去处理，不应阻塞冷启动 UI。
-        sendTimeout: const Duration(seconds: 4),
-        receiveTimeout: const Duration(seconds: 6),
+        // 不设置 sendTimeout（GET 无 body；Dio 5.x 早期对 GET 的 sendTimeout 有歧义，
+        // 设了反而可能在弱网时被误判超时）。整体由 receiveTimeout + BaseOptions 控制。
+        receiveTimeout: const Duration(seconds: 8),
         headers: {
           'Cache-Control': 'no-cache, no-store',
           'Pragma': 'no-cache',
@@ -159,14 +170,14 @@ class AppUpdateService {
   }
 
   Future<AppUpdateInfo?> _fetchVersionFrom(String base) async {
-    // 用 Future.timeout 兜底连接慢的情况（Dio BaseOptions.connectTimeout=25s 太长）
+    // 整体硬超时：连接 6s + 接收 8s + 缓冲 1s ≈ 9s。设到 10s 给 SSL 握手留余地。
     final res = await _dio
         .get<dynamic>(
           '$base/api/v1/app/version',
           queryParameters: {'_t': _cacheBust()},
           options: _versionRequestOptions(),
         )
-        .timeout(const Duration(seconds: 7));
+        .timeout(const Duration(seconds: 10));
     return _infoFromBody(res.data);
   }
 
@@ -187,7 +198,7 @@ class AppUpdateService {
               },
             ),
           )
-          .timeout(const Duration(seconds: 7));
+          .timeout(const Duration(seconds: 10));
       final body = res.data;
       if (body is! Map) return null;
       final map = Map<String, dynamic>.from(body);
@@ -265,6 +276,9 @@ class AppUpdateService {
         if (best == null || _isNewer(info, best)) {
           best = info;
         }
+      } on TimeoutException {
+        lastError = TimeoutException('$base timed out');
+        lastCheckError = '连接服务器超时：$base';
       } catch (e) {
         lastError = e;
         lastCheckError = PlatformApi.errorMessage(e, baseUrl: base);
