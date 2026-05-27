@@ -7,10 +7,10 @@ class AppConfig {
   static const String appName = '图可开单打印';
 
   /// 当前版本号（语义化版本：主.次.补丁）
-  static const String appVersion = '1.0.35';
+  static const String appVersion = '1.0.36';
 
   /// 兜底构建号（运行时以 [AppVersionService] 读到的安装包为准）
-  static const int buildNumber = 43;
+  static const int buildNumber = 44;
 
   /// 低于此 build 的客户端必须升级（发新版时同步提高，与 buildNumber 一致即可全员强更）
   static const int mandatoryUpdateBuild = 43;

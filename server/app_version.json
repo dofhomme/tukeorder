@@ -1,11 +1,11 @@
 {
-  "version": "1.0.35",
-  "build": 43,
-  "forceUpdate": true,
+  "version": "1.0.36",
+  "build": 44,
+  "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "【必须更新】启动自检+手动检查更新；蓝牙打印收尾走纸；客户同步与订单权限。低于本版本将无法继续使用，请立即安装。",
-  "windowsVersion": "1.0.35",
-  "windowsBuild": 43,
+  "notes": "强更弹窗增加暂时关闭按钮，防止下载失败把用户挡死",
+  "windowsVersion": "1.0.36",
+  "windowsBuild": 44,
   "windowsDownloadUrl": "https://api.imageok.cn/downloads/tukorder-setup.exe",
-  "windowsReleaseNotes": "【必须更新】启动自检+手动检查更新；蓝牙打印收尾走纸；客户同步与订单权限。低于本版本请立即安装。"
+  "windowsReleaseNotes": "强更弹窗增加暂时关闭按钮，防止下载失败把用户挡死"
 }
