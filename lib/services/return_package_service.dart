@@ -117,6 +117,44 @@ class ReturnPackageService {
     return rows > 0;
   }
 
+  /// 批量软删除（移入回收站）。
+  Future<int> softDeleteMany(List<int> ids) async {
+    if (ids.isEmpty) return 0;
+    for (final id in ids) {
+      await _ensureCloudUid(id);
+    }
+    final rows = await _db.softDeleteReturnPackagesByIds(ids);
+    if (rows > 0) {
+      for (final id in ids) {
+        _sync.pushAsync(id);
+      }
+      DataChangeNotifier.instance.returnPackages.bump();
+    }
+    return rows;
+  }
+
+  /// 按登记时间区间批量软删除（含起止日全天；可选当前列表筛选状态）。
+  Future<int> softDeleteByDateRange({
+    required DateTime from,
+    required DateTime to,
+    ReturnPackageFilter filter = ReturnPackageFilter.all,
+  }) async {
+    final ids = await _db.listReturnPackageIdsInRange(
+      from: from,
+      to: to,
+      filter: filter,
+    );
+    return softDeleteMany(ids);
+  }
+
+  /// 预览：时间区间内将删除多少条（不含已软删）。
+  Future<int> countInDateRange({
+    required DateTime from,
+    required DateTime to,
+    ReturnPackageFilter filter = ReturnPackageFilter.all,
+  }) =>
+      _db.countReturnPackages(from: from, to: to, filter: filter);
+
   /// 回收站列表
   Future<List<ReturnPackage>> listTrash() => _db.listTrashedReturnPackages();
 

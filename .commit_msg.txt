@@ -1,0 +1,9 @@
+feat(return-package): 退包登记多选删除 + 按时间批量删除 [V1.0.49+57]
+
+- 列表页：多选模式（工具栏入口 / 长按 / 全选），批量移入回收站
+- 列表页：按起止日期批量删除，尊重当前筛选（全部/待处理/已处理）
+- 单条删除保留（⋮ 菜单 + 原有软删逻辑）
+- DatabaseService：时间区间查询/统计、批量 softDelete
+- ReturnPackageService：softDeleteMany / softDeleteByDateRange，删除后上云
+
+版本 1.0.49+57。

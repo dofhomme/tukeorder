@@ -2118,11 +2118,14 @@ class DatabaseService {
     );
   }
 
-  /// 列表查询：按 [creatorUserId] 过滤创建人；[filter] 控制状态；[keyword] 搜单号/货号。
+  /// 列表查询：按 [creatorUserId] 过滤创建人；[filter] 控制状态；[keyword] 搜单号/货号；
+  /// [from]/[to] 按登记时间（created_at）区间过滤（含起止日全天）。
   Future<List<ReturnPackage>> listReturnPackages({
     int? creatorUserId,
     ReturnPackageFilter filter = ReturnPackageFilter.all,
     String? keyword,
+    DateTime? from,
+    DateTime? to,
     int limit = 500,
   }) async {
     final db = await database;
@@ -2143,6 +2146,16 @@ class DatabaseService {
       case ReturnPackageFilter.all:
         break;
     }
+    if (from != null) {
+      final start = DateTime(from.year, from.month, from.day);
+      where.add('created_at >= ?');
+      args.add(start.millisecondsSinceEpoch);
+    }
+    if (to != null) {
+      final end = DateTime(to.year, to.month, to.day, 23, 59, 59, 999);
+      where.add('created_at <= ?');
+      args.add(end.millisecondsSinceEpoch);
+    }
     final kw = keyword?.trim();
     if (kw != null && kw.isNotEmpty) {
       final like = '%$kw%';
@@ -2158,6 +2171,42 @@ class DatabaseService {
       limit: limit,
     );
     return rows.map(ReturnPackage.fromMap).toList();
+  }
+
+  /// 统计符合筛选条件的活跃退包数量（用于按时间删除前预览）。
+  Future<int> countReturnPackages({
+    ReturnPackageFilter filter = ReturnPackageFilter.all,
+    DateTime? from,
+    DateTime? to,
+  }) async {
+    final db = await database;
+    final where = <String>[_returnPackageActive];
+    final args = <Object?>[];
+    switch (filter) {
+      case ReturnPackageFilter.pending:
+        where.add('is_handled = 0');
+        break;
+      case ReturnPackageFilter.handled:
+        where.add('is_handled = 1');
+        break;
+      case ReturnPackageFilter.all:
+        break;
+    }
+    if (from != null) {
+      final start = DateTime(from.year, from.month, from.day);
+      where.add('created_at >= ?');
+      args.add(start.millisecondsSinceEpoch);
+    }
+    if (to != null) {
+      final end = DateTime(to.year, to.month, to.day, 23, 59, 59, 999);
+      where.add('created_at <= ?');
+      args.add(end.millisecondsSinceEpoch);
+    }
+    final r = await db.rawQuery(
+      'SELECT COUNT(*) AS c FROM return_packages WHERE ${where.join(' AND ')}',
+      args,
+    );
+    return Sqflite.firstIntValue(r) ?? 0;
   }
 
   Future<ReturnPackage?> getReturnPackage(int id) async {
@@ -2200,9 +2249,70 @@ class DatabaseService {
         'updated_at': now,
         'cloud_dirty': 1,
       },
-      where: 'id = ?',
+      where: 'id = ? AND deleted_at IS NULL',
       whereArgs: [id],
     );
+  }
+
+  /// 批量软删除（移入回收站）。
+  Future<int> softDeleteReturnPackagesByIds(List<int> ids) async {
+    if (ids.isEmpty) return 0;
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final placeholders = List.filled(ids.length, '?').join(',');
+    return db.rawUpdate(
+      'UPDATE return_packages SET deleted_at = ?, updated_at = ?, cloud_dirty = 1 '
+      'WHERE id IN ($placeholders) AND deleted_at IS NULL',
+      [now, now, ...ids],
+    );
+  }
+
+  /// 按登记时间区间批量软删除（含起止日全天）。
+  Future<int> softDeleteReturnPackagesInRange({
+    required DateTime from,
+    required DateTime to,
+    ReturnPackageFilter filter = ReturnPackageFilter.all,
+  }) async {
+    final db = await database;
+    final where = <String>[_returnPackageActive];
+    final args = <Object?>[];
+    switch (filter) {
+      case ReturnPackageFilter.pending:
+        where.add('is_handled = 0');
+        break;
+      case ReturnPackageFilter.handled:
+        where.add('is_handled = 1');
+        break;
+      case ReturnPackageFilter.all:
+        break;
+    }
+    final start = DateTime(from.year, from.month, from.day);
+    final end = DateTime(to.year, to.month, to.day, 23, 59, 59, 999);
+    where.add('created_at >= ?');
+    args.add(start.millisecondsSinceEpoch);
+    where.add('created_at <= ?');
+    args.add(end.millisecondsSinceEpoch);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return db.rawUpdate(
+      'UPDATE return_packages SET deleted_at = ?, updated_at = ?, cloud_dirty = 1 '
+      'WHERE ${where.join(' AND ')}',
+      [now, now, ...args],
+    );
+  }
+
+  /// 列出符合时间区间且未软删的退包 id（批量删除后用于上云）。
+  Future<List<int>> listReturnPackageIdsInRange({
+    required DateTime from,
+    required DateTime to,
+    ReturnPackageFilter filter = ReturnPackageFilter.all,
+  }) async {
+    final list = await listReturnPackages(
+      filter: filter,
+      from: from,
+      to: to,
+      limit: 10000,
+    );
+    return list.map((p) => p.id).whereType<int>().toList();
   }
 
   Future<int> countTrashedReturnPackages({int? creatorUserId}) async {
