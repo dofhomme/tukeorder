@@ -94,7 +94,8 @@ class AppUpdateDialog {
     await showDialog<void>(
       context: dialogContext,
       useRootNavigator: true,
-      barrierDismissible: !info.isMandatoryUpdate,
+      // 始终允许点击遮罩关闭；强更场景的「关闭」按钮另有二次确认，避免下载失败时把用户挡死。
+      barrierDismissible: true,
       builder: (ctx) => _UpdateDialog(info: info),
     );
     return true;
@@ -122,6 +123,34 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   void _dismissLater() {
     AppUpdateService.instance.snoozeUntilNextLaunch();
     Navigator.pop(context);
+  }
+
+  Future<void> _dismissMandatory() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('确认暂时关闭？'),
+        content: const Text(
+          '当前版本已停止维护，强烈建议立即更新。\n'
+          '如下载失败，可先关闭后稍后在「我的 → 检查更新」重试，或联系客服获取安装包。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('继续更新'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('暂时关闭'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      AppUpdateService.instance.snoozeUntilNextLaunch();
+      Navigator.pop(context);
+    }
   }
 
   Future<void> _startUpdate() async {
@@ -193,7 +222,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     final mandatory = info.isMandatoryUpdate;
 
     return PopScope(
-      canPop: !mandatory && !_downloading,
+      // 仅在下载中禁止返回，避免误打断；强更也允许返回，但「关闭」按钮会二次确认。
+      canPop: !_downloading,
       child: AlertDialog(
         title: Text(mandatory ? '必须更新到 V${info.version}' : '发现新版本'),
         content: SingleChildScrollView(
@@ -242,7 +272,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               if (mandatory) ...[
                 const SizedBox(height: 12),
                 Text(
-                  '当前版本过低，必须安装 V${info.version} (build ${info.build}) 后才能继续使用（含应用内自动更新、打印与客户同步）。',
+                  '当前版本过低，强烈建议立即安装 V${info.version} (build ${info.build})（含自动更新、打印收尾与客户同步等修复）。'
+                  '\n若下载失败，可点「暂时关闭」稍后在「我的 → 检查更新」重试。',
                   style: TextStyle(color: Colors.orange.shade800, fontSize: 13),
                 ),
               ],
@@ -265,17 +296,17 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           ),
         ),
         actions: [
-          if (!mandatory && !_downloading)
+          if (!_downloading)
             TextButton(
-              onPressed: _dismissLater,
-              child: const Text('稍后再说'),
+              onPressed: mandatory ? _dismissMandatory : _dismissLater,
+              child: Text(mandatory ? '暂时关闭' : '稍后再说'),
             ),
           if (!_downloading)
             FilledButton(
               onPressed: _startUpdate,
               child: Text(inApp ? '下载并安装最新版' : '浏览器下载最新版'),
             ),
-          if (_downloading && !mandatory)
+          if (_downloading)
             const TextButton(
               onPressed: null,
               child: Text('下载中…'),
