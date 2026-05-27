@@ -7,6 +7,8 @@ import '../config/app_colors.dart';
 import '../models/order.dart';
 import '../providers/main_shell_provider.dart';
 import '../providers/sales_sheet_provider.dart';
+import '../services/auth_service.dart';
+import '../services/cloud_sync_queue_service.dart';
 import '../services/data_change_notifier.dart';
 import '../services/database_service.dart';
 import '../services/printer/printer.dart';
@@ -71,7 +73,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
     final now = DateTime.now();
     _rangeTo = DateTime(now.year, now.month, now.day);
     _rangeFrom = _rangeTo.subtract(const Duration(days: 182));
-    _load();
+    _loadWithCloudSync();
     // 任意路径写订单（保存、编辑、履约、回收站操作、云端 pull 完成等）
     // 都会触发 DataChangeNotifier.orders.bump()，此处订阅后自动刷新列表。
     DataChangeNotifier.instance.orders.addListener(_onOrdersChanged);
@@ -116,12 +118,37 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
     }
   }
 
-  Future<void> _load() async {
+  /// 先从云端拉订单再读本地：保证电脑/手机打开「查看订单」看到的是同一份数据。
+  Future<void> _loadWithCloudSync() async {
     if (!mounted) return;
     setState(() {
       _loading = true;
       _loadError = null;
     });
+    if (await AuthService.instance.isLoggedIn) {
+      try {
+        await CloudSyncQueueService.instance.flushPendingOrders();
+        final pull = await TeamService.instance.pullOrdersToLocal();
+        if (!pull.ok && pull.error != null && mounted) {
+          setState(() => _loadError = '云端同步：${pull.error}');
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() => _loadError = '云端同步失败，已显示本地缓存');
+        }
+      }
+    }
+    await _load(showLoading: false);
+  }
+
+  Future<void> _load({bool showLoading = true}) async {
+    if (!mounted) return;
+    if (showLoading) {
+      setState(() {
+        _loading = true;
+        _loadError = null;
+      });
+    }
 
     final range = _effectiveRange();
     final keyword = _searchCtrl.text.trim();
@@ -407,13 +434,13 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_loadError != null) {
-      return _messagePane(_loadError!, onRetry: _load);
+      return _messagePane(_loadError!, onRetry: _loadWithCloudSync);
     }
     if (_groups.isEmpty) {
       return _messagePane('暂无订单');
     }
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: _loadWithCloudSync,
       child: ListView.builder(
         padding: const EdgeInsets.only(bottom: 16),
         itemCount: _groups.length,

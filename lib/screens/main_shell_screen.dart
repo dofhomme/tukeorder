@@ -61,14 +61,14 @@ class _MainShellScreenState extends State<MainShellScreen>
 
   /// App 从后台回前台时尝试一次后台同步。
   ///
-  /// - 节流 60 秒避免频繁切前后台触发抖动；
+  /// - 节流 15 秒：电脑/手机切前后台后尽快对齐云端，又不至于抖动；
   /// - 仅在已登录时执行；
   /// - 始终 fire-and-forget，不阻塞 UI；
   /// - 先 flush 离线订单队列（断网期保存的订单），再走完整 pull。
   void _syncOnResume() {
     final now = DateTime.now();
     if (_lastResumeSyncAt != null &&
-        now.difference(_lastResumeSyncAt!) < const Duration(seconds: 60)) {
+        now.difference(_lastResumeSyncAt!) < const Duration(seconds: 15)) {
       return;
     }
     _lastResumeSyncAt = now;

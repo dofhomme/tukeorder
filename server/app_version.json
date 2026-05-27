@@ -1,11 +1,11 @@
 {
-  "version": "1.0.47",
-  "build": 55,
+  "version": "1.0.48",
+  "build": 56,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "脏单清理与全链路同步收尾：1) 我的页新增「清理空客户脏单」入口（仅老板可见），一键删除本地+云端 customer_name 为空的所有订单与明细；2) 回收站「清空回收站」补漏：批量永删订单时按单号挨条通知云端硬删，商品/分类清空后立即触发 pushCatalog，防止云端残留；3) 全链路写入审计 PASS：保存/打印/退单/库存/分类/历史价/退包/店铺设置/密码全部上云，未来新增脏单已由保存/另存校验前置阻断",
-  "windowsVersion": "1.0.47",
-  "windowsBuild": 55,
+  "notes": "多端数据一致性修复：1) 修复云端拉单时本地已软删同号订单被当成新单重复插入，导致电脑/手机订单列表不一致；2) 员工新增/修改客户现走独立接口 /team/customers/upload 上云（不再被 owner-only 的 prefs 挡住）；3) 打开「查看订单」与下拉刷新会先 flush 离线队列再从云端拉单后显示；4) App 回前台同步节流由 60 秒改为 15 秒，切设备后更快对齐云端",
+  "windowsVersion": "1.0.48",
+  "windowsBuild": 56,
   "windowsDownloadUrl": "https://api.imageok.cn/downloads/tukorder-setup.exe",
-  "windowsReleaseNotes": "脏单清理与全链路同步收尾：1) 我的页新增「清理空客户脏单」（仅老板可见）一键清本地+云端；2) 清空回收站补漏：批量永删订单逐条通知云端硬删；3) 全链路写入入口审计完成，下游已经堵住空客户脏单"
+  "windowsReleaseNotes": "多端数据一致性修复：订单 upsert 去重、员工客户上云、查看订单先拉云端、回前台 15 秒节流同步"
 }

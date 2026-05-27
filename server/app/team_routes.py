@@ -1018,6 +1018,63 @@ def register_team_routes(app, ok, fail):
             conn.close()
         return ok({'saved': True}, '设置已备份到云端')
 
+    @app.route('/api/v1/team/customers/upload', methods=['POST'])
+    @_require_client_user
+    def team_customers_upload(user, ctx, client_id):
+        """同步客户名册（团队共享数据，员工与老板都能调）。
+
+        客户是日常业务的核心实体（增/改/删都发生在前台），如果还是套
+        `_owner_only(prefs)` 那员工那侧的客户变更永远不上云，多端立刻
+        出现"两份不同的客户列表"。这里把 customers 单独拆出一个端点，
+        服务端按 owner_user_id 维度合并到 team_app_prefs.prefs_json 的
+        customers 字段，其它老板设置（打印模板、店铺资料）保持不变。
+        """
+        body = request.get_json(force=True, silent=True) or {}
+        customers = body.get('customers')
+        if not isinstance(customers, list):
+            return fail('需要 customers 数组')
+        if len(customers) > 50_000:
+            return fail('客户数量过多，单次最多 5 万条')
+        # 序列化前先做最小校验：每条至少有 id + name
+        cleaned = []
+        for c in customers:
+            if not isinstance(c, dict):
+                continue
+            cid = (c.get('id') or '').strip() if isinstance(c.get('id'), str) else c.get('id')
+            if not cid:
+                continue
+            cleaned.append(c)
+        owner_id = ctx['ownerUserId']
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    'SELECT prefs_json FROM team_app_prefs WHERE owner_user_id=%s',
+                    (owner_id,),
+                )
+                row = cur.fetchone()
+                base = {}
+                if row and row.get('prefs_json'):
+                    try:
+                        loaded = json.loads(row['prefs_json'])
+                        if isinstance(loaded, dict):
+                            base = loaded
+                    except Exception:
+                        base = {}
+                base['customers'] = cleaned
+                raw = json.dumps(base, ensure_ascii=False)
+                if len(raw) > 2_000_000:
+                    return fail('客户/设置数据过大，请联系客服')
+                cur.execute(
+                    '''INSERT INTO team_app_prefs (owner_user_id, prefs_json)
+                       VALUES (%s,%s)
+                       ON DUPLICATE KEY UPDATE prefs_json=VALUES(prefs_json), updated_at=NOW()''',
+                    (owner_id, raw),
+                )
+        finally:
+            conn.close()
+        return ok({'count': len(cleaned)}, f'已同步 {len(cleaned)} 位客户')
+
     # ============================================================
     # 退包登记同步（V1.0.43+）：团队共享数据
     # - POST   /api/v1/team/return-packages         按 cloud_uid upsert

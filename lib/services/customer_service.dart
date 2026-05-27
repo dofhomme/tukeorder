@@ -1,13 +1,18 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/customer.dart';
 import 'auth_service.dart';
+import 'client_id_service.dart';
 import 'cloud_settings_sync_service.dart';
 import 'database_service.dart';
 import 'permission_service.dart';
+import 'platform_api.dart';
+import 'platform_config_service.dart';
 
 /// 按最近开单时间排序的客户摘要（来自订单表）
 class RecentOrderCustomerInfo {
@@ -26,6 +31,8 @@ class RecentOrderCustomerInfo {
 class CustomerService {
   CustomerService._();
   static final CustomerService instance = CustomerService._();
+
+  final Dio _dio = PlatformApi.dio();
 
   static const _key = 'customers.list';
   static const _recentUsedKey = 'customers.recent_used';
@@ -79,8 +86,47 @@ class CustomerService {
     return list.where((c) => !c.isDeleted).length;
   }
 
+  /// 客户增删改后异步上云。
+  ///
+  /// 旧实现：调 `CloudSettingsSyncService.pushPrintPrefsInBackground` →
+  /// 内部走 `/api/v1/team/prefs` POST → 服务端 `_owner_only` 校验 →
+  /// **员工修改客户永远推不上去**，多端立刻出现不一致。
+  ///
+  /// 新实现：直接走 `/api/v1/team/customers/upload`，团队成员都能调，
+  /// 服务端按 `owner_user_id` 合并 customers 字段，不动老板的打印/店铺
+  /// 设置。
   void _syncCloudInBackground() {
-    CloudSettingsSyncService.instance.pushPrintPrefsInBackground();
+    unawaited(_pushCustomersGuarded());
+  }
+
+  bool _pushing = false;
+  Future<void> _pushCustomersGuarded() async {
+    if (_pushing) return;
+    _pushing = true;
+    try {
+      if (!await AuthService.instance.isLoggedIn) return;
+      final list = await loadAllIncludingDeleted();
+      final base = await PlatformConfigService.instance.getPlatformBaseUrl()
+          ?? PlatformApi.defaultBaseUrl;
+      final clientId = await ClientIdService.instance.getOrCreate();
+      try {
+        await _dio.post<Map<String, dynamic>>(
+          '$base/api/v1/team/customers/upload',
+          data: {
+            'clientId': clientId,
+            'customers': list.map((c) => c.toJson()).toList(),
+          },
+        );
+      } catch (_) {
+        // 单次失败不抛；下次保存或同步会重试
+      }
+      // 同时把老板的 prefs（如果是老板）也按老路径推一份，保持向后兼容
+      if (PermissionService.profile.isOwner) {
+        CloudSettingsSyncService.instance.pushPrintPrefsInBackground();
+      }
+    } finally {
+      _pushing = false;
+    }
   }
 
   Future<List<Customer>> loadTrash() async {

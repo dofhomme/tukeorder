@@ -1332,31 +1332,46 @@ class DatabaseService {
       'return_for_date',
     };
     return db.transaction<int>((txn) async {
+      // 注意：这里**不**带 deleted_at IS NULL 过滤。
+      //
+      // 旧实现：`order_no = ? AND deleted_at IS NULL`
+      //   → 本地软删过的同号订单不会被命中，云端再 push 同 order_no 会被当
+      //   成新单 insert，结果出现两条相同 order_no（一条软删一条活），统计
+      //   /搜索/打印全都错乱。
+      //
+      // 新实现：按 order_no 全表唯一对应一行。命中后：
+      //   - 本地软删 (deleted_at != null)：保持软删状态，但更新云端权威字段
+      //     （履约、明细等）—— 万一用户从回收站还原也能拿到最新数据；
+      //   - 本地 dirty=1：跳过覆盖，让本地等待 push；
+      //   - 否则正常更新。
       final existing = await txn.query(
         'orders',
-        where: 'order_no = ? AND deleted_at IS NULL',
+        columns: ['id', 'cloud_dirty', 'deleted_at'],
+        where: 'order_no = ?',
         whereArgs: [order.orderNo],
         limit: 1,
       );
       final fullMap = order.toMap()..remove('id');
       late final int orderId;
       if (existing.isEmpty) {
-        // 首次落地，按云端写全量（已是云端权威值，标记 dirty=0）
         fullMap['cloud_dirty'] = 0;
         orderId = await txn.insert('orders', fullMap);
       } else {
         orderId = existing.first['id'] as int;
         final dirty = _sqlInt(existing.first['cloud_dirty']);
         if (dirty != 0) {
-          // 本地有未推送的变更，云端不能覆盖；保留本地状态等待 push
           return orderId;
         }
-        // 只更新云端权威字段，写入后保持 dirty=0
+        final localDeletedAt = existing.first['deleted_at'];
         final partial = <String, Object?>{};
         fullMap.forEach((k, v) {
           if (cloudWritable.contains(k)) partial[k] = v;
         });
         partial['cloud_dirty'] = 0;
+        // 本地软删时绝不能把 deleted_at 清掉
+        if (localDeletedAt != null) {
+          partial['deleted_at'] = localDeletedAt;
+        }
         if (partial.isNotEmpty) {
           await txn.update('orders', partial,
               where: 'id = ?', whereArgs: [orderId]);
