@@ -6,7 +6,6 @@ import '../config/app_config.dart';
 import '../providers/auth_provider.dart';
 import '../services/auth_service.dart';
 import '../services/app_version_service.dart';
-import '../utils/app_update_trigger.dart';
 import '../widgets/app_page_ui.dart';
 import '../utils/app_toast.dart';
 
@@ -29,9 +28,6 @@ class _LoginScreenState extends State<LoginScreen> {
   void initState() {
     super.initState();
     _prefillSavedPhone();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      AppUpdateTrigger.schedule(onStartup: true);
-    });
   }
 
   Future<void> _prefillSavedPhone() async {

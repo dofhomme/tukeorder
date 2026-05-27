@@ -37,7 +37,7 @@ class _MainShellScreenState extends State<MainShellScreen>
         PrintPreviewDialog.show(context, preview);
       });
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkUpdateOnLaunch());
+
   }
 
   @override
@@ -50,20 +50,24 @@ class _MainShellScreenState extends State<MainShellScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _checkUpdateOnLaunch();
+      _checkUpdateOnLaunch(fromResume: true);
     }
   }
 
-  /// 进入主界面或从后台回到前台时检查；用户点「稍后」仅影响非启动类检查。
-  void _checkUpdateOnLaunch() {
+  /// 从后台回到前台时检查更新（冷启动已在启动页完成自检）。
+  void _checkUpdateOnLaunch({bool fromResume = false}) {
     if (!AppUpdateService.instance.isSupported || !mounted) return;
+    if (!fromResume && AppUpdateService.coldStartUpdateChecked) return;
     final now = DateTime.now();
     if (_lastAutoUpdateCheck != null &&
         now.difference(_lastAutoUpdateCheck!) < const Duration(seconds: 2)) {
       return;
     }
     _lastAutoUpdateCheck = now;
-    AppUpdateTrigger.schedule(onStartup: true, delay: const Duration(milliseconds: 400));
+    AppUpdateTrigger.schedule(
+      onStartup: fromResume,
+      delay: const Duration(milliseconds: 400),
+    );
   }
 
   @override

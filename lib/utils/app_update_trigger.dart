@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../services/app_update_service.dart';
 import '../widgets/app_update_dialog.dart';
@@ -12,6 +13,42 @@ class AppUpdateTrigger {
 
   static DateTime? _lastRun;
 
+  /// 启动页加载完成后执行（阻塞直到检查结束或更新弹窗关闭）。
+  ///
+  /// 在 [MaterialApp] 已挂载、Navigator 可用后调用；移动端冷启动必走此路径。
+  static Future<void> runAfterStartup() async {
+    if (!AppUpdateService.instance.isSupported) return;
+    if (AppUpdateService.coldStartUpdateChecked) return;
+
+    const maxAttempts = 10;
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(
+          Duration(milliseconds: 300 + attempt * 200),
+        );
+      } else {
+        await Future<void>.delayed(Duration.zero);
+        await SchedulerBinding.instance.endOfFrame;
+      }
+
+      final ctx = rootNavigatorKey.currentContext;
+      if (ctx == null || !ctx.mounted) continue;
+
+      final completed = await AppUpdateDialog.showIfNeeded(
+        ctx,
+        onStartup: true,
+        manual: false,
+      );
+      if (completed) {
+        AppUpdateService.coldStartUpdateChecked = true;
+        return;
+      }
+    }
+
+    // 网络暂不可用也标记已尝试，避免登录页立刻重复；回前台仍会再检
+    AppUpdateService.coldStartUpdateChecked = true;
+  }
+
   static void schedule({
     bool onStartup = false,
     bool manual = false,
@@ -20,8 +57,11 @@ class AppUpdateTrigger {
   }) {
     if (!AppUpdateService.instance.isSupported) return;
 
+    if (onStartup && AppUpdateService.coldStartUpdateChecked) {
+      return;
+    }
+
     final now = DateTime.now();
-    // 仅对非启动、非手动的重复调度做防抖；启动检查与「检查更新」必须执行。
     if (!manual &&
         !onStartup &&
         _lastRun != null &&
@@ -61,17 +101,17 @@ class AppUpdateTrigger {
         continue;
       }
 
-      await AppUpdateDialog.showIfNeeded(
+      final completed = await AppUpdateDialog.showIfNeeded(
         ctx,
         manual: manual,
         onStartup: onStartup,
       );
-
-      final service = AppUpdateService.instance;
-      final done = manual ||
-          service.lastCheckError == null ||
-          service.lastFetchedRemote != null;
-      if (done) return;
+      if (completed) {
+        if (onStartup) {
+          AppUpdateService.coldStartUpdateChecked = true;
+        }
+        return;
+      }
     }
   }
 

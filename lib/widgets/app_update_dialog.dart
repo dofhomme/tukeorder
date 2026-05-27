@@ -13,7 +13,8 @@ import '../utils/app_toast.dart' show AppToast, rootNavigatorKey;
 class AppUpdateDialog {
   AppUpdateDialog._();
 
-  static Future<void> showIfNeeded(
+  /// 返回 `true` 表示检查流程已结束（无需重试）；`false` 表示应稍后重试（如 Navigator 未就绪）。
+  static Future<bool> showIfNeeded(
     BuildContext context, {
     bool manual = false,
     bool onStartup = false,
@@ -23,7 +24,7 @@ class AppUpdateDialog {
       if (manual && context.mounted) {
         _toast(context, '当前平台无需检查 APK 更新');
       }
-      return;
+      return true;
     }
 
     await AppVersionService.refresh();
@@ -64,7 +65,8 @@ class AppUpdateDialog {
           err != null && err.isNotEmpty ? err : '检查失败，请稍后重试',
         );
       }
-      return;
+      // 启动自检：网络失败时稍后重试
+      return manual;
     }
 
     if (!info.isNewerThanInstalled()) {
@@ -77,16 +79,16 @@ class AppUpdateDialog {
           '若 GitHub 已发新版但此处仍是旧号，请确认 CI 已部署到 api.imageok.cn',
         );
       }
-      return;
+      return true;
     }
 
     if (!manual &&
         !await service.shouldShowPrompt(info, onStartup: onStartup)) {
-      return;
+      return true;
     }
 
     final dialogContext = rootNavigatorKey.currentContext ?? context;
-    if (!dialogContext.mounted) return;
+    if (!dialogContext.mounted) return false;
 
     await showDialog<void>(
       context: dialogContext,
@@ -94,6 +96,7 @@ class AppUpdateDialog {
       barrierDismissible: false,
       builder: (ctx) => _UpdateDialog(info: info),
     );
+    return true;
   }
 
   static void _toast(BuildContext context, String msg) {

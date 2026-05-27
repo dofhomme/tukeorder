@@ -33,9 +33,13 @@ class AppUpdateService {
   /// 最近一次成功读到的远端版本（诊断用）。
   AppUpdateInfo? lastFetchedRemote;
 
+  /// 冷启动页是否已完成版本自检（避免登录页/主页重复弹窗）。
+  static bool coldStartUpdateChecked = false;
+
   /// 新一次冷启动时调用（在 [main] 里）。
   static void resetForNewLaunch() {
     _snoozedThisSession = false;
+    coldStartUpdateChecked = false;
   }
 
   /// 用户选择稍后再说：仅当前这次使用期间不再弹窗。

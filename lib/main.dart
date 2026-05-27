@@ -30,6 +30,7 @@ import 'services/printer/printer.dart';
 import 'services/shop_settings_service.dart';
 import 'utils/app_messenger.dart';
 import 'utils/app_toast.dart';
+import 'utils/app_update_trigger.dart';
 import 'utils/platform_helper.dart';
 import 'utils/window_title.dart';
 
@@ -206,6 +207,13 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
           );
         }
 
+        if (AppUpdateService.instance.isSupported) {
+          await _runStep(
+            0.92,
+            '正在检查版本更新…',
+            AppUpdateTrigger.runAfterStartup,
+          );
+        }
         _reportProgress(1.0, '加载完成');
         await Future<void>.delayed(const Duration(milliseconds: 280));
 
@@ -223,6 +231,13 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
             ]);
           },
         );
+        if (AppUpdateService.instance.isSupported) {
+          await _runStep(
+            0.88,
+            '正在检查版本更新…',
+            AppUpdateTrigger.runAfterStartup,
+          );
+        }
         _reportProgress(1.0, '加载完成');
         await Future<void>.delayed(const Duration(milliseconds: 150));
         unawaited(Printer.instance.tryAutoReconnect());
