@@ -12,6 +12,7 @@ from .db import get_conn
 _shop_logo_column_ready = False
 _order_fulfillment_ready = False
 _return_packages_ready = False
+_user_prices_ready = False
 
 
 def _ensure_return_packages_table():
@@ -83,9 +84,65 @@ def _ensure_order_fulfillment_columns():
                        ADD COLUMN delivery_photo_base64 MEDIUMTEXT NULL AFTER tracking_nos,
                        ADD COLUMN fulfillment_updated_at DATETIME NULL AFTER delivery_photo_base64''',
                 )
+            # 退单语义列：单独检测，兼容已经跑过履约迁移但还没有退单列的部署
+            cur.execute(
+                '''SELECT COUNT(*) AS c FROM information_schema.columns
+                   WHERE table_schema = DATABASE()
+                     AND table_name = 'team_orders'
+                     AND column_name = 'is_return' ''',
+            )
+            if not cur.fetchone()['c']:
+                cur.execute(
+                    '''ALTER TABLE team_orders
+                       ADD COLUMN is_return TINYINT NOT NULL DEFAULT 0
+                         COMMENT '是否退单' AFTER fulfillment_updated_at,
+                       ADD COLUMN return_for_date DATETIME NULL
+                         COMMENT '退单回填的目标日期' AFTER is_return''',
+                )
     finally:
         conn.close()
     _order_fulfillment_ready = True
+
+
+def _ensure_user_prices_table():
+    """线上库自动建 team_user_product_prices 表（个人历史价跨设备同步）。
+
+    设计：
+    - 按 user_id 隔离（同一手机号在多设备登录会看到同一份记忆价）。
+    - 强 PK = (user_id, product_code)，与本地 user_product_prices 等价。
+    - owner_user_id 仅用于按团队删除（用户被踢出团队时清理）。
+    """
+    global _user_prices_ready
+    if _user_prices_ready:
+        return
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                '''SELECT COUNT(*) AS c FROM information_schema.tables
+                   WHERE table_schema = DATABASE()
+                     AND table_name = 'team_user_product_prices' ''',
+            )
+            if not cur.fetchone()['c']:
+                cur.execute(
+                    '''CREATE TABLE team_user_product_prices (
+                        id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                        owner_user_id   BIGINT UNSIGNED NOT NULL,
+                        user_id         BIGINT UNSIGNED NOT NULL,
+                        product_code    VARCHAR(64) NOT NULL,
+                        price           DECIMAL(14,4) NOT NULL,
+                        client_updated_at DATETIME NULL,
+                        created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                        UNIQUE KEY uk_user_code (user_id, product_code),
+                        KEY idx_owner_user (owner_user_id, user_id),
+                        CONSTRAINT fk_tupp_owner FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE,
+                        CONSTRAINT fk_tupp_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                       ) ENGINE=InnoDB COMMENT='个人客户历史价（按 user_id 隔离）' ''',
+                )
+    finally:
+        conn.close()
+    _user_prices_ready = True
 
 
 def _ensure_shop_logo_column():
@@ -632,6 +689,11 @@ def register_team_routes(app, ok, fail):
         is_paid = 1 if body.get('isPaid') in (True, 1, '1', 'true') else 0
         is_shipped = 1 if body.get('isShipped') in (True, 1, '1', 'true') else 0
         is_delivered = 1 if body.get('isDelivered') in (True, 1, '1', 'true') else 0
+        is_return = 1 if body.get('isReturn') in (True, 1, '1', 'true') else 0
+        return_for_date = body.get('returnForDate')
+        if return_for_date is not None:
+            s = str(return_for_date).strip()
+            return_for_date = s if s else None
         tracking_nos = body.get('trackingNos')
         if tracking_nos is not None and not isinstance(tracking_nos, str):
             tracking_nos = json.dumps(tracking_nos, ensure_ascii=False)
@@ -649,8 +711,9 @@ def register_team_routes(app, ok, fail):
                         order_no, customer_name, customer_phone, remark,
                         total_amount, total_quantity, items_json,
                         is_paid, is_shipped, is_delivered, tracking_nos,
-                        delivery_photo_base64, fulfillment_updated_at, created_at)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                        delivery_photo_base64, fulfillment_updated_at,
+                        is_return, return_for_date, created_at)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                        ON DUPLICATE KEY UPDATE
                          customer_name=VALUES(customer_name),
                          customer_phone=VALUES(customer_phone),
@@ -663,7 +726,9 @@ def register_team_routes(app, ok, fail):
                          is_delivered=VALUES(is_delivered),
                          tracking_nos=VALUES(tracking_nos),
                          delivery_photo_base64=IF(%s, NULL, COALESCE(VALUES(delivery_photo_base64), delivery_photo_base64)),
-                         fulfillment_updated_at=VALUES(fulfillment_updated_at)''',
+                         fulfillment_updated_at=VALUES(fulfillment_updated_at),
+                         is_return=VALUES(is_return),
+                         return_for_date=VALUES(return_for_date)''',
                     (
                         owner_id, user['id'], user['phone'], ctx.get('displayName'),
                         order_no,
@@ -674,6 +739,7 @@ def register_team_routes(app, ok, fail):
                         is_paid, is_shipped, is_delivered, tracking_nos,
                         None if clear_photo else delivery_b64,
                         now,
+                        is_return, return_for_date,
                         body.get('createdAt') or now,
                         1 if clear_photo else 0,
                     ),
@@ -702,6 +768,9 @@ def register_team_routes(app, ok, fail):
             'hasDeliveryPhoto': bool(r.get('delivery_photo_base64')),
             'fulfillmentUpdatedAt': r['fulfillment_updated_at'].isoformat()
             if r.get('fulfillment_updated_at') else None,
+            'isReturn': bool(r.get('is_return')),
+            'returnForDate': r['return_for_date'].isoformat()
+            if r.get('return_for_date') else None,
         }
         if full:
             raw = r.get('items_json')
@@ -725,6 +794,21 @@ def register_team_routes(app, ok, fail):
         _ensure_order_fulfillment_columns()
         owner_id = ctx['ownerUserId']
         full = (request.args.get('full') or '').strip() in ('1', 'true', 'yes')
+        # 分页：默认每页 500 条；最大允许 1000；offset 用于客户端循环拉取
+        try:
+            limit = int(request.args.get('limit') or 500)
+        except (TypeError, ValueError):
+            limit = 500
+        try:
+            offset = int(request.args.get('offset') or 0)
+        except (TypeError, ValueError):
+            offset = 0
+        if limit <= 0:
+            limit = 500
+        if limit > 1000:
+            limit = 1000
+        if offset < 0:
+            offset = 0
         conn = get_conn()
         try:
             with conn.cursor() as cur:
@@ -732,14 +816,16 @@ def register_team_routes(app, ok, fail):
                     cur.execute(
                         '''SELECT * FROM team_orders
                            WHERE owner_user_id=%s AND creator_user_id=%s
-                           ORDER BY created_at DESC LIMIT 500''',
-                        (owner_id, user['id']),
+                           ORDER BY created_at DESC
+                           LIMIT %s OFFSET %s''',
+                        (owner_id, user['id'], limit, offset),
                     )
                 else:
                     cur.execute(
                         '''SELECT * FROM team_orders WHERE owner_user_id=%s
-                           ORDER BY created_at DESC LIMIT 500''',
-                        (owner_id,),
+                           ORDER BY created_at DESC
+                           LIMIT %s OFFSET %s''',
+                        (owner_id, limit, offset),
                     )
                 rows = cur.fetchall()
         finally:
@@ -994,6 +1080,80 @@ def register_team_routes(app, ok, fail):
         finally:
             conn.close()
         return ok([_return_package_row(r) for r in rows])
+
+    # ============================================================
+    # 个人客户历史价同步（V1.0.45+）
+    # - POST /api/v1/team/user-prices  body: { clientId, prices: [...] }
+    # - GET  /api/v1/team/user-prices?clientId=xxx  返回当前用户的所有历史价
+    # 按 user['id'] 强隔离：员工不会看到老板或同事的记忆价
+    # ============================================================
+
+    @app.route('/api/v1/team/user-prices', methods=['POST'])
+    @_require_client_user
+    def team_user_prices_upload(user, ctx, client_id):
+        _ensure_user_prices_table()
+        body = request.get_json(force=True, silent=True) or {}
+        prices = body.get('prices')
+        if not isinstance(prices, list):
+            return fail('需要 prices 数组')
+        owner_id = ctx['ownerUserId']
+        saved = 0
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                for item in prices:
+                    if not isinstance(item, dict):
+                        continue
+                    code = (item.get('productCode') or item.get('product_code') or '').strip()
+                    if not code:
+                        continue
+                    try:
+                        price = float(item.get('price'))
+                    except (TypeError, ValueError):
+                        continue
+                    client_upd = _parse_client_dt(item.get('updatedAt') or item.get('updated_at'))
+                    cur.execute(
+                        '''INSERT INTO team_user_product_prices
+                           (owner_user_id, user_id, product_code, price, client_updated_at)
+                           VALUES (%s,%s,%s,%s,%s)
+                           ON DUPLICATE KEY UPDATE
+                             owner_user_id=VALUES(owner_user_id),
+                             price=VALUES(price),
+                             client_updated_at=VALUES(client_updated_at)''',
+                        (owner_id, user['id'], code, price, client_upd),
+                    )
+                    saved += 1
+        finally:
+            conn.close()
+        return ok({'saved': saved}, '历史价已同步')
+
+    @app.route('/api/v1/team/user-prices')
+    @_require_client_user
+    def team_user_prices_list(user, ctx, client_id):
+        _ensure_user_prices_table()
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    '''SELECT product_code, price, client_updated_at, updated_at
+                       FROM team_user_product_prices
+                       WHERE user_id=%s
+                       ORDER BY COALESCE(client_updated_at, updated_at) DESC
+                       LIMIT 5000''',
+                    (user['id'],),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        result = []
+        for r in rows:
+            ts = r.get('client_updated_at') or r.get('updated_at')
+            result.append({
+                'productCode': r['product_code'],
+                'price': float(r['price']),
+                'updatedAt': ts.isoformat() if ts else None,
+            })
+        return ok(result)
 
     @app.route('/api/v1/team/return-packages/delete', methods=['POST'])
     @_require_client_user

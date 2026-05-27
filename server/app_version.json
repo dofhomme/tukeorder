@@ -1,11 +1,11 @@
 {
-  "version": "1.0.44",
-  "build": 52,
+  "version": "1.0.45",
+  "build": 53,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "实时同步重大修复：1) 员工/老板下单或履约后「查看订单」Tab 立即刷新，无需重启或下拉；2) pull 云端前先 flush 本地未推送的订单，杜绝刚改完被云端旧数据覆盖；3) App 从后台回前台自动后台拉云端+重推离线队列（节流 60s）；4) 回收站恢复订单/商品时自动重推云端，避免「本机有云端没有」；5) 老板软删商品后立即重推目录，避免下次 pull 时已删商品复活",
-  "windowsVersion": "1.0.44",
-  "windowsBuild": 52,
+  "notes": "生产上线收尾包：1) 订单/分类引入 cloud_dirty 标记，pull 不再覆盖本地未推送的修改（防履约/明细丢失）；2) 退单字段 isReturn / returnForDate 接入云端同步，跨设备语义不再丢失；3) 订单列表分页拉取，突破服务端 500 条上限，大单量团队全量可达；4) 个人客户历史价（user_product_prices）跨设备双向同步，按 user_id 强隔离；5) 清理遗留未启用的 CreateOrderScreen 代码",
+  "windowsVersion": "1.0.45",
+  "windowsBuild": 53,
   "windowsDownloadUrl": "https://api.imageok.cn/downloads/tukorder-setup.exe",
-  "windowsReleaseNotes": "实时同步重大修复：1) 员工/老板下单或履约后「查看订单」Tab 立即刷新，无需重启或下拉；2) pull 云端前先 flush 本地未推送的订单，杜绝刚改完被云端旧数据覆盖；3) App 从后台回前台自动后台拉云端+重推离线队列（节流 60s）；4) 回收站恢复订单/商品时自动重推云端；5) 老板软删商品后立即重推目录，避免下次 pull 时已删商品复活"
+  "windowsReleaseNotes": "生产上线收尾包：1) 订单/分类引入 cloud_dirty 标记，pull 不再覆盖本地未推送的修改；2) 退单字段 isReturn / returnForDate 接入云端同步；3) 订单列表分页拉取突破 500 条上限；4) 个人客户历史价跨设备双向同步；5) 清理遗留代码"
 }

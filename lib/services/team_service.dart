@@ -28,6 +28,7 @@ import 'cloud_sync_queue_service.dart';
 import 'data_change_notifier.dart';
 import 'delivery_photo_storage.dart';
 import 'return_package_sync_service.dart';
+import 'user_price_sync_service.dart';
 
 /// 团队：成员管理、云端同步商品/店铺/订单。
 class TeamService {
@@ -430,6 +431,10 @@ class TeamService {
           'trackingNos': TrackingNosCodec.toDb(order.trackingNos),
           if (deliveryB64 != null) 'deliveryPhotoBase64': deliveryB64,
           if (clearPhoto) 'clearDeliveryPhoto': true,
+          // 退单语义：本地有列已久（DB v9），现补入云端同步
+          'isReturn': order.isReturn,
+          if (order.returnForDate != null)
+            'returnForDate': order.returnForDate!.toIso8601String(),
           'items': order.items
               .map((it) => {
                     'productCode': it.productCode,
@@ -444,6 +449,11 @@ class TeamService {
         },
       );
       final parsed = PlatformApi.parse(resp.data);
+      if (parsed.ok) {
+        // 上传成功才清 dirty，否则保留等待下次 flush 重试
+        await DatabaseService.instance
+            .markOrderSyncedByOrderNo(order.orderNo);
+      }
       return (ok: parsed.ok, error: parsed.ok ? null : parsed.message);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e));
@@ -495,6 +505,8 @@ class TeamService {
     } else if (trackingRaw is List) {
       trackingNos = trackingRaw.map((e) => e.toString()).toList();
     }
+    final isReturnRaw = m['isReturn'] ?? m['is_return'];
+    final returnForDateRaw = m['returnForDate'] ?? m['return_for_date'];
     return Order(
       orderNo: orderNo,
       customerName: m['customerName'] as String? ?? m['customer_name'] as String?,
@@ -520,6 +532,13 @@ class TeamService {
           m['isDelivered'] == true || JsonCoercion.toInt(m['isDelivered']) == 1,
       trackingNos: trackingNos,
       deliveryPhotoPath: deliveryPhotoPath,
+      // 兼容旧服务端：未返回 isReturn 字段时按 false 处理
+      isReturn: isReturnRaw == true || JsonCoercion.toInt(isReturnRaw) == 1,
+      returnForDate: returnForDateRaw == null
+          ? null
+          : (returnForDateRaw.toString().trim().isEmpty
+              ? null
+              : _parseCloudDateTime(returnForDateRaw)),
       items: items,
     );
   }
@@ -527,38 +546,58 @@ class TeamService {
   Future<({bool ok, String? error, int count})> pullOrdersToLocal() async {
     final base = await _baseUrl();
     final clientId = await ClientIdService.instance.getOrCreate();
+    // 分页：服务端单次最多返回 500 条；循环拉取直到拉不满一页或达到上限。
+    // 上限 maxPages 防御性兜底，避免坏服务端返回非递减分页让客户端死循环。
+    const pageSize = 500;
+    const maxPages = 50; // 总上限 25000 条已超出任何团队的实际订单量
+    var count = 0;
+    String? lastItemError;
     try {
-      final resp = await _dio.get<Map<String, dynamic>>(
-        '$base/api/v1/team/orders',
-        queryParameters: {'clientId': clientId, 'full': '1'},
-      );
-      final parsed = PlatformApi.parse(resp.data);
-      if (!parsed.ok) {
-        return (ok: false, error: parsed.message, count: 0);
-      }
-      var count = 0;
-      String? lastItemError;
-      for (final item in PlatformApi.asList(parsed.data)) {
-        if (item is! Map) continue;
-        try {
-          final map = Map<String, dynamic>.from(item);
-          String? photoPath;
-          final b64 = map['deliveryPhotoBase64']?.toString();
-          if (b64 != null && b64.isNotEmpty) {
-            final orderNo =
-                (map['orderNo'] ?? map['order_no'] ?? '').toString();
-            photoPath = await DeliveryPhotoStorage.instance
-                .saveFromBase64(b64, orderNo);
+      for (var page = 0; page < maxPages; page++) {
+        final resp = await _dio.get<Map<String, dynamic>>(
+          '$base/api/v1/team/orders',
+          queryParameters: {
+            'clientId': clientId,
+            'full': '1',
+            'limit': '$pageSize',
+            'offset': '${page * pageSize}',
+          },
+        );
+        final parsed = PlatformApi.parse(resp.data);
+        if (!parsed.ok) {
+          // 首页失败按错误返回，否则把已拉到的算成功
+          if (page == 0) {
+            return (ok: false, error: parsed.message, count: 0);
           }
-          final order = _orderFromCloudJson(map, deliveryPhotoPath: photoPath);
-          if (order == null) continue;
-          await DatabaseService.instance.upsertOrderFromCloud(order);
-          count++;
-        } catch (e) {
-          lastItemError = PlatformApi.errorMessage(e);
+          lastItemError = parsed.message;
+          break;
         }
+        final list = PlatformApi.asList(parsed.data);
+        if (list.isEmpty) break;
+        for (final item in list) {
+          if (item is! Map) continue;
+          try {
+            final map = Map<String, dynamic>.from(item);
+            String? photoPath;
+            final b64 = map['deliveryPhotoBase64']?.toString();
+            if (b64 != null && b64.isNotEmpty) {
+              final orderNo =
+                  (map['orderNo'] ?? map['order_no'] ?? '').toString();
+              photoPath = await DeliveryPhotoStorage.instance
+                  .saveFromBase64(b64, orderNo);
+            }
+            final order =
+                _orderFromCloudJson(map, deliveryPhotoPath: photoPath);
+            if (order == null) continue;
+            await DatabaseService.instance.upsertOrderFromCloud(order);
+            count++;
+          } catch (e) {
+            lastItemError = PlatformApi.errorMessage(e);
+          }
+        }
+        // 不满一页说明已到末页
+        if (list.length < pageSize) break;
       }
-      // 拉云端订单成功后通知所有订单列表订阅者刷新
       if (count > 0) {
         DataChangeNotifier.instance.orders.bump();
       }
@@ -655,6 +694,20 @@ class TeamService {
     } else if (returnPkg.error != null) {
       // 退包同步失败不阻断主流程：旧 API（404）或网络断都只记警告
       warnings.add('退包同步：${returnPkg.error}');
+    }
+
+    // 个人客户历史价：跨设备同步（按 user_id 隔离，只拉自己的）
+    final userPrice = await UserPriceSyncService.instance.runFullSync();
+    if (userPrice.ok) {
+      if (userPrice.pushed > 0 || userPrice.pulled > 0) {
+        final tags = <String>[];
+        if (userPrice.pushed > 0) tags.add('上传 ${userPrice.pushed}');
+        if (userPrice.pulled > 0) tags.add('下载 ${userPrice.pulled}');
+        parts.add('客户历史价（${tags.join('、')}）');
+      }
+    } else if (userPrice.error != null) {
+      // 旧服务端没这个接口时不阻断主流程
+      warnings.add('客户历史价：${userPrice.error}');
     }
 
     final customerSync =

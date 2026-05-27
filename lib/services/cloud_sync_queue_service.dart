@@ -58,13 +58,26 @@ class CloudSyncQueueService {
 
   Future<int> pendingCount() async => (await _loadPending()).length;
 
-  /// 上传本地待同步订单（登录后、启动后、手动同步后调用）
+  /// 上传本地待同步订单（登录后、启动后、手动同步后调用）。
+  ///
+  /// 来源有两类（求并集）：
+  /// 1) SharedPreferences 离线队列（保存订单时上传失败被 enqueue）
+  /// 2) SQLite orders 表中 `cloud_dirty=1` 的所有订单（履约修改、
+  ///    回收站操作等也算未同步）
+  ///
+  /// 队列保留是为了兼容 v13 及更早；新版主要依赖 cloud_dirty。
+  /// 上传成功后既清队列也清 dirty（在 uploadOrderDirect 内）。
   Future<({int synced, String? lastError})> flushPendingOrders() async {
     if (_flushing) return (synced: 0, lastError: null);
     if (!await AuthService.instance.isLoggedIn) {
       return (synced: 0, lastError: '未登录');
     }
     final pending = await _loadPending();
+    // 追加所有本地 dirty 订单单号（去重）
+    final dirty = await DatabaseService.instance.listDirtyOrders(limit: 500);
+    for (final o in dirty) {
+      pending.add(o.orderNo);
+    }
     if (pending.isEmpty) return (synced: 0, lastError: null);
 
     _flushing = true;

@@ -44,7 +44,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const _dbVersion = 13;
+  static const _dbVersion = 15;
 
   static const _activeOnly = 'deleted_at IS NULL';
 
@@ -201,10 +201,13 @@ class DatabaseService {
         tracking_no TEXT,
         tracking_nos TEXT,
         is_return INTEGER NOT NULL DEFAULT 0,
-        return_for_date INTEGER
+        return_for_date INTEGER,
+        cloud_dirty INTEGER NOT NULL DEFAULT 1
       )
     ''');
     await db.execute('CREATE INDEX idx_orders_created ON orders(created_at)');
+    await db.execute(
+        'CREATE INDEX idx_orders_dirty ON orders(cloud_dirty)');
 
     await db.execute('''
       CREATE TABLE order_items (
@@ -230,11 +233,14 @@ class DatabaseService {
         sort_order INTEGER NOT NULL DEFAULT 0,
         server_id INTEGER,
         updated_at INTEGER NOT NULL,
-        deleted_at INTEGER
+        deleted_at INTEGER,
+        cloud_dirty INTEGER NOT NULL DEFAULT 1
       )
     ''');
     await db.execute(
         'CREATE INDEX idx_product_categories_sort ON product_categories(sort_order, name)');
+    await db.execute(
+        'CREATE INDEX idx_product_categories_dirty ON product_categories(cloud_dirty)');
     await _createStockMovementsTable(db);
     await _createUserProductPricesTable(db);
     await _createReturnPackagesTable(db);
@@ -306,9 +312,12 @@ class DatabaseService {
         product_code TEXT NOT NULL,
         price REAL NOT NULL,
         updated_at INTEGER NOT NULL,
+        cloud_dirty INTEGER NOT NULL DEFAULT 1,
         PRIMARY KEY (user_key, product_code)
       )
     ''');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_user_prices_dirty ON user_product_prices(cloud_dirty)');
   }
 
   Future<void> _createStockMovementsTable(Database db) async {
@@ -416,6 +425,47 @@ class DatabaseService {
       // 但唯一索引仍需补，所以 v13 迁移幂等执行即可。
       await _upgradeReturnPackagesToV13(db);
     }
+    if (oldV < 14) {
+      // 给 orders / product_categories 加 cloud_dirty：
+      // 防止本地刚改但还没推送的订单/分类被 pull 时的云端旧数据覆盖。
+      await _upgradeAddCloudDirtyToV14(db);
+    }
+    if (oldV < 15) {
+      // 给 user_product_prices 加 cloud_dirty + 索引，准备上云
+      await _upgradeUserPricesToV15(db);
+    }
+  }
+
+  Future<void> _upgradeUserPricesToV15(DatabaseExecutor db) async {
+    final cols = await db.rawQuery('PRAGMA table_info(user_product_prices)');
+    final colNames = cols.map((r) => (r['name'] as String?) ?? '').toSet();
+    if (!colNames.contains('cloud_dirty')) {
+      await db.execute(
+        'ALTER TABLE user_product_prices ADD COLUMN cloud_dirty INTEGER NOT NULL DEFAULT 1',
+      );
+    }
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_user_prices_dirty ON user_product_prices(cloud_dirty)',
+    );
+  }
+
+  /// v14：给 orders + product_categories 增加 cloud_dirty 列（带索引）。
+  Future<void> _upgradeAddCloudDirtyToV14(DatabaseExecutor db) async {
+    for (final table in ['orders', 'product_categories']) {
+      final cols = await db.rawQuery('PRAGMA table_info($table)');
+      final colNames =
+          cols.map((r) => (r['name'] as String?) ?? '').toSet();
+      if (!colNames.contains('cloud_dirty')) {
+        await db.execute(
+          'ALTER TABLE $table ADD COLUMN cloud_dirty INTEGER NOT NULL DEFAULT 1',
+        );
+      }
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_${table}_dirty ON $table(cloud_dirty)',
+      );
+    }
+    // 历史数据默认 dirty=1，下次上传/同步会被推到云端；如果已经在云端
+    // 也无所谓（upsert 幂等）。
   }
 
   Future<void> _importCategoriesFromProductsInDb(Database db) async {
@@ -562,6 +612,7 @@ class DatabaseService {
         'name': name.trim(),
         'sort_order': 0,
         'updated_at': now.millisecondsSinceEpoch,
+        'cloud_dirty': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.abort,
     );
@@ -580,6 +631,7 @@ class DatabaseService {
         {
           'name': newName.trim(),
           'updated_at': DateTime.now().millisecondsSinceEpoch,
+          'cloud_dirty': 1,
         },
         where: 'id = ?',
         whereArgs: [id],
@@ -603,6 +655,7 @@ class DatabaseService {
         'deleted_at': now,
         'name': TrashKeyHelper.encode(id, name),
         'updated_at': now,
+        'cloud_dirty': 1,
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -621,7 +674,12 @@ class DatabaseService {
   Future<void> replaceCategoriesFromCloud(List<ProductCategory> cloud) async {
     final db = await database;
     await db.transaction((txn) async {
-      await txn.delete('product_categories', where: _activeOnly);
+      // 关键修复：不再无脑 `DELETE ... WHERE active`；本地 dirty=1（用户刚
+      // 改/新建但还没上传成功）的分类要保留，否则会丢失用户编辑。
+      await txn.delete(
+        'product_categories',
+        where: '$_activeOnly AND cloud_dirty = 0',
+      );
       var order = 0;
       final now = DateTime.now().millisecondsSinceEpoch;
       for (final c in cloud) {
@@ -638,6 +696,7 @@ class DatabaseService {
               'server_id': c.serverId,
               'updated_at': now,
               'deleted_at': null,
+              'cloud_dirty': 0,
             },
             where: 'id = ?',
             whereArgs: [trashId],
@@ -648,22 +707,45 @@ class DatabaseService {
             'sort_order': sortOrder,
             'server_id': c.serverId,
             'updated_at': now,
+            'cloud_dirty': 0,
           });
         } else {
-          await txn.update(
-            'product_categories',
-            {
-              'sort_order': sortOrder,
-              'server_id': c.serverId,
-              'updated_at': now,
-            },
-            where: 'name = ? AND deleted_at IS NULL',
-            whereArgs: [name],
+          // 已存在；若是 dirty=1（本地有未推送的改动）就不覆盖名字/排序
+          final localDirty = await txn.rawQuery(
+            'SELECT cloud_dirty FROM product_categories '
+            'WHERE name = ? AND deleted_at IS NULL LIMIT 1',
+            [name],
           );
+          final dirty = localDirty.isNotEmpty
+              ? (Sqflite.firstIntValue(localDirty) ?? 0)
+              : 0;
+          if (dirty == 0) {
+            await txn.update(
+              'product_categories',
+              {
+                'sort_order': sortOrder,
+                'server_id': c.serverId,
+                'updated_at': now,
+                'cloud_dirty': 0,
+              },
+              where: 'name = ? AND deleted_at IS NULL',
+              whereArgs: [name],
+            );
+          }
         }
         order++;
       }
     });
+  }
+
+  /// 全量把活跃分类标记为已同步（uploadToCloud 成功后调用）。
+  Future<int> markAllCategoriesSynced() async {
+    final db = await database;
+    return db.update(
+      'product_categories',
+      {'cloud_dirty': 0},
+      where: '$_activeOnly AND cloud_dirty = 1',
+    );
   }
 
   Future<int> deleteAllProducts() async {
@@ -748,6 +830,7 @@ class DatabaseService {
         'product_code': code,
         'price': price,
         'updated_at': DateTime.now().millisecondsSinceEpoch,
+        'cloud_dirty': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -770,11 +853,88 @@ class DatabaseService {
           'product_code': it.code,
           'price': it.price,
           'updated_at': now,
+          'cloud_dirty': 1,
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     }
     await batch.commit(noResult: true);
+  }
+
+  /// 列出指定 user_key 的所有 dirty 历史价（用于上云）。
+  Future<List<Map<String, Object?>>> listDirtyUserPrices(
+    String userKey, {
+    int limit = 500,
+  }) async {
+    final db = await database;
+    return db.query(
+      'user_product_prices',
+      where: 'user_key = ? AND cloud_dirty = 1',
+      whereArgs: [userKey],
+      orderBy: 'updated_at ASC',
+      limit: limit,
+    );
+  }
+
+  /// 上传成功后批量清 dirty。
+  Future<int> markUserPricesSynced(
+    String userKey,
+    List<String> productCodes,
+  ) async {
+    if (productCodes.isEmpty) return 0;
+    final db = await database;
+    final placeholders = List.filled(productCodes.length, '?').join(',');
+    return db.rawUpdate(
+      'UPDATE user_product_prices SET cloud_dirty = 0 '
+      'WHERE user_key = ? AND product_code IN ($placeholders)',
+      [userKey, ...productCodes],
+    );
+  }
+
+  /// 拉云端历史价：仅当云端 updated_at > 本地 updated_at（或本地不存在）
+  /// 才覆盖；不影响 dirty=1 的本地待推记录。
+  Future<int> upsertUserPriceFromCloud({
+    required String userKey,
+    required String productCode,
+    required double price,
+    required int updatedAtMs,
+  }) async {
+    final code = productCode.trim();
+    if (code.isEmpty) return 0;
+    final db = await database;
+    return db.transaction<int>((txn) async {
+      final existing = await txn.query(
+        'user_product_prices',
+        where: 'user_key = ? AND product_code = ?',
+        whereArgs: [userKey, code],
+        limit: 1,
+      );
+      if (existing.isEmpty) {
+        return txn.insert('user_product_prices', {
+          'user_key': userKey,
+          'product_code': code,
+          'price': price,
+          'updated_at': updatedAtMs,
+          'cloud_dirty': 0,
+        });
+      }
+      final localDirty = _sqlInt(existing.first['cloud_dirty']);
+      if (localDirty != 0) {
+        return 0; // 本地有未推送的改动，不能覆盖
+      }
+      final localTs = _sqlInt(existing.first['updated_at']);
+      if (updatedAtMs <= localTs) return 0;
+      return txn.update(
+        'user_product_prices',
+        {
+          'price': price,
+          'updated_at': updatedAtMs,
+          'cloud_dirty': 0,
+        },
+        where: 'user_key = ? AND product_code = ?',
+        whereArgs: [userKey, code],
+      );
+    });
   }
 
   Future<int> insertStockMovement(StockMovement m) async {
@@ -951,6 +1111,9 @@ class DatabaseService {
       }
 
       final fullMap = order.toMap()..remove('id');
+      // 任何写操作（新建/编辑）都标记为 dirty，等待 uploadOrder 成功后清零；
+      // 防止 pull 时云端旧数据覆盖刚改但还没推送上去的本地变更。
+      fullMap['cloud_dirty'] = 1;
       if (orderId == null) {
         orderId = await txn.insert('orders', fullMap);
       } else {
@@ -999,7 +1162,13 @@ class DatabaseService {
 
   /// 按单号合并云端订单（重装后拉取、多端同步）。
   ///
-  /// 云端字段（含履约状态、运单号、送货照）会写入本地，保证多端一致。
+  /// 关键策略：
+  /// - 本地 `cloud_dirty=1` 的订单 **完全跳过** —— 用户已有本地修改但还未推送
+  ///   成功，云端是旧数据，覆盖会丢失本地变更。下次 `uploadOrder` 成功会
+  ///   把本地推到云端，再次 pull 时该订单就 dirty=0 可以接收云端覆盖。
+  /// - 不存在的订单：直接按云端落地，dirty=0。
+  /// - 存在且 dirty=0：用云端权威字段覆盖（履约/明细以云端为准，因为有可能
+  ///   是其它设备/同事更新的）。
   Future<int> upsertOrderFromCloud(Order order) async {
     final db = await database;
     const cloudWritable = {
@@ -1019,6 +1188,8 @@ class DatabaseService {
       'tracking_nos',
       'tracking_no',
       'delivery_photo_path',
+      'is_return',
+      'return_for_date',
     };
     return db.transaction<int>((txn) async {
       final existing = await txn.query(
@@ -1030,15 +1201,22 @@ class DatabaseService {
       final fullMap = order.toMap()..remove('id');
       late final int orderId;
       if (existing.isEmpty) {
-        // 首次落地，按云端写全量（履约字段以模型默认值入库即可）
+        // 首次落地，按云端写全量（已是云端权威值，标记 dirty=0）
+        fullMap['cloud_dirty'] = 0;
         orderId = await txn.insert('orders', fullMap);
       } else {
         orderId = existing.first['id'] as int;
-        // 只更新云端权威字段，保留本地履约状态
+        final dirty = _sqlInt(existing.first['cloud_dirty']);
+        if (dirty != 0) {
+          // 本地有未推送的变更，云端不能覆盖；保留本地状态等待 push
+          return orderId;
+        }
+        // 只更新云端权威字段，写入后保持 dirty=0
         final partial = <String, Object?>{};
         fullMap.forEach((k, v) {
           if (cloudWritable.contains(k)) partial[k] = v;
         });
+        partial['cloud_dirty'] = 0;
         if (partial.isNotEmpty) {
           await txn.update('orders', partial,
               where: 'id = ?', whereArgs: [orderId]);
@@ -1059,6 +1237,43 @@ class DatabaseService {
       await batch.commit(noResult: true);
       return orderId;
     });
+  }
+
+  /// 把某条订单标记为已同步（dirty=0）。
+  Future<int> markOrderSyncedByOrderNo(String orderNo) async {
+    final no = orderNo.trim();
+    if (no.isEmpty) return 0;
+    final db = await database;
+    return db.update(
+      'orders',
+      {'cloud_dirty': 0},
+      where: 'order_no = ?',
+      whereArgs: [no],
+    );
+  }
+
+  /// 列出所有本地 dirty=1 的订单（按 created_at 升序，先推早的）。
+  Future<List<Order>> listDirtyOrders({int limit = 200}) async {
+    final db = await database;
+    final rows = await db.query(
+      'orders',
+      where: 'cloud_dirty = 1',
+      orderBy: 'created_at ASC',
+      limit: limit,
+    );
+    final orders = <Order>[];
+    for (final row in rows) {
+      final id = row['id'] as int;
+      final items = await db.query(
+        'order_items',
+        where: 'order_id = ?',
+        whereArgs: [id],
+      );
+      orders.add(
+        Order.fromMap(row, items: items.map(OrderItem.fromMap).toList()),
+      );
+    }
+    return orders;
   }
 
   Future<List<Order>> recentOrders({int limit = 100, int? creatorUserId}) async {
@@ -1112,6 +1327,7 @@ class DatabaseService {
       {
         'deleted_at': now,
         'order_no': TrashKeyHelper.encode(id, realOrderNo),
+        'cloud_dirty': 1,
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -1163,6 +1379,7 @@ class DatabaseService {
       {
         'deleted_at': null,
         'order_no': TrashKeyHelper.decode(orderNo) ?? orderNo,
+        'cloud_dirty': 1,
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -1265,6 +1482,7 @@ class DatabaseService {
         'deleted_at': null,
         'name': TrashKeyHelper.decode(name) ?? name,
         'updated_at': now,
+        'cloud_dirty': 1,
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -1350,6 +1568,7 @@ class DatabaseService {
     }
     if (data.isEmpty) return 0;
     data['ship_mode'] = null;
+    data['cloud_dirty'] = 1;
     return db.update('orders', data, where: 'id = ?', whereArgs: [id]);
   }
 

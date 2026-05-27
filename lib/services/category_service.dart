@@ -129,6 +129,10 @@ class CategoryService {
       final count = body?['count'] is int
           ? body!['count'] as int
           : int.tryParse('${body?['count']}') ?? categories.length;
+      if (parsed.ok) {
+        // 上传成功才清 dirty；pull 会保留 dirty=1 的本地行不被覆盖。
+        await DatabaseService.instance.markAllCategoriesSynced();
+      }
       if (parsed.ok && pullAfterUpload) {
         await pullFromCloud();
       }
