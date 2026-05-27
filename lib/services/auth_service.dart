@@ -195,13 +195,45 @@ class AuthService {
     Map<String, dynamic> data,
   ) async {
     final base = await _baseUrl();
+    final options = Options(
+      validateStatus: (status) => status != null && status < 600,
+    );
     try {
-      return await _dio.post<Map<String, dynamic>>('$base$path', data: data);
+      return await _dio.post<Map<String, dynamic>>(
+        '$base$path',
+        data: data,
+        options: options,
+      );
     } on DioException catch (e) {
       if (!PlatformApi.shouldRetryRequest(e)) rethrow;
       await Future<void>.delayed(const Duration(milliseconds: 800));
-      return await _dio.post<Map<String, dynamic>>('$base$path', data: data);
+      return await _dio.post<Map<String, dynamic>>(
+        '$base$path',
+        data: data,
+        options: options,
+      );
     }
+  }
+
+  ({bool ok, String? error}) _parseAuthResponse(
+    Response<Map<String, dynamic>> resp, {
+    String? baseUrl,
+  }) {
+    final status = resp.statusCode ?? 0;
+    if (status >= 500) {
+      final msg = PlatformApi.asMap(resp.data)?['message']?.toString().trim();
+      return (
+        ok: false,
+        error: (msg != null && msg.isNotEmpty)
+            ? msg
+            : '服务器繁忙（$status），请稍后重试',
+      );
+    }
+    final parsed = PlatformApi.parse(resp.data);
+    if (!parsed.ok) {
+      return (ok: false, error: parsed.message ?? '请求失败');
+    }
+    return (ok: true, error: null);
   }
 
   /// 商铺注册并自动视为已登录（成员账号只能由老板在团队页创建）
@@ -229,6 +261,10 @@ class AuthService {
           'role': 'owner',
         }),
       );
+      final gate = _parseAuthResponse(resp, baseUrl: base);
+      if (!gate.ok) {
+        return (ok: false, error: gate.error);
+      }
       final parsed = PlatformApi.parse(resp.data);
       if (!parsed.ok) {
         return (ok: false, error: parsed.message);
@@ -283,6 +319,10 @@ class AuthService {
           'clientId': clientId,
         }),
       );
+      final gate = _parseAuthResponse(resp, baseUrl: base);
+      if (!gate.ok) {
+        return (ok: false, error: gate.error);
+      }
       final parsed = PlatformApi.parse(resp.data);
       if (!parsed.ok) {
         return (ok: false, error: parsed.message);

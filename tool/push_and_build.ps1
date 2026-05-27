@@ -4,7 +4,8 @@ param(
     [switch]$Release,
     [ValidateSet('major', 'minor', 'patch')]
     [string]$BumpLevel = 'patch',
-    [string]$Notes = ''
+    [string]$Notes = '',
+    [switch]$SkipAnalyze
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,6 +15,7 @@ Set-Location $root
 $remote = 'https://github.com/dofhomme/tukeorder.git'
 $actionsUrl = 'https://github.com/dofhomme/tukeorder/actions'
 $bumpScript = Join-Path $PSScriptRoot 'bump_version.ps1'
+$analyzeScript = Join-Path $PSScriptRoot 'ci_analyze.ps1'
 
 Write-Host '============================================' -ForegroundColor Cyan
 Write-Host 'Push to GitHub (trigger cloud build)' -ForegroundColor Cyan
@@ -48,6 +50,19 @@ if ($cfg.version -ne $pubVer -or "$($cfg.build)" -ne $pubBuild) {
 $hasOrigin = git remote get-url origin 2>$null
 if (-not $hasOrigin) {
     git remote add origin $remote
+}
+
+if (-not $SkipAnalyze) {
+    Write-Host '[pre] CI static check (flutter analyze)' -ForegroundColor Yellow
+    & $analyzeScript
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'Push aborted: fix analyze errors first (same as GitHub Actions).' -ForegroundColor Red
+        exit $LASTEXITCODE
+    }
+    Write-Host ''
+} else {
+    Write-Host '[pre] Skip analyze (-SkipAnalyze)' -ForegroundColor Yellow
+    Write-Host ''
 }
 
 Write-Host '[1/3] git add -A' -ForegroundColor Yellow

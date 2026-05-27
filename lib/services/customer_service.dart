@@ -63,6 +63,19 @@ class CustomerService {
     await saveAll(byId.values.toList(), syncCloud: false);
   }
 
+  /// 登录/打开客户管理时：以云端客户列表为准全量替换本地。
+  Future<int> replaceFromCloud(List<dynamic> customersRaw) async {
+    final list = <Customer>[];
+    for (final raw in customersRaw) {
+      if (raw is! Map) continue;
+      final c = Customer.fromJson(Map<String, dynamic>.from(raw));
+      if (c.id.isEmpty || c.name.trim().isEmpty) continue;
+      list.add(c);
+    }
+    await saveAll(list, syncCloud: false);
+    return list.where((c) => !c.isDeleted).length;
+  }
+
   void _syncCloudInBackground() {
     CloudSettingsSyncService.instance.pushPrintPrefsInBackground();
   }

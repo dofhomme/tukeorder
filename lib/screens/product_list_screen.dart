@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -10,6 +12,7 @@ import '../services/cloud_settings_sync_service.dart';
 import '../services/database_service.dart';
 import '../services/product_password_service.dart';
 import '../services/permission_service.dart';
+import '../services/product_catalog_refresh.dart';
 import '../services/stock_service.dart';
 import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
@@ -50,6 +53,7 @@ class _ProductListScreenState extends State<ProductListScreen> {
   bool _showCost = false;
   _ProductSort _sort = _ProductSort.codeAsc;
   String? _categoryFilter;
+  StreamSubscription<void>? _catalogSub;
 
   bool get _isPicking => widget.onPick != null;
   bool get _canManage => PermissionService.canManageProducts;
@@ -58,7 +62,17 @@ class _ProductListScreenState extends State<ProductListScreen> {
   void initState() {
     super.initState();
     _searchCtrl.addListener(() => setState(() {}));
+    _catalogSub = ProductCatalogRefresh.instance.changes.listen((_) {
+      if ((_unlocked || _isPicking) && mounted) _search();
+    });
     _initAccess();
+  }
+
+  @override
+  void dispose() {
+    _catalogSub?.cancel();
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _initAccess() async {
@@ -239,7 +253,6 @@ class _ProductListScreenState extends State<ProductListScreen> {
   }
 
   void _afterStockChanged() {
-    CloudSettingsSyncService.instance.pushCatalogInBackground();
     _search();
   }
 
@@ -280,6 +293,8 @@ class _ProductListScreenState extends State<ProductListScreen> {
     final text = ctrl.text.trim();
     if (text.isEmpty) {
       await DatabaseService.instance.updateProduct(p.copyWith(stock: null));
+      ProductCatalogRefresh.instance.notifyChanged();
+      CloudSettingsSyncService.instance.pushCatalogInBackground();
       _afterStockChanged();
       return;
     }
@@ -340,12 +355,6 @@ class _ProductListScreenState extends State<ProductListScreen> {
 
   void _snack(String msg) {
     AppToast.info(context, msg);
-  }
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
   }
 
   @override

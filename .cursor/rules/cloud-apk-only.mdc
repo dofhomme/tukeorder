@@ -14,7 +14,8 @@ alwaysApply: true
 
 ## 推荐命令
 
-- 推送并触发云端打包：`pwsh tool/push_and_build.ps1 -Message "描述改动"`
+- **每次编译必做**：`powershell -File tool/ci_analyze.ps1` → `powershell -File tool/push_and_build.ps1 -Release -Notes "说明"`（推送前自动 analyze，与 CI 一致）
+- 仅静态检查：`powershell -File tool/ci_analyze.ps1`
 - 仅 Chrome 预览（不打包）：`pwsh tool/preview_chrome.ps1` → http://localhost:7357
 - 升版本：`pwsh tool/bump_version.ps1 -Level patch` 后再 push
 

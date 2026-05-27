@@ -23,22 +23,56 @@
 
 ---
 
-## 标准流程（每次改完代码）
+## 为什么「本地没事，一 push 云端就红」？
+
+GitHub Actions 在真正编译 APK **之前**会跑一步 **「静态检查」**：
+
+```bash
+flutter analyze lib test --no-fatal-infos --no-fatal-warnings
+```
+
+| 现象 | 原因 |
+| --- | --- |
+| 本地 Cursor 不报错，云端却失败 | 以前推送脚本**没有**跑 analyze，问题到云端才暴露 |
+| 本机 `flutter analyze` 闪退 | 项目在**中文路径**（如 `D:\蓝海东\开单打印`），Windows 上分析服务偶发崩溃 |
+| 每次都要改完再 push 一次 | 第一次 push 才发现 `TeamRole` 未 import、多余 import 等 **error** |
+
+**彻底避免的办法**：只用 `tool/push_and_build.ps1` 推送——它会在 `git push` **之前**自动跑与 CI 相同的 `tool/ci_analyze.ps1`（中文路径会自动 `subst` 到 `T:` 再分析）。本地过了再 push，云端「静态检查」一般就不会再红。
+
+改完代码可先单独检查：
+
+```powershell
+powershell -File tool/ci_analyze.ps1
+```
+
+---
+
+## 标准流程（每次改完代码 → 编译 APK）
+
+**请严格按顺序执行，不要跳过第 1 步：**
+
+| 步骤 | 命令 | 说明 |
+| --- | --- | --- |
+| 1 静态检查 | `powershell -File tool/ci_analyze.ps1` | 与 GitHub「静态检查」完全一致；中文路径会自动映射到 `T:` |
+| 2 推送编译 | `powershell -File tool/push_and_build.ps1 -Release -Notes "说明"` | 脚本内会**再次**跑 analyze，通过后才 `git push` |
+| 3 下载 APK | 打开 [Actions](https://github.com/dofhomme/tukeorder/actions) | 等绿色 ✔ → Artifacts → `tukorder.apk` |
 
 ```powershell
 cd D:\蓝海东\开单打印
 
-# 方式一：发版推送（推荐，自动升版本号）
-powershell -File tool/push_and_build.ps1 -Release -Notes "本次更新说明（会写入 app_version.json）"
+# 发版（升版本号 + analyze + push + 触发云端编译）
+powershell -File tool/push_and_build.ps1 -Release -Notes "本次更新说明"
 
-# 方式二：仅推送（不改版本号，适合小修且不需用户更新）
+# 小修（不升版本，但仍会 analyze + push）
 powershell -File tool/push_and_build.ps1 -Message "fix: 描述你改了什么"
 
-# 方式二：手动
-git add .
-git commit -m "fix: 描述你改了什么"
-git push origin main
+# 仅检查、不推送
+powershell -File tool/ci_analyze.ps1
+
+# 不推荐：手写 git push（跳过 analyze，云端容易再次失败）
 ```
+
+**注意：** `push_and_build.ps1` 已内置推送前 analyze；第 1 步单独跑一遍可在推送前提前发现问题。
 
 推送后 **约 5–8 分钟**，到 Actions 下载 APK：
 
@@ -126,6 +160,15 @@ git push origin v1.0.1
 
 ---
 
+## 业务数据同步说明
+
+| 数据 | 行为 |
+| --- | --- |
+| **库存** | 入库/出库写入本机 `products.stock`；「我的商品」监听变更自动刷新；云端拉取时若本机更新时间更新则**保留本机库存** |
+| **客户** | 登录、冷启动、进入「客户管理」会从云端拉取并**覆盖**本地客户列表；老板修改后会自动上传云端 |
+
+---
+
 ## 常见问题
 
 **Q：我本地预览正常，但手机 APK 还是旧的？**  
@@ -161,7 +204,7 @@ A：与 push 触发用的是同一套脚本；失败说明 GitHub 仓库配置�
 | 变红的步骤 | 原因 | 处理 |
 |------------|------|------|
 | **注入 release 签名配置** | 未配置 Android 签名 Secrets | 仓库 Settings → Secrets → Actions，配置 4 项：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。本地运行 `tool/export_signing_secrets.ps1` 查看导出指引 |
-| **静态检查** | 代码 analyze 报错 | 本地 `flutter analyze lib test`，修完再 push |
+| **静态检查** | 代码 analyze 报错 | 本地 `powershell -File tool/ci_analyze.ps1`，修完再用 `push_and_build.ps1` |
 | **校验版本号** | `pubspec.yaml` 与 `server/app_version.json` 不一致 | 运行 `powershell -File tool/bump_version.ps1 -Level patch -Notes "说明"` 后 push |
 | **部署到服务器** | SSH / 服务器问题 | **不影响 Artifacts 下载**（已设为部署失败不阻断编译）。修 Secrets：`DEPLOY_SSH_HOST`、`DEPLOY_SSH_KEY` 等，见 `tool/setup_github_deploy_secret.ps1` |
 

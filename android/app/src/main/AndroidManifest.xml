@@ -100,5 +100,14 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="http" />
         </intent>
+        <!-- Android 11+：否则应用内 APK 安装 Intent 无法解析，表现为点击更新无反应 -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/vnd.android.package-archive" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.INSTALL_PACKAGE" />
+            <data android:scheme="file" />
+        </intent>
     </queries>
 </manifest>

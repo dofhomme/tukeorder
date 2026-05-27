@@ -120,48 +120,61 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   }
 
   Future<void> _startUpdate() async {
+    if (_downloading) return;
     setState(() {
       _downloading = true;
       _progress = 0;
       _status = '正在连接服务器…';
     });
 
-    final url = AppUpdateService.resolveApkUrl(widget.info.downloadUrl);
-    final inApp = AppUpdateService.shouldDownloadInApp(url);
+    try {
+      final url = AppUpdateService.resolveApkUrl(widget.info.downloadUrl);
+      final inApp = AppUpdateService.shouldDownloadInApp(url);
 
-    final err = inApp
-        ? await AppUpdateService.instance.downloadAndInstallApk(
-            url,
-            onProgress: (p) {
-              if (!mounted) return;
-              setState(() {
-                _progress = p;
-                _status = p >= 1
-                    ? '下载完成，正在打开安装程序…'
-                    : '正在下载 ${(p * 100).toStringAsFixed(0)}%';
-              });
-            },
-          )
-        : await AppUpdateService.instance.openDownload(url);
+      final err = inApp
+          ? await AppUpdateService.instance.downloadAndInstallApk(
+              url,
+              onProgress: (p) {
+                if (!mounted) return;
+                setState(() {
+                  _progress = p;
+                  _status = p >= 1
+                      ? '下载完成，正在打开安装程序…'
+                      : '正在下载 ${(p * 100).toStringAsFixed(0)}%';
+                });
+              },
+            )
+          : await AppUpdateService.instance.openDownload(url);
 
-    if (!mounted) return;
+      if (!mounted) return;
 
-    if (err != null) {
+      if (err != null) {
+        setState(() {
+          _downloading = false;
+          _status = err;
+        });
+        AppToast.info(context, err);
+        return;
+      }
+
+      if (!inApp) {
+        Navigator.pop(context);
+        return;
+      }
+
       setState(() {
         _downloading = false;
-        _status = err;
+        _status = '已打开系统安装界面，请点「安装」完成更新';
       });
-      return;
+    } catch (e) {
+      if (!mounted) return;
+      final msg = '更新失败：$e';
+      setState(() {
+        _downloading = false;
+        _status = msg;
+      });
+      AppToast.info(context, msg);
     }
-
-    if (!inApp) {
-      Navigator.pop(context);
-      return;
-    }
-
-    setState(() {
-      _status = '请在系统安装界面点「安装」完成更新';
-    });
   }
 
   @override

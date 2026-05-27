@@ -386,6 +386,43 @@ class DatabaseService {
     return res.length;
   }
 
+  /// 从云端合并商品：其它字段以云端为准；若本地 [updated_at] 更新则保留本地库存。
+  Future<int> mergeProductsFromCloud(List<Product> incoming) async {
+    if (incoming.isEmpty) return 0;
+    final db = await database;
+    var count = 0;
+    for (final cloud in incoming) {
+      if (cloud.code.trim().isEmpty) continue;
+      final trashedId = await _trashedProductIdByCode(db, cloud.code);
+      if (trashedId != null) {
+        await db.delete('products', where: 'id = ?', whereArgs: [trashedId]);
+      }
+      final local = await findProductByCode(cloud.code);
+      Product toWrite = cloud;
+      if (local != null) {
+        final localMs = local.updatedAt.millisecondsSinceEpoch;
+        final cloudMs = cloud.updatedAt.millisecondsSinceEpoch;
+        if (localMs > cloudMs) {
+          toWrite = cloud.copyWith(stock: local.stock);
+        }
+        await db.update(
+          'products',
+          toWrite.toMap()..remove('id'),
+          where: 'id = ?',
+          whereArgs: [local.id],
+        );
+      } else {
+        await db.insert(
+          'products',
+          toWrite.toMap()..remove('id'),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      count++;
+    }
+    return count;
+  }
+
   Future<int> insertProduct(Product product) async {
     final db = await database;
     return db.insert('products', product.toMap()..remove('id'),
@@ -706,7 +743,7 @@ class DatabaseService {
           'products',
           {
             'stock': after,
-            'updated_at': DateTime.now().toIso8601String(),
+            'updated_at': DateTime.now().millisecondsSinceEpoch,
           },
           where: 'id = ? AND deleted_at IS NULL',
           whereArgs: [productId],
@@ -739,14 +776,14 @@ class DatabaseService {
         updated = await txn.rawUpdate(
           'UPDATE products SET stock = stock + ?, updated_at = ? '
           'WHERE id = ? AND deleted_at IS NULL',
-          [delta, DateTime.now().toIso8601String(), productId],
+          [delta, DateTime.now().millisecondsSinceEpoch, productId],
         );
       } else {
         final need = -delta;
         updated = await txn.rawUpdate(
           'UPDATE products SET stock = stock - ?, updated_at = ? '
           'WHERE id = ? AND deleted_at IS NULL AND stock >= ?',
-          [need, DateTime.now().toIso8601String(), productId, need],
+          [need, DateTime.now().millisecondsSinceEpoch, productId, need],
         );
       }
       if (updated == 0) {

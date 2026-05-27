@@ -18,6 +18,25 @@ class PlatformApi {
         },
       ));
 
+  static String? _messageFromResponseBody(dynamic body) {
+    if (body is Map) {
+      final msg = body['message'];
+      if (msg != null && msg.toString().trim().isNotEmpty) {
+        return msg.toString().trim();
+      }
+    }
+    if (body is String) {
+      final raw = decodeResponseBody(body);
+      if (raw != null) {
+        final msg = raw['message'];
+        if (msg != null && msg.toString().trim().isNotEmpty) {
+          return msg.toString().trim();
+        }
+      }
+    }
+    return null;
+  }
+
   static String errorMessage(Object e, {String? baseUrl}) {
     if (e is DioException) {
       switch (e.type) {
@@ -36,15 +55,20 @@ class PlatformApi {
           break;
       }
       final status = e.response?.statusCode;
+      final d = e.response?.data;
+      final serverMsg = _messageFromResponseBody(d);
       if (status == 404) {
-        return '云端接口未部署（404），请更新服务器并执行 schema_team.sql';
+        return serverMsg ??
+            '云端接口未部署（404），请更新服务器并执行 schema_team.sql';
       }
       if (status == 429) {
-        return '请求过于频繁，请稍后再试';
+        return serverMsg ?? '请求过于频繁，请稍后再试';
       }
-      final d = e.response?.data;
-      if (d is Map && d['message'] != null) {
-        return d['message'].toString();
+      if (status != null && status >= 500) {
+        return serverMsg ?? '服务器繁忙（$status），请稍后重试';
+      }
+      if (serverMsg != null && serverMsg.isNotEmpty) {
+        return serverMsg;
       }
       return e.message ?? e.type.name;
     }

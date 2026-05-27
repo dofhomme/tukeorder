@@ -1,11 +1,11 @@
 {
-  "version": "1.0.32",
-  "build": 40,
+  "version": "1.0.33",
+  "build": 41,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "订单修改、客户管理、库存同步、登录与云端同步优化",
-  "windowsVersion": "1.0.32",
-  "windowsBuild": 40,
+  "notes": "修复手机老板端登录500；Android更新；库存与客户同步",
+  "windowsVersion": "1.0.33",
+  "windowsBuild": 41,
   "windowsDownloadUrl": "https://api.imageok.cn/downloads/tukorder-setup.exe",
-  "windowsReleaseNotes": "订单修改、客户管理、库存同步、登录与云端同步优化"
+  "windowsReleaseNotes": "修复手机老板端登录500；Android更新；库存与客户同步"
 }

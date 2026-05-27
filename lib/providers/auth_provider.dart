@@ -35,6 +35,7 @@ class AuthProvider extends ChangeNotifier {
     if (_loggedIn) {
       await AuthService.instance.ensureSessionBackedUp();
       await TeamService.instance.restoreCachedProfile();
+      await CloudSyncCoordinator.runAndWait();
       unawaited(TeamService.instance.refreshProfile());
     } else {
       PermissionService.clear();

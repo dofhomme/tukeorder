@@ -48,6 +48,34 @@ def normalize_login_device(raw):
     return 'mobile' if s == '' else s[:16]
 
 
+_last_login_device_ready = False
+
+
+def _ensure_last_login_device_column():
+    """线上旧库可能缺少 last_login_device，登录 UPDATE 会 500；启动时自动补列。"""
+    global _last_login_device_ready
+    if _last_login_device_ready:
+        return
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                '''SELECT COUNT(*) AS c FROM information_schema.columns
+                   WHERE table_schema = DATABASE()
+                     AND table_name = 'users'
+                     AND column_name = 'last_login_device' ''',
+            )
+            if not cur.fetchone()['c']:
+                cur.execute(
+                    '''ALTER TABLE users
+                       ADD COLUMN last_login_device VARCHAR(16) NULL
+                       COMMENT 'mobile=手机端 desktop=电脑端' AFTER client_id''',
+                )
+    finally:
+        conn.close()
+    _last_login_device_ready = True
+
+
 def device_type_label(device):
     if device == 'mobile':
         return '手机端'
@@ -328,6 +356,7 @@ def register():
         return fail('密码至少 6 位')
     conn = get_conn()
     try:
+        _ensure_last_login_device_column()
         with conn.cursor() as cur:
             err = validate_boss_self_register(cur, phone, client_id, role=role)
             if err:
@@ -355,44 +384,57 @@ def register():
 @app.route('/api/v1/auth/login', methods=['POST'])
 @rate_limit(20, 600)
 def login():
-    body = request.get_json(force=True, silent=True) or {}
-    phone = (body.get('phone') or '').strip()
-    password = body.get('password') or ''
-    client_id = (body.get('clientId') or '').strip()
-    if not phone or not password:
-        return fail('需要 phone、password')
-    if len(password) < 6:
-        return fail('密码至少 6 位')
-    conn = get_conn()
     try:
-        with conn.cursor() as cur:
-            cur.execute('SELECT * FROM users WHERE phone=%s', (phone,))
-            user = cur.fetchone()
-            if not user or not check_password_hash(user['password_hash'], password):
-                return fail('账号或密码错误')
-            device = normalize_login_device(body.get('deviceType') or body.get('device'))
-            if client_id:
-                cur.execute(
-                    '''UPDATE users SET client_id=%s, last_login_device=%s WHERE id=%s''',
-                    (client_id, device, user['id']),
+        _ensure_last_login_device_column()
+        body = request.get_json(force=True, silent=True) or {}
+        phone = (body.get('phone') or '').strip()
+        password = body.get('password') or ''
+        client_id = (body.get('clientId') or '').strip()
+        if not phone or not password:
+            return fail('需要 phone、password')
+        if len(password) < 6:
+            return fail('密码至少 6 位')
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute('SELECT * FROM users WHERE phone=%s', (phone,))
+                user = cur.fetchone()
+                if not user or not check_password_hash(user['password_hash'], password):
+                    return fail('账号或密码错误')
+                device = normalize_login_device(
+                    body.get('deviceType') or body.get('device'),
                 )
-                user['client_id'] = client_id
-                user['last_login_device'] = device
-    finally:
-        conn.close()
-    return ok({
-        'phone': user['phone'],
-        'clientId': user['client_id'],
-        'userId': user['id'],
-        'isAdmin': is_admin_phone(user['phone']),
-        'team': team_payload_for_login(user),
-    }, '登录成功')
+                if client_id:
+                    cur.execute(
+                        '''UPDATE users SET client_id=%s, last_login_device=%s
+                           WHERE id=%s''',
+                        (client_id, device, user['id']),
+                    )
+                    user['client_id'] = client_id
+                    user['last_login_device'] = device
+        finally:
+            conn.close()
+        team = team_payload_for_login(user)
+        return ok({
+            'phone': user['phone'],
+            'clientId': user['client_id'],
+            'userId': user['id'],
+            'isAdmin': is_admin_phone(user['phone']),
+            'team': team,
+        }, '登录成功')
+    except Exception as exc:
+        app.logger.exception('login failed')
+        return fail(f'登录服务异常，请稍后重试（{exc}）', http_status=500)
 
 
 @app.route('/api/v1/auth/session-status', methods=['GET'])
 @rate_limit(60, 600)
 def session_status():
     """校验本机 clientId 是否仍为该账号的活跃会话（单设备登录）。"""
+    try:
+        _ensure_last_login_device_column()
+    except Exception:
+        pass
     phone = (request.args.get('phone') or '').strip()
     client_id = (request.args.get('clientId') or '').strip()
     if not phone or not client_id:

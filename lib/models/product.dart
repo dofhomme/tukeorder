@@ -68,6 +68,19 @@ class Product {
       );
 
   /// 从远程接口下发的 JSON 解析（字段名可按接口实际命名调整）
+  static DateTime? _parseUpdatedAt(dynamic v) {
+    if (v == null) return null;
+    if (v is int) return DateTime.fromMillisecondsSinceEpoch(v);
+    if (v is num) return DateTime.fromMillisecondsSinceEpoch(v.round());
+    final s = v.toString().trim();
+    if (s.isEmpty) return null;
+    final iso = DateTime.tryParse(s);
+    if (iso != null) return iso;
+    final n = int.tryParse(s);
+    if (n != null) return DateTime.fromMillisecondsSinceEpoch(n);
+    return null;
+  }
+
   factory Product.fromJson(Map<String, dynamic> json) => Product(
         code: (json['code'] ?? json['货号'] ?? '').toString(),
         name: (json['name'] ??
@@ -93,6 +106,8 @@ class Product {
                 : int.tryParse((json['stock'] ?? json['库存'] ?? '').toString()),
         barcode: (json['barcode'] ?? json['条码'])?.toString(),
         remark: (json['remark'] ?? json['备注'])?.toString(),
+        updatedAt: _parseUpdatedAt(json['updated_at'] ?? json['updatedAt']) ??
+            DateTime.now(),
       );
 
   Product copyWith({
@@ -107,6 +122,7 @@ class Product {
     int? stock,
     String? barcode,
     String? remark,
+    DateTime? updatedAt,
   }) =>
       Product(
         id: id ?? this.id,
@@ -120,5 +136,6 @@ class Product {
         stock: stock ?? this.stock,
         barcode: barcode ?? this.barcode,
         remark: remark ?? this.remark,
+        updatedAt: updatedAt ?? this.updatedAt,
       );
 }

@@ -14,6 +14,7 @@ import 'auth_session_store.dart';
 import 'session_guard_service.dart';
 import 'client_id_service.dart';
 import 'category_service.dart';
+import 'customer_service.dart';
 import 'database_service.dart';
 import 'permission_service.dart';
 import 'platform_api.dart';
@@ -264,7 +265,7 @@ class TeamService {
           list.add(Product.fromJson(Map<String, dynamic>.from(item)));
         } catch (_) {}
       }
-      await DatabaseService.instance.upsertProducts(list);
+      await DatabaseService.instance.mergeProductsFromCloud(list);
       return (ok: true, error: null, count: list.length);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e), count: 0);
@@ -632,8 +633,12 @@ class TeamService {
     final appPrefs = await AppPrefsSyncService.instance.pullFromCloud();
     if (appPrefs.ok && appPrefs.applied) {
       parts.add('打印模版与选项');
+      final customerCount = (await CustomerService.instance.loadAll()).length;
+      if (customerCount > 0) {
+        parts.add('客户 $customerCount 位');
+      }
     } else if (!appPrefs.ok && appPrefs.error != null) {
-      warnings.add('打印设置恢复失败：${appPrefs.error}');
+      warnings.add('打印设置与客户恢复失败：${appPrefs.error}');
     }
 
     if (parts.isEmpty && warnings.isNotEmpty) {

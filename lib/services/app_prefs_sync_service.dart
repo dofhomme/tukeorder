@@ -104,9 +104,11 @@ class AppPrefsSyncService {
   Future<void> applyCloudPrefs(Map<String, dynamic> prefs) async {
     final sp = await SharedPreferences.getInstance();
 
-    final customersRaw = prefs['customers'];
-    if (customersRaw is List && customersRaw.isNotEmpty) {
-      await CustomerService.instance.mergeFromCloud(customersRaw);
+    if (prefs.containsKey('customers')) {
+      final customersRaw = prefs['customers'];
+      if (customersRaw is List) {
+        await CustomerService.instance.replaceFromCloud(customersRaw);
+      }
     }
 
     final printTemplate = prefs['printTemplate'];
@@ -205,6 +207,19 @@ class AppPrefsSyncService {
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e));
     }
+  }
+
+  /// 仅拉取并应用云端客户列表（登录后 / 客户管理页进入时调用）。
+  Future<({bool ok, String? error, int count})> syncCustomersFromCloud() async {
+    final r = await pullFromCloud();
+    if (!r.ok) {
+      return (ok: false, error: r.error, count: 0);
+    }
+    if (!r.applied) {
+      return (ok: true, error: null, count: 0);
+    }
+    final count = (await CustomerService.instance.loadAll()).length;
+    return (ok: true, error: null, count: count);
   }
 
   Future<({bool ok, String? error, bool applied})> pullFromCloud() async {

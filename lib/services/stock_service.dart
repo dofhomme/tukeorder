@@ -1,7 +1,9 @@
 import '../models/order.dart';
 import '../models/product.dart';
 import '../models/stock_movement.dart';
+import 'cloud_settings_sync_service.dart';
 import 'database_service.dart';
+import 'product_catalog_refresh.dart';
 
 class StockAdjustResult {
   const StockAdjustResult({
@@ -217,6 +219,8 @@ class StockService {
     if (!res.ok) {
       return StockAdjustResult(ok: false, message: res.message);
     }
+    ProductCatalogRefresh.instance.notifyChanged();
+    CloudSettingsSyncService.instance.pushCatalogInBackground();
     return StockAdjustResult(
       ok: true,
       product: product.copyWith(stock: res.after),

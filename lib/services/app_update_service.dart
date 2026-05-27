@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_config.dart';
 import '../models/app_update_info.dart';
+import '../utils/apk_installer.dart';
 import '../utils/platform_helper.dart';
 import 'app_version_service.dart';
 import 'auth_service.dart';
@@ -303,6 +304,19 @@ class AppUpdateService {
 
     if (PlatformHelper.isMobile) {
       await AuthService.instance.persistBeforeAppUpdate();
+    }
+
+    if (ApkInstaller.isAndroid) {
+      if (!await ApkInstaller.canInstall()) {
+        await ApkInstaller.openInstallPermissionSettings();
+        return '请允许「安装未知应用」后，返回本 App 再次点击「下载并安装」';
+      }
+      final installErr = await ApkInstaller.install(file.path);
+      if (installErr == null) return null;
+      if (_isSignatureMismatchMessage(installErr)) {
+        return _signatureMismatchHelp;
+      }
+      return installErr;
     }
 
     try {

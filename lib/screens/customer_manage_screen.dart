@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../config/app_colors.dart';
 import '../models/customer.dart';
+import '../services/app_prefs_sync_service.dart';
+import '../services/auth_service.dart';
 import '../services/customer_service.dart';
 import '../services/permission_service.dart';
 import '../utils/app_toast.dart';
@@ -21,6 +23,7 @@ class _CustomerManageScreenState extends State<CustomerManageScreen> {
   List<Customer> _display = [];
   bool _loading = true;
   String? _loadError;
+  String? _syncHint;
 
   bool get _canManage => PermissionService.canManageCustomers;
 
@@ -37,11 +40,25 @@ class _CustomerManageScreenState extends State<CustomerManageScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool pullCloud = true}) async {
     setState(() {
       _loading = true;
       _loadError = null;
+      _syncHint = null;
     });
+    if (pullCloud && await AuthService.instance.isLoggedIn) {
+      final sync = await AppPrefsSyncService.instance.syncCustomersFromCloud();
+      if (!mounted) return;
+      if (!sync.ok) {
+        setState(() {
+          _syncHint = '云端同步失败：${sync.error ?? "请检查网络"}';
+        });
+      } else if (sync.count > 0) {
+        setState(() {
+          _syncHint = '已从云端同步 ${sync.count} 位客户';
+        });
+      }
+    }
     final result = await runDbLoad(
       CustomerService.instance.loadAll,
       fallback: <Customer>[],
@@ -111,7 +128,7 @@ class _CustomerManageScreenState extends State<CustomerManageScreen> {
     await CustomerService.instance.add(name: data.name, phone: data.phone);
     if (!mounted) return;
     AppToast.info(context, '已添加，正在同步云端');
-    await _load();
+    await _load(pullCloud: false);
   }
 
   Future<void> _edit(Customer c) async {
@@ -129,7 +146,7 @@ class _CustomerManageScreenState extends State<CustomerManageScreen> {
     );
     if (!mounted) return;
     AppToast.info(context, '已保存，正在同步云端');
-    await _load();
+    await _load(pullCloud: false);
   }
 
   Future<void> _delete(Customer c) async {
@@ -155,7 +172,7 @@ class _CustomerManageScreenState extends State<CustomerManageScreen> {
     await CustomerService.instance.remove(c.id);
     if (!mounted) return;
     AppToast.info(context, '已删除，正在同步云端');
-    await _load();
+    await _load(pullCloud: false);
   }
 
   @override
@@ -203,6 +220,11 @@ class _CustomerManageScreenState extends State<CustomerManageScreen> {
                   style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
                 ),
                 const Spacer(),
+                IconButton(
+                  tooltip: '从云端刷新',
+                  onPressed: _loading ? null : () => _load(),
+                  icon: const Icon(Icons.cloud_download_outlined, size: 20),
+                ),
                 if (_canManage)
                   Text(
                     '变更后自动同步云端',
@@ -211,6 +233,22 @@ class _CustomerManageScreenState extends State<CustomerManageScreen> {
               ],
             ),
           ),
+          if (_syncHint != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _syncHint!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _syncHint!.contains('失败')
+                        ? Colors.orange.shade800
+                        : Colors.green.shade700,
+                  ),
+                ),
+              ),
+            ),
           Expanded(child: _buildList()),
         ],
       ),

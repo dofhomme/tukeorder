@@ -646,13 +646,11 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                                     context.read<SalesSheetProvider>();
                                 final mainShell =
                                     context.read<MainShellProvider>();
-                                if (!context.mounted) return;
                                 Navigator.pop(context);
                                 await salesSheet.loadFromOrder(full);
-                                if (!context.mounted) return;
+                                if (!mounted) return;
                                 mainShell.goHome();
-                                AppToast.info(
-                                  context,
+                                AppToast.showGlobal(
                                   '已在首页加载，修改后点「保存」将覆盖原订单',
                                 );
                               }

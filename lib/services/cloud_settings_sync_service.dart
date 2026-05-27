@@ -17,6 +17,12 @@ class CloudSettingsSyncService {
     return PermissionService.profile.isOwner;
   }
 
+  Future<bool> get _canPushCatalog async {
+    if (!await AuthService.instance.isLoggedIn) return false;
+    return PermissionService.profile.isOwner ||
+        PermissionService.canManageProducts;
+  }
+
   /// 上传店铺资料（名称、地址、电话、Logo）。
   Future<({bool ok, String? error})> pushShop() async {
     if (!await _canPush) {
@@ -62,7 +68,7 @@ class CloudSettingsSyncService {
   }
 
   Future<void> _pushCatalogGuarded() async {
-    if (!await _canPush) return;
+    if (!await _canPushCatalog) return;
     try {
       await TeamService.instance.uploadCatalogFromLocal();
     } catch (_) {}

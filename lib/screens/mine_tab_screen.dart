@@ -306,7 +306,10 @@ class _MineTabScreenState extends State<MineTabScreen> {
                       fontSize: 13,
                     ),
                   ),
-                  onTap: () => AppUpdateTrigger.schedule(manual: true),
+                  onTap: () => AppUpdateTrigger.schedule(
+                        manual: true,
+                        context: context,
+                      ),
                 ),
               _MenuTile(
                 icon: Icons.headset_mic_outlined,
