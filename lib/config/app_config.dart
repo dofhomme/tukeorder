@@ -7,13 +7,13 @@ class AppConfig {
   static const String appName = '图可开单打印';
 
   /// 当前版本号（语义化版本：主.次.补丁）
-  static const String appVersion = '1.0.34';
+  static const String appVersion = '1.0.35';
 
   /// 兜底构建号（运行时以 [AppVersionService] 读到的安装包为准）
-  static const int buildNumber = 42;
+  static const int buildNumber = 43;
 
-  /// 低于此 build 的客户端必须升级（与当前发版号一致，发新版时同步提高）
-  static const int mandatoryUpdateBuild = 42;
+  /// 低于此 build 的客户端必须升级（发新版时同步提高，与 buildNumber 一致即可全员强更）
+  static const int mandatoryUpdateBuild = 43;
 
   /// GitHub 仓库（用于 Releases 兜底检查更新，仓库需为 public 或开放 API）
   static const String githubRepo = 'dofhomme/tukeorder';

@@ -190,10 +190,12 @@ class _UpdateDialogState extends State<_UpdateDialog> {
       AppUpdateService.resolveApkUrl(info.downloadUrl),
     );
 
+    final mandatory = info.isMandatoryUpdate;
+
     return PopScope(
-      canPop: !info.forceUpdate && !_downloading,
+      canPop: !mandatory && !_downloading,
       child: AlertDialog(
-        title: const Text('发现新版本'),
+        title: Text(mandatory ? '必须更新到 V${info.version}' : '发现新版本'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -237,10 +239,10 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                   style: TextStyle(color: Colors.blueGrey.shade700, fontSize: 12),
                 ),
               ],
-              if (info.forceUpdate) ...[
+              if (mandatory) ...[
                 const SizedBox(height: 12),
                 Text(
-                  '此版本为重要更新，请尽快安装。',
+                  '当前版本过低，必须安装 V${info.version} (build ${info.build}) 后才能继续使用（含应用内自动更新、打印与客户同步）。',
                   style: TextStyle(color: Colors.orange.shade800, fontSize: 13),
                 ),
               ],
@@ -263,7 +265,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           ),
         ),
         actions: [
-          if (!info.forceUpdate && !_downloading)
+          if (!mandatory && !_downloading)
             TextButton(
               onPressed: _dismissLater,
               child: const Text('稍后再说'),
@@ -273,7 +275,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               onPressed: _startUpdate,
               child: Text(inApp ? '下载并安装最新版' : '浏览器下载最新版'),
             ),
-          if (_downloading && !info.forceUpdate)
+          if (_downloading && !mandatory)
             const TextButton(
               onPressed: null,
               child: Text('下载中…'),
