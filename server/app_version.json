@@ -1,11 +1,11 @@
 {
   "version": "1.0.34",
   "build": 42,
-  "forceUpdate": false,
+  "forceUpdate": true,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "修复应用内更新检测；客户管理数据同步；订单权限与库存",
+  "notes": "【必须更新】含启动页自动检查更新、蓝牙打印收尾走纸、客户同步与订单权限。低于本版本将无法正常使用，请立即安装。",
   "windowsVersion": "1.0.34",
   "windowsBuild": 42,
   "windowsDownloadUrl": "https://api.imageok.cn/downloads/tukorder-setup.exe",
-  "windowsReleaseNotes": "修复应用内更新检测；客户管理数据同步；订单权限与库存"
+  "windowsReleaseNotes": "【必须更新】含启动页自动检查更新、蓝牙打印收尾走纸、客户同步与订单权限。低于本版本请立即安装。"
 }

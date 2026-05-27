@@ -1,3 +1,4 @@
+import '../config/app_config.dart';
 import '../services/app_version_service.dart';
 
 /// 云端返回的应用版本信息（按平台从同一份 JSON 解析）。
@@ -20,6 +21,14 @@ class AppUpdateInfo {
   String get versionDisplay => 'V$version';
 
   String get versionFullDisplay => 'V$version (build $build)';
+
+  /// 是否必须更新（云端强制 或 本机低于 [AppConfig.mandatoryUpdateBuild]）。
+  bool get isMandatoryUpdate {
+    if (forceUpdate) return true;
+    final installed = AppVersionService.installedBuildNumber;
+    if (installed <= 0) return false;
+    return installed < AppConfig.mandatoryUpdateBuild && build >= AppConfig.mandatoryUpdateBuild;
+  }
 
   /// 是否比本机新（需先 [AppVersionService.refresh]）。
   ///

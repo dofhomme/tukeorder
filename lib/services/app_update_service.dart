@@ -287,7 +287,7 @@ class AppUpdateService {
     bool onStartup = false,
   }) async {
     if (!info.isNewerThanInstalled()) return false;
-    if (info.forceUpdate) return true;
+    if (info.isMandatoryUpdate) return true;
     // 进入主界面 / 回前台：有新版本就弹（不受本次「稍后」影响）
     if (onStartup) return true;
     if (_snoozedThisSession) return false;

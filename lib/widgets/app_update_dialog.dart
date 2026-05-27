@@ -83,6 +83,7 @@ class AppUpdateDialog {
     }
 
     if (!manual &&
+        !info.isMandatoryUpdate &&
         !await service.shouldShowPrompt(info, onStartup: onStartup)) {
       return true;
     }
@@ -93,7 +94,7 @@ class AppUpdateDialog {
     await showDialog<void>(
       context: dialogContext,
       useRootNavigator: true,
-      barrierDismissible: false,
+      barrierDismissible: !info.isMandatoryUpdate,
       builder: (ctx) => _UpdateDialog(info: info),
     );
     return true;
