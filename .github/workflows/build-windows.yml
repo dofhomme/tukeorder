@@ -48,6 +48,17 @@ jobs:
       - name: 拉取依赖
         run: flutter pub get
 
+      - name: 生成 Windows 透明图标（不影响 Android）
+        shell: pwsh
+        run: |
+          python -m pip install --quiet Pillow
+          python tool/generate_windows_icon.py
+          if (!(Test-Path windows/runner/resources/app_icon.ico)) {
+            Write-Error 'app_icon.ico 未生成'
+            exit 1
+          }
+          Write-Host 'Windows transparent icon OK'
+
       - name: 校验关键 import
         shell: pwsh
         run: |
