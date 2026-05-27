@@ -50,8 +50,12 @@ Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.i
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加图标:"; Flags: checkedonce
 
 [Files]
-; Flutter 编译产物：整个 Release 目录（含 exe、dll、data/ 资源）
-Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Flutter 编译产物：整个 Release 目录（含 exe、dll、data/ 资源）。
+; 通过 Excludes 排除 MSVC 链接器偶发留下的调试残留（pdb / exp / lib / ilk / iobj / ipdb），
+; 这些文件运行期完全无用，但每个能占 1~10 MB。
+Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; \
+    Excludes: "*.pdb,*.exp,*.lib,*.ilk,*.iobj,*.ipdb,*.map,*.tlog,*.lastbuildstate"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

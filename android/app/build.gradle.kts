@@ -34,6 +34,19 @@ android {
         resourceConfigurations += listOf("zh", "zh-rCN", "zh-rHK", "zh-rTW", "en")
         // arm64 单架构由 CI 的 flutter build --split-per-abi --target-platform android-arm64 控制
         // 勿在此设置 ndk.abiFilters，会与 split-per-abi 冲突导致 Gradle 构建失败
+
+        // 明确不打包任何 native 调试符号 / 符号表，Flutter Release 默认就不该带；
+        // 显式声明可以避免 AGP 在某些版本意外插入调试段，节省 1~3 MB。
+        ndk {
+            debugSymbolLevel = "NONE"
+        }
+    }
+
+    // 不在 APK / Bundle 中嵌入 R8 依赖元信息（Play 上传校验用），可减少 100~200 KB
+    // 同时降低反编译可读性。对自托管 / 蒲公英 / 自有 CDN 分发场景无影响。
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 
     packaging {
@@ -54,11 +67,25 @@ android {
                 "META-INF/maven/**",
                 "META-INF/*.kotlin_module",
                 "META-INF/*.version",
+                // Multi-Release Jar：Java 9+ 才用的副本，Android 用 desugar 处理，不需要
+                "META-INF/versions/**",
+                // 常见三方库附带的更新日志 / 协议 / 依赖关系列表，运行期无用
+                "META-INF/CHANGES",
+                "META-INF/README*",
+                "META-INF/com.android.tools/**",
+                "META-INF/androidx.*.version",
+                "META-INF/io.netty.versions.properties",
+                "META-INF/native-image/**",
                 "kotlin/**",
+                "kotlin-tooling-metadata.json",
                 "**/*.proto",
                 "**/*.kotlin_builtins",
                 "**/*.kotlin_metadata",
                 "DebugProbesKt.bin",
+                // OkHttp / 公证文件 / 校验摘要的开发期文件
+                "okhttp3/internal/publicsuffix/NOTICE",
+                "**/*.txt.asc",
+                "**/*.md.asc",
             )
         }
         jniLibs {

@@ -45,3 +45,27 @@
     public static *** v(...);
     public static *** i(...);
 }
+
+# ============================================================
+# 体积进一步压榨（与 enableR8.fullMode=true 配合）
+# ============================================================
+# 把所有类移动到根默认包，缩短 DEX 中每条 String 引用的字符长度。
+# R8 在 fullMode 下默认接近此行为，但显式声明可以避免少数三方库
+# 因为子包结构而绕过 repackage。
+-repackageclasses ''
+
+# 允许 R8 修改字段 / 方法的可见性（private/protected/public）以利于内联与合并，
+# 配合 -repackageclasses 通常再省 200~500 KB DEX。
+-allowaccessmodification
+
+# Kotlin 协程内部的 stack-trace 增强类（仅 debug 体验用，运行期不需要）。
+-dontwarn kotlinx.coroutines.debug.**
+-dontwarn kotlinx.coroutines.internal.**
+
+# 主流三方库的 dontwarn 兜底，避免 R8 因为 missing 类而保守地保留过多代码
+-dontwarn javax.annotation.**
+-dontwarn org.checkerframework.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**

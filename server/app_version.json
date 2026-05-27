@@ -1,11 +1,11 @@
 {
-  "version": "1.0.41",
-  "build": 49,
+  "version": "1.0.42",
+  "build": 50,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "彻底修复 Android 检测不到新版本的问题：诊断式「检查更新」始终弹版本对比框，提供强制下载安装按钮；收紧 Dio 超时并降级 PackageInfo 异常",
-  "windowsVersion": "1.0.41",
-  "windowsBuild": 49,
+  "notes": "构建产物体积优化：APK 启用 R8 repackage + allowaccessmodification、剔除依赖元信息与多版本副本、关闭 native 调试符号；Windows 端 tree-shake-icons 并清理调试残留",
+  "windowsVersion": "1.0.42",
+  "windowsBuild": 50,
   "windowsDownloadUrl": "https://api.imageok.cn/downloads/tukorder-setup.exe",
-  "windowsReleaseNotes": "彻底修复 Android 检测不到新版本的问题：诊断式「检查更新」始终弹版本对比框，提供强制下载安装按钮；收紧 Dio 超时并降级 PackageInfo 异常"
+  "windowsReleaseNotes": "构建产物体积优化：APK 启用 R8 repackage + allowaccessmodification、剔除依赖元信息与多版本副本、关闭 native 调试符号；Windows 端 tree-shake-icons 并清理调试残留"
 }

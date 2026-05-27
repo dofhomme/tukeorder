@@ -122,11 +122,41 @@ jobs:
 
       - name: 构建 Windows (release)
         if: ${{ github.event.inputs.build_mode != 'debug' }}
-        run: flutter build windows --release
+        # --tree-shake-icons：剔除未引用的 MaterialIcons 字形，缩小 fonts/
+        # --split-debug-info：把 Dart AOT 调试段拆到独立目录，减小最终 EXE 体积；
+        # 不开 --obfuscate 以避免对 win32/serial_port_win32 等 Dart 反射调用的潜在影响
+        run: |
+          flutter build windows --release `
+            --tree-shake-icons `
+            --split-debug-info=build/windows/symbols
 
       - name: 构建 Windows (debug)
         if: ${{ github.event.inputs.build_mode == 'debug' }}
         run: flutter build windows --debug
+
+      - name: 清理 Release 目录中的调试 / 编译期残留文件
+        if: ${{ github.event.inputs.build_mode != 'debug' }}
+        shell: pwsh
+        # 即使是 release 构建，CMake / MSVC 偶尔会在产物目录留下 .pdb / .exp / .lib 调试或链接副产物
+        # 直接打包进安装器会浪费 5~20 MB；这里在 Inno 之前显式清理一遍。
+        run: |
+          $release = 'build/windows/x64/runner/Release'
+          if (!(Test-Path $release)) {
+            Write-Host "Release 目录不存在，跳过清理"
+            exit 0
+          }
+          $before = (Get-ChildItem $release -Recurse -File | Measure-Object Length -Sum).Sum
+          $patterns = @('*.pdb', '*.exp', '*.lib', '*.ilk', '*.iobj', '*.ipdb', '*.metagen', '*.tlog')
+          foreach ($p in $patterns) {
+            Get-ChildItem $release -Recurse -File -Filter $p -ErrorAction SilentlyContinue |
+              ForEach-Object {
+                Write-Host ("移除: {0} ({1:N0} bytes)" -f $_.FullName, $_.Length)
+                Remove-Item $_.FullName -Force
+              }
+          }
+          $after = (Get-ChildItem $release -Recurse -File | Measure-Object Length -Sum).Sum
+          $saved = ($before - $after) / 1MB
+          Write-Host ("Release 目录清理完成，节省 {0:N1} MB" -f $saved)
 
       - name: 安装 Inno Setup
         shell: pwsh
