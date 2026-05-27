@@ -81,3 +81,28 @@ CREATE TABLE IF NOT EXISTS team_app_prefs (
   updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_team_prefs_owner FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB COMMENT='App 设置云端备份';
+
+CREATE TABLE IF NOT EXISTS team_return_packages (
+  id                  BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  owner_user_id       BIGINT UNSIGNED NOT NULL COMMENT '团队老板用户 id',
+  cloud_uid           VARCHAR(64) NOT NULL COMMENT '客户端生成的业务唯一键',
+  creator_user_id     BIGINT UNSIGNED NULL,
+  creator_phone       VARCHAR(20) NULL,
+  creator_name        VARCHAR(64) NULL,
+  tracking_no         VARCHAR(128) NOT NULL,
+  carrier             VARCHAR(64)  NULL,
+  package_count       INT NOT NULL DEFAULT 1,
+  items_json          MEDIUMTEXT   NULL COMMENT 'JSON 数组：[{code,qty,name}]',
+  remark              VARCHAR(500) NULL,
+  is_handled          TINYINT NOT NULL DEFAULT 0,
+  handled_at          DATETIME NULL,
+  client_created_at   DATETIME NULL,
+  client_updated_at   DATETIME NULL,
+  deleted_at          DATETIME NULL,
+  created_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uk_owner_uid (owner_user_id, cloud_uid),
+  KEY idx_owner_created (owner_user_id, deleted_at, created_at),
+  KEY idx_creator (creator_user_id),
+  CONSTRAINT fk_team_rp_owner FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB COMMENT='团队退包登记（成员共享）';

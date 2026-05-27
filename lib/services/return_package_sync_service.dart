@@ -1,0 +1,326 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+
+import '../models/return_package.dart';
+import 'auth_service.dart';
+import 'client_id_service.dart';
+import 'database_service.dart';
+import 'platform_api.dart';
+import 'platform_config_service.dart';
+
+/// 退包登记云端同步。
+///
+/// 与订单同步模式保持一致：
+/// - **单条 upsert**：`POST /api/v1/team/return-packages`
+/// - **全量 pull**：`GET  /api/v1/team/return-packages?clientId=&full=1`
+/// - **硬删**：`POST /api/v1/team/return-packages/delete`
+///
+/// 与订单不同：**退包数据团队共享**（员工也能看老板/同事的退包），
+/// 因为退包是档口的日常协作场景，所有人都需要看到全部包裹状态。
+class ReturnPackageSyncService {
+  ReturnPackageSyncService._();
+  static final ReturnPackageSyncService instance = ReturnPackageSyncService._();
+
+  final Dio _dio = PlatformApi.dio();
+
+  /// 防止同一条记录的并发 push 雪崩。
+  static final Set<String> _inflightPush = <String>{};
+
+  /// 整体后台同步是否正在跑（避免短时间重复 pull/push）。
+  static bool _fullSyncRunning = false;
+
+  Future<String?> _baseUrl() async {
+    final base = await PlatformConfigService.instance.getPlatformBaseUrl();
+    if (base == null || base.isEmpty) return PlatformApi.defaultBaseUrl;
+    return base;
+  }
+
+  // -------------------- 推送：单条 upsert / 删除 --------------------
+
+  /// 同步推送单条到云端。成功后把本地 cloud_dirty 置 0。
+  ///
+  /// 若该记录是**软删状态**（deleted_at 不为空）：依然走 POST upsert，
+  /// 让云端记录的 deleted_at 跟着更新，**不**走 delete 接口。
+  /// 这样在用户「移到回收站 → 又恢复」的反复操作下数据不会丢。
+  Future<({bool ok, String? error})> pushOne(ReturnPackage pkg) async {
+    if (!await AuthService.instance.isLoggedIn) {
+      return (ok: false, error: '未登录');
+    }
+    final uid = (pkg.cloudUid ?? '').trim();
+    final id = pkg.id;
+    if (uid.isEmpty || id == null) {
+      return (ok: false, error: '记录缺少 cloud_uid 或本地 id');
+    }
+    if (_inflightPush.contains(uid)) {
+      return (ok: true, error: null); // 同 UID 已在飞行中
+    }
+    _inflightPush.add(uid);
+    try {
+      final base = await _baseUrl();
+      final clientId = await ClientIdService.instance.getOrCreate();
+      try {
+        final resp = await _dio.post<Map<String, dynamic>>(
+          '$base/api/v1/team/return-packages',
+          data: {
+            'clientId': clientId,
+            'cloudUid': uid,
+            'trackingNo': pkg.trackingNo,
+            'carrier': pkg.carrier,
+            'packageCount': pkg.packageCount,
+            'items': pkg.items.map((e) => e.toJson()).toList(),
+            'remark': pkg.remark,
+            'isHandled': pkg.isHandled,
+            'handledAt': pkg.handledAt?.toIso8601String(),
+            'createdAt': pkg.createdAt.toIso8601String(),
+            'updatedAt': pkg.updatedAt.toIso8601String(),
+            'deletedAt': pkg.deletedAt?.toIso8601String(),
+          },
+        );
+        final parsed = PlatformApi.parse(resp.data);
+        if (parsed.ok) {
+          await DatabaseService.instance.markReturnPackageSynced(id);
+          return (ok: true, error: null);
+        }
+        return (ok: false, error: parsed.message);
+      } catch (e) {
+        return (ok: false, error: PlatformApi.errorMessage(e));
+      }
+    } finally {
+      _inflightPush.remove(uid);
+    }
+  }
+
+  /// 永久从云端删除（用于「回收站永久删除」/「立即清空」场景）。
+  ///
+  /// **幂等**：cloud_uid 不存在时也返回 ok。
+  Future<({bool ok, String? error})> deleteOnCloud(String cloudUid) async {
+    final uid = cloudUid.trim();
+    if (uid.isEmpty) return (ok: true, error: null);
+    if (!await AuthService.instance.isLoggedIn) {
+      return (ok: false, error: '未登录');
+    }
+    final base = await _baseUrl();
+    final clientId = await ClientIdService.instance.getOrCreate();
+    try {
+      final resp = await _dio.post<Map<String, dynamic>>(
+        '$base/api/v1/team/return-packages/delete',
+        data: {'clientId': clientId, 'cloudUid': uid},
+      );
+      final parsed = PlatformApi.parse(resp.data);
+      return (ok: parsed.ok, error: parsed.ok ? null : parsed.message);
+    } catch (e) {
+      return (ok: false, error: PlatformApi.errorMessage(e));
+    }
+  }
+
+  /// 把本地所有 cloud_dirty=1 的记录推到云端。
+  ///
+  /// 不抛异常，逐条尝试，单条失败不影响其它条；最后返回成功条数。
+  Future<({bool ok, String? error, int count})> pushDirty() async {
+    if (!await AuthService.instance.isLoggedIn) {
+      return (ok: false, error: '未登录', count: 0);
+    }
+    final dirties = await DatabaseService.instance.listDirtyReturnPackages();
+    if (dirties.isEmpty) {
+      return (ok: true, error: null, count: 0);
+    }
+    var ok = 0;
+    String? lastErr;
+    for (final p in dirties) {
+      final r = await pushOne(p);
+      if (r.ok) {
+        ok++;
+      } else {
+        lastErr = r.error;
+      }
+    }
+    return (ok: lastErr == null, error: lastErr, count: ok);
+  }
+
+  // -------------------- 拉取：云端 → 本地 --------------------
+
+  /// 从云端拉取整个团队的退包记录，按 cloud_uid 在本地 upsert。
+  ///
+  /// 本地 cloud_dirty=1 的记录会被跳过（保留本地未推送修改）。
+  /// 云端返回包含 deleted_at 字段，本地会同步设置 → 实现「软删跨设备同步」。
+  Future<({bool ok, String? error, int count})> pullFromCloud() async {
+    if (!await AuthService.instance.isLoggedIn) {
+      return (ok: false, error: '未登录', count: 0);
+    }
+    final base = await _baseUrl();
+    final clientId = await ClientIdService.instance.getOrCreate();
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>(
+        '$base/api/v1/team/return-packages',
+        queryParameters: {'clientId': clientId, 'full': '1'},
+      );
+      final parsed = PlatformApi.parse(resp.data);
+      if (!parsed.ok) {
+        return (ok: false, error: parsed.message, count: 0);
+      }
+      var count = 0;
+      for (final raw in PlatformApi.asList(parsed.data)) {
+        if (raw is! Map) continue;
+        final pkg = _packageFromCloudJson(Map<String, dynamic>.from(raw));
+        if (pkg == null) continue;
+        final n =
+            await DatabaseService.instance.upsertReturnPackageFromCloud(pkg);
+        if (n > 0) count++;
+      }
+      return (ok: true, error: null, count: count);
+    } catch (e) {
+      return (ok: false, error: PlatformApi.errorMessage(e), count: 0);
+    }
+  }
+
+  ReturnPackage? _packageFromCloudJson(Map<String, dynamic> m) {
+    final uid = (m['cloudUid'] ?? m['cloud_uid'] ?? '').toString().trim();
+    if (uid.isEmpty) return null;
+    final trackingNo =
+        (m['trackingNo'] ?? m['tracking_no'] ?? '').toString().trim();
+    if (trackingNo.isEmpty) return null;
+
+    final itemsRaw = m['items'] ?? m['items_json'];
+    final items = <ReturnPackageItem>[];
+    if (itemsRaw is List) {
+      for (final it in itemsRaw) {
+        if (it is! Map) continue;
+        items.add(ReturnPackageItem.fromJson(Map<String, dynamic>.from(it)));
+      }
+    } else if (itemsRaw is String && itemsRaw.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(itemsRaw);
+        if (decoded is List) {
+          for (final it in decoded) {
+            if (it is! Map) continue;
+            items.add(
+                ReturnPackageItem.fromJson(Map<String, dynamic>.from(it)));
+          }
+        }
+      } catch (_) {}
+    }
+
+    int parseInt(Object? raw, [int fallback = 0]) {
+      if (raw == null) return fallback;
+      if (raw is int) return raw;
+      if (raw is num) return raw.toInt();
+      return int.tryParse(raw.toString()) ?? fallback;
+    }
+
+    bool parseBool(Object? raw) {
+      if (raw is bool) return raw;
+      if (raw is int) return raw != 0;
+      if (raw is num) return raw != 0;
+      final s = raw?.toString().trim().toLowerCase();
+      return s == '1' || s == 'true' || s == 'yes';
+    }
+
+    int? parseUserId(Object? raw) {
+      if (raw == null) return null;
+      if (raw is int) return raw;
+      if (raw is num) return raw.toInt();
+      return int.tryParse(raw.toString());
+    }
+
+    final carrierRaw = m['carrier'];
+    final carrier = (carrierRaw is String && carrierRaw.trim().isNotEmpty)
+        ? carrierRaw.trim()
+        : null;
+    final remarkRaw = m['remark'];
+    final remark = (remarkRaw is String && remarkRaw.trim().isNotEmpty)
+        ? remarkRaw.trim()
+        : null;
+
+    return ReturnPackage(
+      cloudUid: uid,
+      trackingNo: trackingNo,
+      carrier: carrier,
+      packageCount: parseInt(m['packageCount'] ?? m['package_count'], 1)
+          .clamp(1, 9999),
+      items: items,
+      remark: remark,
+      isHandled: parseBool(m['isHandled'] ?? m['is_handled']),
+      handledAt: _parseDate(m['handledAt'] ?? m['handled_at']),
+      createdByUserId: parseUserId(m['creatorUserId'] ??
+          m['creator_user_id'] ??
+          m['createdByUserId'] ??
+          m['created_by_user_id']),
+      createdByPhone: (m['creatorPhone'] ??
+              m['creator_phone'] ??
+              m['createdByPhone'] ??
+              m['created_by_phone'])
+          ?.toString(),
+      createdByName: (m['creatorName'] ??
+              m['creator_name'] ??
+              m['createdByName'] ??
+              m['created_by_name'])
+          ?.toString(),
+      createdAt:
+          _parseDate(m['createdAt'] ?? m['created_at']) ?? DateTime.now(),
+      updatedAt:
+          _parseDate(m['updatedAt'] ?? m['updated_at']) ?? DateTime.now(),
+      deletedAt: _parseDate(m['deletedAt'] ?? m['deleted_at']),
+      cloudDirty: false,
+    );
+  }
+
+  DateTime? _parseDate(Object? raw) {
+    if (raw == null) return null;
+    if (raw is int) return DateTime.fromMillisecondsSinceEpoch(raw);
+    final s = raw.toString().trim();
+    if (s.isEmpty) return null;
+    final n = int.tryParse(s);
+    if (n != null) return DateTime.fromMillisecondsSinceEpoch(n);
+    final dt = DateTime.tryParse(s);
+    if (dt != null) return dt;
+    return DateTime.tryParse('${s}Z');
+  }
+
+  // -------------------- 组合：先 push 再 pull --------------------
+
+  /// 完整双向同步：先把本地 dirty 推上去，再从云端拉回最新。
+  Future<({bool ok, String? error, int pushed, int pulled})>
+      runFullSync() async {
+    if (_fullSyncRunning) {
+      return (ok: true, error: null, pushed: 0, pulled: 0);
+    }
+    _fullSyncRunning = true;
+    try {
+      final pushed = await pushDirty();
+      final pulled = await pullFromCloud();
+      final err = pulled.error ?? pushed.error;
+      return (
+        ok: pulled.ok,
+        error: err,
+        pushed: pushed.count,
+        pulled: pulled.count,
+      );
+    } finally {
+      _fullSyncRunning = false;
+    }
+  }
+
+  /// fire-and-forget：业务写操作完成后调一下，把单条同步出去。
+  ///
+  /// 任何异常都被吞掉，写操作不依赖云端可达性。
+  void pushAsync(int localId) {
+    unawaited(() async {
+      try {
+        final pkg = await DatabaseService.instance.getReturnPackage(localId);
+        if (pkg == null) return;
+        await pushOne(pkg);
+      } catch (_) {}
+    }());
+  }
+
+  /// fire-and-forget：永久删除后从云端硬删。
+  void deleteAsync(String cloudUid) {
+    unawaited(() async {
+      try {
+        await deleteOnCloud(cloudUid);
+      } catch (_) {}
+    }());
+  }
+}

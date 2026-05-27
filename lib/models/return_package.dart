@@ -58,6 +58,7 @@ class ReturnPackageItem {
 class ReturnPackage {
   ReturnPackage({
     this.id,
+    this.cloudUid,
     required this.trackingNo,
     this.carrier,
     this.packageCount = 1,
@@ -71,9 +72,17 @@ class ReturnPackage {
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
+    this.cloudDirty = true,
   });
 
   final int? id;
+
+  /// 云端唯一标识（多设备同步、跨设备识别同一条记录）。
+  ///
+  /// 由客户端在 create 时生成 UUID，写入云端后云端以
+  /// `(owner_user_id, cloud_uid)` 唯一键 upsert；
+  /// 客户端 pull 时按此 UID 匹配本地记录。
+  final String? cloudUid;
 
   /// 快递单号（必填）
   final String trackingNo;
@@ -107,6 +116,13 @@ class ReturnPackage {
   /// 软删除时间（回收站）
   final DateTime? deletedAt;
 
+  /// 本地是否有「未推送到云端」的修改。
+  ///
+  /// 所有写操作（新建/编辑/标记已处理/软删/恢复）都会置为 true；
+  /// `ReturnPackageSyncService.pushOne` 推送成功后置回 false。
+  /// `purge` 直接物理删除本地行，无需 dirty。
+  final bool cloudDirty;
+
   bool get isInTrash => deletedAt != null;
 
   int get totalQuantity =>
@@ -114,6 +130,7 @@ class ReturnPackage {
 
   ReturnPackage copyWith({
     int? id,
+    String? cloudUid,
     String? trackingNo,
     String? carrier,
     int? packageCount,
@@ -127,11 +144,13 @@ class ReturnPackage {
     DateTime? createdAt,
     DateTime? updatedAt,
     DateTime? deletedAt,
+    bool? cloudDirty,
     bool clearHandledAt = false,
     bool clearDeletedAt = false,
   }) =>
       ReturnPackage(
         id: id ?? this.id,
+        cloudUid: cloudUid ?? this.cloudUid,
         trackingNo: trackingNo ?? this.trackingNo,
         carrier: carrier ?? this.carrier,
         packageCount: packageCount ?? this.packageCount,
@@ -145,10 +164,12 @@ class ReturnPackage {
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
         deletedAt: clearDeletedAt ? null : (deletedAt ?? this.deletedAt),
+        cloudDirty: cloudDirty ?? this.cloudDirty,
       );
 
   Map<String, Object?> toMap() => {
         'id': id,
+        'cloud_uid': cloudUid,
         'tracking_no': trackingNo.trim(),
         'carrier': carrier?.trim(),
         'package_count': packageCount,
@@ -162,6 +183,7 @@ class ReturnPackage {
         'created_at': createdAt.millisecondsSinceEpoch,
         'updated_at': updatedAt.millisecondsSinceEpoch,
         'deleted_at': deletedAt?.millisecondsSinceEpoch,
+        'cloud_dirty': cloudDirty ? 1 : 0,
       };
 
   static ReturnPackage fromMap(Map<String, Object?> map) {
@@ -185,8 +207,18 @@ class ReturnPackage {
     final handledRaw = map['is_handled'];
     final handledBool =
         handledRaw is int ? handledRaw == 1 : handledRaw == true;
+    final dirtyRaw = map['cloud_dirty'];
+    final dirtyBool = dirtyRaw is int
+        ? dirtyRaw == 1
+        : (dirtyRaw is bool ? dirtyRaw : true);
+    final cloudUidRaw = map['cloud_uid'];
     return ReturnPackage(
       id: map['id'] as int?,
+      cloudUid: cloudUidRaw == null
+          ? null
+          : (cloudUidRaw.toString().trim().isEmpty
+              ? null
+              : cloudUidRaw.toString().trim()),
       trackingNo: (map['tracking_no'] ?? '').toString(),
       carrier: map['carrier'] as String?,
       packageCount:
@@ -201,6 +233,7 @@ class ReturnPackage {
       createdAt: _toDateTime(map['created_at']) ?? DateTime.now(),
       updatedAt: _toDateTime(map['updated_at']) ?? DateTime.now(),
       deletedAt: _toDateTime(map['deleted_at']),
+      cloudDirty: dirtyBool,
     );
   }
 

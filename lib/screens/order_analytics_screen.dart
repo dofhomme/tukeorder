@@ -61,9 +61,12 @@ class _OrderAnalyticsScreenState extends State<OrderAnalyticsScreen>
     super.dispose();
   }
 
-  int? get _creatorFilter => PermissionService.isTeamMember
-      ? PermissionService.profile.userId
-      : null;
+  /// 订单统计的"开单人过滤器"。
+  ///
+  /// 历史上员工只能看自己开的单，导致与「全部订单」列表（员工能看全店）
+  /// 出现"列表有数据、统计为 0"的矛盾。这里改为：**所有角色都查全店统计**，
+  /// 员工想看自己业绩时可在「按员工」Tab 找到对应名字 + 业绩明细。
+  int? get _creatorFilter => null;
 
   Future<void> _pickRange() async {
     final range = await showDateRangePicker(

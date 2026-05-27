@@ -44,7 +44,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const _dbVersion = 12;
+  static const _dbVersion = 13;
 
   static const _activeOnly = 'deleted_at IS NULL';
 
@@ -244,6 +244,7 @@ class DatabaseService {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS return_packages (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        cloud_uid TEXT,
         tracking_no TEXT NOT NULL,
         carrier TEXT,
         package_count INTEGER NOT NULL DEFAULT 1,
@@ -256,13 +257,46 @@ class DatabaseService {
         created_by_name TEXT,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
-        deleted_at INTEGER
+        deleted_at INTEGER,
+        cloud_dirty INTEGER NOT NULL DEFAULT 1
       )
     ''');
     await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_return_packages_created ON return_packages(created_at DESC)');
     await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_return_packages_tracking ON return_packages(tracking_no)');
+    await db.execute(
+        'CREATE UNIQUE INDEX IF NOT EXISTS uk_return_packages_cloud_uid ON return_packages(cloud_uid)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_return_packages_dirty ON return_packages(cloud_dirty)');
+  }
+
+  /// v12 → v13：给 return_packages 增加云端同步字段。
+  Future<void> _upgradeReturnPackagesToV13(DatabaseExecutor db) async {
+    final cols = await db.rawQuery('PRAGMA table_info(return_packages)');
+    final colNames =
+        cols.map((r) => (r['name'] as String?) ?? '').toSet();
+    if (!colNames.contains('cloud_uid')) {
+      await db.execute(
+          'ALTER TABLE return_packages ADD COLUMN cloud_uid TEXT');
+    }
+    if (!colNames.contains('cloud_dirty')) {
+      await db.execute(
+          'ALTER TABLE return_packages ADD COLUMN cloud_dirty INTEGER NOT NULL DEFAULT 1');
+    }
+    await db.execute(
+        'CREATE UNIQUE INDEX IF NOT EXISTS uk_return_packages_cloud_uid ON return_packages(cloud_uid)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_return_packages_dirty ON return_packages(cloud_dirty)');
+
+    // 给历史数据回填 cloud_uid：用 hex(randomblob(16)) 生成 32 位十六进制 UUID 等价物。
+    // 老记录 cloud_dirty 默认 1，下次登录会被推送到云端。
+    await db.execute('''
+      UPDATE return_packages
+      SET cloud_uid = lower(hex(randomblob(16))),
+          cloud_dirty = 1
+      WHERE cloud_uid IS NULL OR TRIM(cloud_uid) = ''
+    ''');
   }
 
   Future<void> _createUserProductPricesTable(Database db) async {
@@ -375,6 +409,12 @@ class DatabaseService {
     }
     if (oldV < 12) {
       await _createReturnPackagesTable(db);
+    }
+    if (oldV < 13) {
+      // v12 已有 return_packages 表的库需要补 cloud_uid / cloud_dirty 列；
+      // v11 及更早会先走 v12 的 _createReturnPackagesTable（新表自带云字段），
+      // 但唯一索引仍需补，所以 v13 迁移幂等执行即可。
+      await _upgradeReturnPackagesToV13(db);
     }
   }
 
@@ -1612,18 +1652,23 @@ class DatabaseService {
   /// 仅返回未软删的活跃记录
   static const _returnPackageActive = 'deleted_at IS NULL';
 
-  /// 新建退包登记
+  /// 新建退包登记。
+  /// 调用方应在 [ReturnPackage] 里预生成 `cloud_uid` 并保持 `cloud_dirty=true`，
+  /// 这里只做 sqlite 插入，业务校验在 [ReturnPackageService] 完成。
   Future<int> insertReturnPackage(ReturnPackage pkg) async {
     final db = await database;
     final map = pkg.toMap()..remove('id');
+    // 双保险：任何走到 insert 的路径都视为需要同步
+    map['cloud_dirty'] = 1;
     return db.insert('return_packages', map);
   }
 
-  /// 全量更新（用于编辑保存）
+  /// 全量更新（用于编辑保存）。一律设 dirty=1。
   Future<int> updateReturnPackage(ReturnPackage pkg) async {
     if (pkg.id == null) return 0;
     final db = await database;
     final map = pkg.toMap()..remove('id');
+    map['cloud_dirty'] = 1;
     return db.update(
       'return_packages',
       map,
@@ -1696,13 +1741,14 @@ class DatabaseService {
         'is_handled': 1,
         'handled_at': now,
         'updated_at': now,
+        'cloud_dirty': 1,
       },
       where: 'id = ? AND is_handled = 0',
       whereArgs: [id],
     );
   }
 
-  /// 软删除（移入回收站）
+  /// 软删除（移入回收站）。同步标记 dirty，让云端把 deleted_at 写入归档。
   Future<int> softDeleteReturnPackage(int id) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -1711,6 +1757,7 @@ class DatabaseService {
       {
         'deleted_at': now,
         'updated_at': now,
+        'cloud_dirty': 1,
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -1756,7 +1803,7 @@ class DatabaseService {
     final now = DateTime.now().millisecondsSinceEpoch;
     await db.update(
       'return_packages',
-      {'deleted_at': null, 'updated_at': now},
+      {'deleted_at': null, 'updated_at': now, 'cloud_dirty': 1},
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -1778,6 +1825,114 @@ class DatabaseService {
     } else {
       await db.delete('return_packages', where: 'deleted_at IS NOT NULL');
     }
+  }
+
+  /// 列出所有 cloud_dirty=1 的退包记录（含软删/已处理；不含 purge 掉的）。
+  /// 用于 `ReturnPackageSyncService.pushDirty()` 批量同步本地变更到云端。
+  Future<List<ReturnPackage>> listDirtyReturnPackages() async {
+    final db = await database;
+    final rows = await db.query(
+      'return_packages',
+      where: 'cloud_dirty = 1',
+      orderBy: 'updated_at ASC',
+    );
+    return rows.map(ReturnPackage.fromMap).toList();
+  }
+
+  /// 按 cloud_uid 查找本地记录（云端 pull 时按 UID 匹配本地）。
+  Future<ReturnPackage?> findReturnPackageByCloudUid(String uid) async {
+    final key = uid.trim();
+    if (key.isEmpty) return null;
+    final db = await database;
+    final rows = await db.query(
+      'return_packages',
+      where: 'cloud_uid = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return ReturnPackage.fromMap(rows.first);
+  }
+
+  /// 将本地某条记录标记为「已同步」（cloud_dirty=0）。
+  /// 不修改其它字段；幂等。
+  Future<void> markReturnPackageSynced(int id) async {
+    final db = await database;
+    await db.update(
+      'return_packages',
+      {'cloud_dirty': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// 云端 → 本地 upsert：按 cloud_uid 匹配；存在则覆盖业务字段并清 dirty；
+  /// 不存在则插入（保留传入 cloud_uid + cloud_dirty=0）。
+  ///
+  /// 注意：调用方应在 pull 时**跳过本地 dirty=1 的记录**，避免覆盖本地未推送修改。
+  Future<int> upsertReturnPackageFromCloud(ReturnPackage cloudPkg) async {
+    final uid = (cloudPkg.cloudUid ?? '').trim();
+    if (uid.isEmpty) return 0;
+    final db = await database;
+    final existing = await db.query(
+      'return_packages',
+      columns: ['id', 'cloud_dirty'],
+      where: 'cloud_uid = ?',
+      whereArgs: [uid],
+      limit: 1,
+    );
+    final map = cloudPkg.toMap()
+      ..remove('id')
+      ..['cloud_dirty'] = 0;
+    if (existing.isEmpty) {
+      return db.insert('return_packages', map);
+    }
+    final localDirty = (existing.first['cloud_dirty'] as int?) ?? 0;
+    if (localDirty == 1) {
+      return 0; // 本地有未推送修改，保留本地版本
+    }
+    return db.update(
+      'return_packages',
+      map,
+      where: 'cloud_uid = ?',
+      whereArgs: [uid],
+    );
+  }
+
+  /// 物理删除本地记录（云端 purge 后用，与回收站 purge 等价）。
+  Future<int> purgeReturnPackageByCloudUid(String uid) async {
+    final key = uid.trim();
+    if (key.isEmpty) return 0;
+    final db = await database;
+    return db.delete(
+      'return_packages',
+      where: 'cloud_uid = ?',
+      whereArgs: [key],
+    );
+  }
+
+  /// 把记录置为 dirty=1（写操作后内部调用，避免在 Service 层手写 SQL）。
+  Future<void> markReturnPackageDirty(int id) async {
+    final db = await database;
+    await db.update(
+      'return_packages',
+      {'cloud_dirty': 1},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// 给一条已存在记录补写 cloud_uid（如老库迁移漏掉、或 service 层补写）。
+  Future<void> setReturnPackageCloudUid(int id, String uid) async {
+    final key = uid.trim();
+    if (key.isEmpty) return;
+    final db = await database;
+    await db.update(
+      'return_packages',
+      {'cloud_uid': key, 'cloud_dirty': 1},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 
   // ============== 客户对账（保持原位置） ==============

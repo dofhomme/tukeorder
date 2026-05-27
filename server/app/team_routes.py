@@ -11,6 +11,52 @@ from .db import get_conn
 
 _shop_logo_column_ready = False
 _order_fulfillment_ready = False
+_return_packages_ready = False
+
+
+def _ensure_return_packages_table():
+    """线上库自动建表 / 补字段（兼容未跑 017 migration 的部署）。"""
+    global _return_packages_ready
+    if _return_packages_ready:
+        return
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                '''SELECT COUNT(*) AS c FROM information_schema.tables
+                   WHERE table_schema = DATABASE()
+                     AND table_name = 'team_return_packages' ''',
+            )
+            if not cur.fetchone()['c']:
+                cur.execute(
+                    '''CREATE TABLE team_return_packages (
+                        id                  BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                        owner_user_id       BIGINT UNSIGNED NOT NULL,
+                        cloud_uid           VARCHAR(64) NOT NULL,
+                        creator_user_id     BIGINT UNSIGNED NULL,
+                        creator_phone       VARCHAR(20) NULL,
+                        creator_name        VARCHAR(64) NULL,
+                        tracking_no         VARCHAR(128) NOT NULL,
+                        carrier             VARCHAR(64)  NULL,
+                        package_count       INT NOT NULL DEFAULT 1,
+                        items_json          MEDIUMTEXT   NULL,
+                        remark              VARCHAR(500) NULL,
+                        is_handled          TINYINT NOT NULL DEFAULT 0,
+                        handled_at          DATETIME NULL,
+                        client_created_at   DATETIME NULL,
+                        client_updated_at   DATETIME NULL,
+                        deleted_at          DATETIME NULL,
+                        created_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                        UNIQUE KEY uk_owner_uid (owner_user_id, cloud_uid),
+                        KEY idx_owner_created (owner_user_id, deleted_at, created_at),
+                        KEY idx_creator (creator_user_id),
+                        CONSTRAINT fk_team_rp_owner FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
+                       ) ENGINE=InnoDB COMMENT='团队退包登记（成员共享）' ''',
+                )
+    finally:
+        conn.close()
+    _return_packages_ready = True
 
 
 def _ensure_order_fulfillment_columns():
@@ -796,6 +842,187 @@ def register_team_routes(app, ok, fail):
         finally:
             conn.close()
         return ok({'saved': True}, '设置已备份到云端')
+
+    # ============================================================
+    # 退包登记同步（V1.0.43+）：团队共享数据
+    # - POST   /api/v1/team/return-packages         按 cloud_uid upsert
+    # - GET    /api/v1/team/return-packages         拉所有未硬删的（含软删）
+    # - POST   /api/v1/team/return-packages/delete  按 cloud_uid 硬删
+    # ============================================================
+
+    def _parse_client_dt(raw):
+        """把客户端传来的 ISO 时间字符串转成 MySQL 友好的 'YYYY-MM-DD HH:MM:SS'。"""
+        if not raw:
+            return None
+        s = str(raw).strip()
+        if not s:
+            return None
+        try:
+            # 兼容 '2026-05-27T14:30:22.123456' / '2026-05-27 14:30:22' / 带 Z
+            cleaned = s.replace('Z', '').replace('T', ' ')
+            if '.' in cleaned:
+                cleaned = cleaned.split('.', 1)[0]
+            dt = datetime.strptime(cleaned[:19], '%Y-%m-%d %H:%M:%S')
+            return dt.strftime('%Y-%m-%d %H:%M:%S')
+        except Exception:
+            return None
+
+    def _return_package_row(r):
+        items_raw = r.get('items_json')
+        if isinstance(items_raw, str) and items_raw:
+            try:
+                items = json.loads(items_raw)
+                if not isinstance(items, list):
+                    items = []
+            except json.JSONDecodeError:
+                items = []
+        elif isinstance(items_raw, list):
+            items = items_raw
+        else:
+            items = []
+
+        def _iso(v):
+            return v.isoformat() if v else None
+
+        return {
+            'id': r['id'],
+            'cloudUid': r['cloud_uid'],
+            'trackingNo': r['tracking_no'],
+            'carrier': r.get('carrier'),
+            'packageCount': r.get('package_count') or 1,
+            'items': items,
+            'remark': r.get('remark'),
+            'isHandled': bool(r.get('is_handled')),
+            'handledAt': _iso(r.get('handled_at')),
+            'creatorUserId': r.get('creator_user_id'),
+            'creatorPhone': r.get('creator_phone'),
+            'creatorName': r.get('creator_name'),
+            'createdAt': _iso(r.get('client_created_at') or r.get('created_at')),
+            'updatedAt': _iso(r.get('client_updated_at') or r.get('updated_at')),
+            'deletedAt': _iso(r.get('deleted_at')),
+        }
+
+    @app.route('/api/v1/team/return-packages', methods=['POST'])
+    @_require_client_user
+    def team_return_package_upload(user, ctx, client_id):
+        _ensure_return_packages_table()
+        body = request.get_json(force=True, silent=True) or {}
+        cloud_uid = (body.get('cloudUid') or body.get('cloud_uid') or '').strip()
+        if not cloud_uid:
+            return fail('需要 cloudUid')
+        tracking_no = (body.get('trackingNo') or body.get('tracking_no') or '').strip()
+        if not tracking_no:
+            return fail('快递单号不能为空')
+        owner_id = ctx['ownerUserId']
+
+        items = body.get('items') or []
+        if not isinstance(items, list):
+            items = []
+        items_json = json.dumps(items, ensure_ascii=False)
+        if len(items_json) > 500_000:
+            return fail('退包明细过大')
+
+        carrier = body.get('carrier')
+        carrier = carrier.strip() if isinstance(carrier, str) and carrier.strip() else None
+        remark = body.get('remark')
+        remark = remark.strip() if isinstance(remark, str) and remark.strip() else None
+        try:
+            package_count = int(body.get('packageCount') or 1)
+        except (TypeError, ValueError):
+            package_count = 1
+        package_count = max(1, min(package_count, 9999))
+
+        is_handled = 1 if body.get('isHandled') in (True, 1, '1', 'true') else 0
+        handled_at = _parse_client_dt(body.get('handledAt'))
+        client_created = _parse_client_dt(body.get('createdAt'))
+        client_updated = _parse_client_dt(body.get('updatedAt'))
+        deleted_at = _parse_client_dt(body.get('deletedAt'))
+
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                # 首次 upsert 时记下创建人；后续 update 不动 creator_*
+                cur.execute(
+                    '''INSERT INTO team_return_packages
+                       (owner_user_id, cloud_uid,
+                        creator_user_id, creator_phone, creator_name,
+                        tracking_no, carrier, package_count, items_json, remark,
+                        is_handled, handled_at,
+                        client_created_at, client_updated_at, deleted_at)
+                       VALUES (%s,%s, %s,%s,%s, %s,%s,%s,%s,%s, %s,%s, %s,%s,%s)
+                       ON DUPLICATE KEY UPDATE
+                         tracking_no=VALUES(tracking_no),
+                         carrier=VALUES(carrier),
+                         package_count=VALUES(package_count),
+                         items_json=VALUES(items_json),
+                         remark=VALUES(remark),
+                         is_handled=VALUES(is_handled),
+                         handled_at=VALUES(handled_at),
+                         client_updated_at=VALUES(client_updated_at),
+                         deleted_at=VALUES(deleted_at)''',
+                    (
+                        owner_id, cloud_uid,
+                        user['id'], user['phone'], ctx.get('displayName'),
+                        tracking_no, carrier, package_count, items_json, remark,
+                        is_handled, handled_at,
+                        client_created, client_updated, deleted_at,
+                    ),
+                )
+        finally:
+            conn.close()
+        return ok({'cloudUid': cloud_uid}, '退包登记已同步')
+
+    @app.route('/api/v1/team/return-packages')
+    @_require_client_user
+    def team_return_packages_list(user, ctx, client_id):
+        _ensure_return_packages_table()
+        owner_id = ctx['ownerUserId']
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                # 团队共享：成员与老板都能看全部
+                # 返回含 deleted_at（软删字段）让客户端同步软删状态
+                cur.execute(
+                    '''SELECT * FROM team_return_packages
+                       WHERE owner_user_id=%s
+                       ORDER BY (deleted_at IS NULL) DESC,
+                                COALESCE(client_updated_at, updated_at) DESC
+                       LIMIT 2000''',
+                    (owner_id,),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        return ok([_return_package_row(r) for r in rows])
+
+    @app.route('/api/v1/team/return-packages/delete', methods=['POST'])
+    @_require_client_user
+    def team_return_package_delete(user, ctx, client_id):
+        _ensure_return_packages_table()
+        body = request.get_json(force=True, silent=True) or {}
+        cloud_uid = (body.get('cloudUid') or body.get('cloud_uid') or '').strip()
+        if not cloud_uid:
+            return fail('需要 cloudUid')
+        owner_id = ctx['ownerUserId']
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    '''SELECT id, creator_user_id FROM team_return_packages
+                       WHERE owner_user_id=%s AND cloud_uid=%s''',
+                    (owner_id, cloud_uid),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return ok({'cloudUid': cloud_uid}, '记录不存在或已删除')
+                # 团队所有成员都能删退包（与本地权限保持一致：所有人可增改删）
+                cur.execute(
+                    'DELETE FROM team_return_packages WHERE id=%s',
+                    (row['id'],),
+                )
+        finally:
+            conn.close()
+        return ok({'cloudUid': cloud_uid}, '已删除')
 
 
 def team_payload_for_login(user):

@@ -1,16 +1,25 @@
+import 'package:uuid/uuid.dart';
+
 import '../models/return_package.dart';
 import 'database_service.dart';
 import 'permission_service.dart';
+import 'return_package_sync_service.dart';
 
 /// 退包登记业务封装：
 /// - 所有用户均可增 / 改 / 删 / 标记已处理
 /// - 已处理后实体本身只读，但仍允许删除（移入回收站）
 /// - 删除走回收站二次处理（与订单一致）
+/// - 任何写操作后会 **fire-and-forget** 推送到云端：
+///   失败也不阻断 UI，下次登录或 [ReturnPackageSyncService.runFullSync]
+///   会重试把所有 `cloud_dirty=1` 的记录补推上去
 class ReturnPackageService {
   ReturnPackageService._();
   static final ReturnPackageService instance = ReturnPackageService._();
 
+  static const _uuid = Uuid();
+
   DatabaseService get _db => DatabaseService.instance;
+  ReturnPackageSyncService get _sync => ReturnPackageSyncService.instance;
 
   /// 拉取活跃列表
   Future<List<ReturnPackage>> list({
@@ -25,7 +34,7 @@ class ReturnPackageService {
 
   Future<ReturnPackage?> getById(int id) => _db.getReturnPackage(id);
 
-  /// 新建：自动注入当前登录用户信息（createdBy）。
+  /// 新建：自动注入当前登录用户信息（createdBy）+ 生成 cloud_uid。
   Future<int> create({
     required String trackingNo,
     String? carrier,
@@ -39,6 +48,7 @@ class ReturnPackageService {
         ? profile.displayName.trim()
         : (profile.phone ?? '');
     final pkg = ReturnPackage(
+      cloudUid: _uuid.v4(),
       trackingNo: trackingNo.trim(),
       carrier: (carrier?.trim().isEmpty ?? true) ? null : carrier!.trim(),
       packageCount: packageCount.clamp(1, 9999),
@@ -52,8 +62,13 @@ class ReturnPackageService {
       createdByName: displayName.isNotEmpty ? displayName : null,
       createdAt: now,
       updatedAt: now,
+      cloudDirty: true,
     );
-    return _db.insertReturnPackage(pkg);
+    final id = await _db.insertReturnPackage(pkg);
+    if (id > 0) {
+      _sync.pushAsync(id);
+    }
+    return id;
   }
 
   /// 更新：仅在未处理时允许；已处理记录被尝试更新时会被拦下返回 false。
@@ -62,20 +77,38 @@ class ReturnPackageService {
     final exist = await _db.getReturnPackage(pkg.id!);
     if (exist == null) return false;
     if (exist.isHandled) return false; // 已处理只读
-    final next = pkg.copyWith(updatedAt: DateTime.now());
+    // 若历史记录缺 cloud_uid（来自更早版本），首次更新时补上
+    final ensuredUid =
+        (pkg.cloudUid ?? exist.cloudUid ?? _uuid.v4()).toString();
+    final next = pkg.copyWith(
+      cloudUid: ensuredUid,
+      updatedAt: DateTime.now(),
+      cloudDirty: true,
+    );
     final rows = await _db.updateReturnPackage(next);
+    if (rows > 0) {
+      _sync.pushAsync(pkg.id!);
+    }
     return rows > 0;
   }
 
   /// 标记已处理（只允许从未处理 → 已处理；不可反向）
   Future<bool> markHandled(int id) async {
     final rows = await _db.markReturnPackageHandled(id);
+    if (rows > 0) {
+      await _ensureCloudUid(id);
+      _sync.pushAsync(id);
+    }
     return rows > 0;
   }
 
   /// 软删除（移入回收站）
   Future<bool> softDelete(int id) async {
     final rows = await _db.softDeleteReturnPackage(id);
+    if (rows > 0) {
+      await _ensureCloudUid(id);
+      _sync.pushAsync(id);
+    }
     return rows > 0;
   }
 
@@ -86,15 +119,43 @@ class ReturnPackageService {
 
   Future<bool> restore(int id) async {
     await _db.restoreReturnPackage(id);
+    await _ensureCloudUid(id);
+    _sync.pushAsync(id);
     return true;
   }
 
+  /// 永久删除（回收站 → 不可恢复）。
+  /// 顺序：先记下 cloud_uid → 删本地行 → 异步通知云端硬删。
   Future<bool> purge(int id) async {
+    final pkg = await _db.getReturnPackage(id);
     final rows = await _db.purgeReturnPackage(id);
+    if (rows > 0 && pkg?.cloudUid != null && pkg!.cloudUid!.isNotEmpty) {
+      _sync.deleteAsync(pkg.cloudUid!);
+    }
     return rows > 0;
   }
 
-  Future<void> purgeAllTrash() => _db.purgeAllTrashedReturnPackages();
+  /// 永久清空回收站（同步把每条 cloud_uid 通知云端硬删）。
+  Future<void> purgeAllTrash() async {
+    final trashed = await _db.listTrashedReturnPackages();
+    await _db.purgeAllTrashedReturnPackages();
+    for (final p in trashed) {
+      final uid = p.cloudUid;
+      if (uid != null && uid.isNotEmpty) {
+        _sync.deleteAsync(uid);
+      }
+    }
+  }
+
+  /// 老库可能存在 cloud_uid 为空的记录（迁移漏掉极少数情况），
+  /// 在标记/删除/恢复前补一个，确保 push 时不会被拒。
+  Future<void> _ensureCloudUid(int id) async {
+    final p = await _db.getReturnPackage(id);
+    if (p == null) return;
+    final uid = (p.cloudUid ?? '').trim();
+    if (uid.isNotEmpty) return;
+    await _db.setReturnPackageCloudUid(id, _uuid.v4());
+  }
 
   /// 常用快递公司（顺序按出现频率粗排，可在 UI 下拉选择）
   static const carrierOptions = <String>[

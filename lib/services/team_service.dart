@@ -26,6 +26,7 @@ import '../utils/json_coercion.dart';
 import '../utils/tracking_nos_codec.dart';
 import 'cloud_sync_queue_service.dart';
 import 'delivery_photo_storage.dart';
+import 'return_package_sync_service.dart';
 
 /// 团队：成员管理、云端同步商品/店铺/订单。
 class TeamService {
@@ -635,6 +636,20 @@ class TeamService {
       parts.add('打印模版与选项');
     } else if (!appPrefs.ok && appPrefs.error != null) {
       warnings.add('打印设置与客户恢复失败：${appPrefs.error}');
+    }
+
+    // 退包登记：先 push 本地 dirty，再 pull 云端最新
+    final returnPkg = await ReturnPackageSyncService.instance.runFullSync();
+    if (returnPkg.ok) {
+      if (returnPkg.pushed > 0 || returnPkg.pulled > 0) {
+        final tags = <String>[];
+        if (returnPkg.pushed > 0) tags.add('上传 ${returnPkg.pushed}');
+        if (returnPkg.pulled > 0) tags.add('下载 ${returnPkg.pulled}');
+        parts.add('退包登记（${tags.join('、')}）');
+      }
+    } else if (returnPkg.error != null) {
+      // 退包同步失败不阻断主流程：旧 API（404）或网络断都只记警告
+      warnings.add('退包同步：${returnPkg.error}');
     }
 
     final customerSync =

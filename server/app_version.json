@@ -1,11 +1,11 @@
 {
-  "version": "1.0.42",
-  "build": 50,
+  "version": "1.0.43",
+  "build": 51,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "构建产物体积优化：APK 启用 R8 repackage + allowaccessmodification、剔除依赖元信息与多版本副本、关闭 native 调试符号；Windows 端 tree-shake-icons 并清理调试残留",
-  "windowsVersion": "1.0.42",
-  "windowsBuild": 50,
+  "notes": "退包登记接入云端同步：本地新增/修改/删除/标记已处理实时上推；登录后自动从云端下载团队最新数据；员工订单统计不再被限制为只看个人，与「全部订单」列表口径一致",
+  "windowsVersion": "1.0.43",
+  "windowsBuild": 51,
   "windowsDownloadUrl": "https://api.imageok.cn/downloads/tukorder-setup.exe",
-  "windowsReleaseNotes": "构建产物体积优化：APK 启用 R8 repackage + allowaccessmodification、剔除依赖元信息与多版本副本、关闭 native 调试符号；Windows 端 tree-shake-icons 并清理调试残留"
+  "windowsReleaseNotes": "退包登记接入云端同步：本地新增/修改/删除/标记已处理实时上推；登录后自动从云端下载团队最新数据；员工订单统计不再被限制为只看个人，与「全部订单」列表口径一致"
 }
