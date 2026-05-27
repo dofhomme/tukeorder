@@ -13,6 +13,7 @@ _shop_logo_column_ready = False
 _order_fulfillment_ready = False
 _return_packages_ready = False
 _user_prices_ready = False
+_stock_movements_ready = False
 
 
 def _ensure_return_packages_table():
@@ -143,6 +144,55 @@ def _ensure_user_prices_table():
     finally:
         conn.close()
     _user_prices_ready = True
+
+
+def _ensure_stock_movements_table():
+    """线上库自动建 team_stock_movements 表（库存流水团队共享、只追加）。
+
+    设计：
+    - 按 owner_user_id 团队隔离；同团队全部成员可见。
+    - cloud_uid 唯一索引：客户端按 UUID 幂等推送，重复 INSERT 被忽略。
+    - 不允许 UPDATE / DELETE：流水是历史审计数据；如需冲销请追加新流水。
+    """
+    global _stock_movements_ready
+    if _stock_movements_ready:
+        return
+    conn = get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                '''SELECT COUNT(*) AS c FROM information_schema.tables
+                   WHERE table_schema = DATABASE()
+                     AND table_name = 'team_stock_movements' ''',
+            )
+            if not cur.fetchone()['c']:
+                cur.execute(
+                    '''CREATE TABLE team_stock_movements (
+                        id                  BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                        owner_user_id       BIGINT UNSIGNED NOT NULL,
+                        cloud_uid           VARCHAR(64) NOT NULL,
+                        creator_user_id     BIGINT UNSIGNED NULL,
+                        creator_phone       VARCHAR(20)  NULL,
+                        creator_name        VARCHAR(64)  NULL,
+                        product_code        VARCHAR(64)  NOT NULL,
+                        product_name        VARCHAR(255) NOT NULL,
+                        movement_type       VARCHAR(32)  NOT NULL,
+                        quantity            INT NOT NULL,
+                        stock_before        INT NULL,
+                        stock_after         INT NULL,
+                        remark              VARCHAR(500) NULL,
+                        order_no            VARCHAR(64)  NULL,
+                        client_created_at   DATETIME NULL,
+                        created_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        UNIQUE KEY uk_owner_uid (owner_user_id, cloud_uid),
+                        KEY idx_owner_created (owner_user_id, client_created_at),
+                        KEY idx_owner_order (owner_user_id, order_no),
+                        CONSTRAINT fk_tsm_owner FOREIGN KEY (owner_user_id) REFERENCES users(id) ON DELETE CASCADE
+                       ) ENGINE=InnoDB COMMENT='库存流水（团队共享，只追加）' ''',
+                )
+    finally:
+        conn.close()
+    _stock_movements_ready = True
 
 
 def _ensure_shop_logo_column():
@@ -1152,6 +1202,139 @@ def register_team_routes(app, ok, fail):
                 'productCode': r['product_code'],
                 'price': float(r['price']),
                 'updatedAt': ts.isoformat() if ts else None,
+            })
+        return ok(result)
+
+    # ============================================================
+    # 库存流水同步（V1.0.46+）
+    # - POST /api/v1/team/stock-movements  body: { clientId, movements: [...] }
+    # - GET  /api/v1/team/stock-movements?clientId=xxx&limit=2000
+    # 团队共享，按 owner_user_id 隔离；客户端按 cloud_uid 幂等推送。
+    # 流水仅追加：服务端不暴露 DELETE / UPDATE。
+    # ============================================================
+
+    @app.route('/api/v1/team/stock-movements', methods=['POST'])
+    @_require_client_user
+    def team_stock_movements_upload(user, ctx, client_id):
+        _ensure_stock_movements_table()
+        body = request.get_json(force=True, silent=True) or {}
+        movements = body.get('movements')
+        if not isinstance(movements, list):
+            return fail('需要 movements 数组')
+        owner_id = ctx['ownerUserId']
+        saved = 0
+        skipped = 0
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                for item in movements:
+                    if not isinstance(item, dict):
+                        skipped += 1
+                        continue
+                    uid = (item.get('cloudUid') or item.get('cloud_uid') or '').strip()
+                    if not uid:
+                        skipped += 1
+                        continue
+                    code = (item.get('productCode') or item.get('product_code') or '').strip()
+                    name = (item.get('productName') or item.get('product_name') or '').strip()
+                    if not code and not name:
+                        skipped += 1
+                        continue
+                    mv_type = (item.get('type') or '').strip()
+                    if not mv_type:
+                        skipped += 1
+                        continue
+                    try:
+                        qty = int(item.get('quantity', 0))
+                    except (TypeError, ValueError):
+                        skipped += 1
+                        continue
+                    stock_before = item.get('stockBefore') if 'stockBefore' in item else item.get('stock_before')
+                    stock_after = item.get('stockAfter') if 'stockAfter' in item else item.get('stock_after')
+                    try:
+                        stock_before = int(stock_before) if stock_before is not None else None
+                    except (TypeError, ValueError):
+                        stock_before = None
+                    try:
+                        stock_after = int(stock_after) if stock_after is not None else None
+                    except (TypeError, ValueError):
+                        stock_after = None
+                    remark = item.get('remark')
+                    order_no = item.get('orderNo') or item.get('order_no')
+                    creator_uid_raw = item.get('createdByUserId') or item.get('created_by_user_id')
+                    try:
+                        creator_uid = int(creator_uid_raw) if creator_uid_raw is not None else None
+                    except (TypeError, ValueError):
+                        creator_uid = None
+                    creator_phone = item.get('createdByPhone') or item.get('created_by_phone')
+                    creator_name = item.get('createdByName') or item.get('created_by_name')
+                    client_created = _parse_client_dt(
+                        item.get('createdAt') or item.get('created_at')
+                    )
+                    cur.execute(
+                        '''INSERT IGNORE INTO team_stock_movements
+                           (owner_user_id, cloud_uid, creator_user_id, creator_phone, creator_name,
+                            product_code, product_name, movement_type, quantity,
+                            stock_before, stock_after, remark, order_no, client_created_at)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+                        (
+                            owner_id, uid, creator_uid, creator_phone, creator_name,
+                            code or name, name or code, mv_type, qty,
+                            stock_before, stock_after, remark, order_no, client_created,
+                        ),
+                    )
+                    if cur.rowcount > 0:
+                        saved += 1
+                    else:
+                        skipped += 1
+        finally:
+            conn.close()
+        return ok({'saved': saved, 'skipped': skipped}, '库存流水已同步')
+
+    @app.route('/api/v1/team/stock-movements')
+    @_require_client_user
+    def team_stock_movements_list(user, ctx, client_id):
+        _ensure_stock_movements_table()
+        try:
+            limit = int(request.args.get('limit', 2000))
+        except (TypeError, ValueError):
+            limit = 2000
+        limit = max(1, min(limit, 5000))
+        owner_id = ctx['ownerUserId']
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    '''SELECT cloud_uid, creator_user_id, creator_phone, creator_name,
+                              product_code, product_name, movement_type, quantity,
+                              stock_before, stock_after, remark, order_no,
+                              client_created_at, created_at
+                       FROM team_stock_movements
+                       WHERE owner_user_id=%s
+                       ORDER BY COALESCE(client_created_at, created_at) DESC
+                       LIMIT %s''',
+                    (owner_id, limit),
+                )
+                rows = cur.fetchall()
+        finally:
+            conn.close()
+        result = []
+        for r in rows:
+            ts = r.get('client_created_at') or r.get('created_at')
+            result.append({
+                'cloudUid': r['cloud_uid'],
+                'createdByUserId': r.get('creator_user_id'),
+                'createdByPhone': r.get('creator_phone'),
+                'createdByName': r.get('creator_name'),
+                'productCode': r['product_code'],
+                'productName': r['product_name'],
+                'type': r['movement_type'],
+                'quantity': r['quantity'],
+                'stockBefore': r.get('stock_before'),
+                'stockAfter': r.get('stock_after'),
+                'remark': r.get('remark'),
+                'orderNo': r.get('order_no'),
+                'createdAt': ts.isoformat() if ts else None,
             })
         return ok(result)
 

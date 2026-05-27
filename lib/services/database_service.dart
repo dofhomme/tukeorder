@@ -13,6 +13,9 @@ import '../models/product_category.dart';
 import '../models/return_package.dart';
 import '../models/stock_movement.dart';
 import '../utils/trash_key_helper.dart';
+import 'package:uuid/uuid.dart' as uuid_pkg;
+
+const _uuidGen = uuid_pkg.Uuid();
 
 int _sqlInt(Object? v) {
   if (v == null) return 0;
@@ -44,7 +47,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const _dbVersion = 15;
+  static const _dbVersion = 16;
 
   static const _activeOnly = 'deleted_at IS NULL';
 
@@ -324,6 +327,7 @@ class DatabaseService {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS stock_movements (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        cloud_uid TEXT,
         product_id INTEGER,
         product_code TEXT NOT NULL,
         product_name TEXT NOT NULL,
@@ -333,9 +337,17 @@ class DatabaseService {
         stock_after INTEGER,
         remark TEXT,
         order_no TEXT,
-        created_at INTEGER NOT NULL
+        created_by_user_id INTEGER,
+        created_by_phone TEXT,
+        created_by_name TEXT,
+        created_at INTEGER NOT NULL,
+        cloud_dirty INTEGER NOT NULL DEFAULT 1
       )
     ''');
+    await db.execute(
+        'CREATE UNIQUE INDEX IF NOT EXISTS uk_stock_movements_cloud_uid ON stock_movements(cloud_uid)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_stock_movements_dirty ON stock_movements(cloud_dirty)');
     await db.execute(
         'CREATE INDEX IF NOT EXISTS idx_stock_movements_created ON stock_movements(created_at DESC)');
   }
@@ -434,6 +446,53 @@ class DatabaseService {
       // 给 user_product_prices 加 cloud_dirty + 索引，准备上云
       await _upgradeUserPricesToV15(db);
     }
+    if (oldV < 16) {
+      // 给 stock_movements 加 cloud_uid / cloud_dirty / 创建人字段，准备上云
+      await _upgradeStockMovementsToV16(db);
+    }
+  }
+
+  Future<void> _upgradeStockMovementsToV16(DatabaseExecutor db) async {
+    final cols = await db.rawQuery('PRAGMA table_info(stock_movements)');
+    final colNames = cols.map((r) => (r['name'] as String?) ?? '').toSet();
+    if (!colNames.contains('cloud_uid')) {
+      await db.execute(
+        'ALTER TABLE stock_movements ADD COLUMN cloud_uid TEXT',
+      );
+    }
+    if (!colNames.contains('cloud_dirty')) {
+      await db.execute(
+        'ALTER TABLE stock_movements ADD COLUMN cloud_dirty INTEGER NOT NULL DEFAULT 1',
+      );
+    }
+    if (!colNames.contains('created_by_user_id')) {
+      await db.execute(
+        'ALTER TABLE stock_movements ADD COLUMN created_by_user_id INTEGER',
+      );
+    }
+    if (!colNames.contains('created_by_phone')) {
+      await db.execute(
+        'ALTER TABLE stock_movements ADD COLUMN created_by_phone TEXT',
+      );
+    }
+    if (!colNames.contains('created_by_name')) {
+      await db.execute(
+        'ALTER TABLE stock_movements ADD COLUMN created_by_name TEXT',
+      );
+    }
+    await db.execute(
+      'CREATE UNIQUE INDEX IF NOT EXISTS uk_stock_movements_cloud_uid ON stock_movements(cloud_uid)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_stock_movements_dirty ON stock_movements(cloud_dirty)',
+    );
+    // 老数据补 cloud_uid + 默认 dirty=1，下次同步会被推上去
+    await db.execute('''
+      UPDATE stock_movements
+      SET cloud_uid = lower(hex(randomblob(16))),
+          cloud_dirty = 1
+      WHERE cloud_uid IS NULL OR TRIM(cloud_uid) = ''
+    ''');
   }
 
   Future<void> _upgradeUserPricesToV15(DatabaseExecutor db) async {
@@ -939,7 +998,75 @@ class DatabaseService {
 
   Future<int> insertStockMovement(StockMovement m) async {
     final db = await database;
-    return db.insert('stock_movements', m.toMap()..remove('id'));
+    final map = m.toMap()..remove('id');
+    // 兼容老调用方未指定 cloud_uid/cloud_dirty 的情况
+    map.putIfAbsent('cloud_dirty', () => 1);
+    return db.insert('stock_movements', map);
+  }
+
+  /// 列出所有本地 dirty 的库存流水（用于上云）。
+  Future<List<StockMovement>> listDirtyStockMovements({int limit = 500}) async {
+    final db = await database;
+    final rows = await db.query(
+      'stock_movements',
+      where: 'cloud_dirty = 1',
+      orderBy: 'created_at ASC',
+      limit: limit,
+    );
+    return rows
+        .map((r) => StockMovement.fromMap(Map<String, Object?>.from(r)))
+        .toList();
+  }
+
+  /// 上传成功后清 dirty。
+  Future<int> markStockMovementSynced(String cloudUid) async {
+    final uid = cloudUid.trim();
+    if (uid.isEmpty) return 0;
+    final db = await database;
+    return db.update(
+      'stock_movements',
+      {'cloud_dirty': 0},
+      where: 'cloud_uid = ?',
+      whereArgs: [uid],
+    );
+  }
+
+  /// 把云端流水写入本地（按 cloud_uid 幂等，已存在则跳过）。
+  Future<int> upsertStockMovementFromCloud(StockMovement m) async {
+    final uid = (m.cloudUid ?? '').trim();
+    if (uid.isEmpty) return 0;
+    final db = await database;
+    return db.transaction<int>((txn) async {
+      final existing = await txn.query(
+        'stock_movements',
+        columns: ['id', 'cloud_dirty'],
+        where: 'cloud_uid = ?',
+        whereArgs: [uid],
+        limit: 1,
+      );
+      final map = m.toMap()
+        ..remove('id')
+        ..['cloud_dirty'] = 0;
+      if (existing.isEmpty) {
+        return txn.insert('stock_movements', map);
+      }
+      // 已存在：只更新 stock_after / remark 等少量字段（流水基本是只读历史，
+      // 主要场景是兼容偶发的本地数据丢失重建）
+      final id = existing.first['id'] as int;
+      final localDirty = _sqlInt(existing.first['cloud_dirty']);
+      if (localDirty != 0) return 0; // 本地有未推送的同 uid 行不覆盖
+      return txn.update('stock_movements', map,
+          where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
+  /// 库存流水的本地 dirty 总数。
+  Future<int> countDirtyStockMovements() async {
+    final db = await database;
+    final r = await db.rawQuery(
+      'SELECT COUNT(*) AS c FROM stock_movements WHERE cloud_dirty = 1',
+    );
+    return Sqflite.firstIntValue(r) ?? 0;
   }
 
   /// 原子化调整库存：
@@ -955,6 +1082,9 @@ class DatabaseService {
     required StockMovementType type,
     String? remark,
     String? orderNo,
+    int? createdByUserId,
+    String? createdByPhone,
+    String? createdByName,
   }) async {
     if (delta == 0) {
       return (ok: true, after: 0, message: '数量为 0');
@@ -996,6 +1126,7 @@ class DatabaseService {
         await txn.insert(
           'stock_movements',
           StockMovement(
+            cloudUid: _uuidGen.v4(),
             productId: productId,
             productCode: code,
             productName: name,
@@ -1005,7 +1136,11 @@ class DatabaseService {
             stockAfter: after,
             remark: remark,
             orderNo: orderNo,
+            createdByUserId: createdByUserId,
+            createdByPhone: createdByPhone,
+            createdByName: createdByName,
             createdAt: DateTime.now(),
+            cloudDirty: true,
           ).toMap()
             ..remove('id'),
         );
@@ -1036,6 +1171,7 @@ class DatabaseService {
       await txn.insert(
         'stock_movements',
         StockMovement(
+          cloudUid: _uuidGen.v4(),
           productId: productId,
           productCode: code,
           productName: name,
@@ -1045,7 +1181,11 @@ class DatabaseService {
           stockAfter: after,
           remark: remark,
           orderNo: orderNo,
+          createdByUserId: createdByUserId,
+          createdByPhone: createdByPhone,
+          createdByName: createdByName,
           createdAt: DateTime.now(),
+          cloudDirty: true,
         ).toMap()
           ..remove('id'),
       );

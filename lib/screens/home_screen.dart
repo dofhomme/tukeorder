@@ -374,9 +374,15 @@ class HomeScreen extends StatelessWidget {
                 _toast(context, '已退出退单模式');
               },
               onSaveAs: () async {
+                // 与打印同一套校验：先确认客户已选，再走 _saveOrder
+                // （buildOrder 会校验商品/数量；空时弹"请先填写商品和数量"）。
+                if (!await _ensureCustomerSelected(context, sheet)) return;
+                if (!context.mounted) return;
                 await _saveOrder(context, sheet, saveAsNew: true);
               },
               onSave: () async {
+                if (!await _ensureCustomerSelected(context, sheet)) return;
+                if (!context.mounted) return;
                 await _saveOrder(context, sheet);
               },
               onExportImage: () => _exportImage(context, sheet),

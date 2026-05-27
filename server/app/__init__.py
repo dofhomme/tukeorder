@@ -462,6 +462,50 @@ def login():
         return fail('登录服务异常，请稍后重试', http_status=500)
 
 
+@app.route('/api/v1/auth/change-password', methods=['POST'])
+@rate_limit(10, 600)
+def change_password():
+    """修改当前账号密码。通过 clientId 反查用户，校验旧密码后写入新密码。
+
+    要求：旧密码正确、新密码 ≥ 6 位、不与旧密码相同；成功后保持当前 session。
+    """
+    try:
+        body = request.get_json(force=True, silent=True) or {}
+        client_id = (body.get('clientId') or '').strip()
+        old_pwd = body.get('oldPassword') or ''
+        new_pwd = body.get('newPassword') or ''
+        if not client_id:
+            return fail('需要 clientId')
+        if not old_pwd or not new_pwd:
+            return fail('需要 oldPassword 和 newPassword')
+        if len(new_pwd) < 6:
+            return fail('新密码至少 6 位')
+        if new_pwd == old_pwd:
+            return fail('新密码不能与原密码相同')
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    'SELECT id, password_hash FROM users WHERE client_id=%s',
+                    (client_id,),
+                )
+                user = cur.fetchone()
+                if not user:
+                    return fail('未登录或会话已失效', http_status=401)
+                if not check_password_hash(user['password_hash'], old_pwd):
+                    return fail('原密码错误')
+                cur.execute(
+                    'UPDATE users SET password_hash=%s WHERE id=%s',
+                    (generate_password_hash(new_pwd), user['id']),
+                )
+        finally:
+            conn.close()
+        return ok({'changed': True}, '密码已修改')
+    except Exception as exc:
+        app.logger.exception('change_password failed')
+        return fail('修改密码失败，请稍后重试', http_status=500)
+
+
 @app.route('/api/v1/auth/session-status', methods=['GET'])
 @rate_limit(60, 600)
 def session_status():

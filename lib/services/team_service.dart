@@ -28,6 +28,7 @@ import 'cloud_sync_queue_service.dart';
 import 'data_change_notifier.dart';
 import 'delivery_photo_storage.dart';
 import 'return_package_sync_service.dart';
+import 'stock_movement_sync_service.dart';
 import 'user_price_sync_service.dart';
 
 /// 团队：成员管理、云端同步商品/店铺/订单。
@@ -708,6 +709,19 @@ class TeamService {
     } else if (userPrice.error != null) {
       // 旧服务端没这个接口时不阻断主流程
       warnings.add('客户历史价：${userPrice.error}');
+    }
+
+    // 库存流水：团队共享、只追加；先推本地 dirty 再拉云端补缺失
+    final stockMv = await StockMovementSyncService.instance.runFullSync();
+    if (stockMv.ok) {
+      if (stockMv.pushed > 0 || stockMv.pulled > 0) {
+        final tags = <String>[];
+        if (stockMv.pushed > 0) tags.add('上传 ${stockMv.pushed}');
+        if (stockMv.pulled > 0) tags.add('下载 ${stockMv.pulled}');
+        parts.add('库存流水（${tags.join('、')}）');
+      }
+    } else if (stockMv.error != null) {
+      warnings.add('库存流水：${stockMv.error}');
     }
 
     final customerSync =

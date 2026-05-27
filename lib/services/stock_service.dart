@@ -3,7 +3,9 @@ import '../models/product.dart';
 import '../models/stock_movement.dart';
 import 'cloud_settings_sync_service.dart';
 import 'database_service.dart';
+import 'permission_service.dart';
 import 'product_catalog_refresh.dart';
+import 'stock_movement_sync_service.dart';
 
 class StockAdjustResult {
   const StockAdjustResult({
@@ -261,18 +263,26 @@ class StockService {
     if (delta == 0) {
       return StockAdjustResult(ok: true, product: product);
     }
+    final profile = PermissionService.profile;
     final res = await DatabaseService.instance.adjustStockAtomic(
       productId: product.id!,
       delta: delta,
       type: type,
       remark: remark,
       orderNo: orderNo,
+      createdByUserId: profile.userId,
+      createdByPhone: profile.phone,
+      createdByName:
+          profile.displayName.isNotEmpty ? profile.displayName : (profile.phone ?? ''),
     );
     if (!res.ok) {
       return StockAdjustResult(ok: false, message: res.message);
     }
     ProductCatalogRefresh.instance.notifyChanged();
     CloudSettingsSyncService.instance.pushCatalogInBackground();
+    // 库存流水也是团队共享数据，写完后异步推送（失败也无所谓，下次
+    // pull 时由 dirty 标记兜底重试）
+    StockMovementSyncService.instance.pushAsync();
     return StockAdjustResult(
       ok: true,
       product: product.copyWith(stock: res.after),

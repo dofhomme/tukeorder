@@ -1,11 +1,11 @@
 {
-  "version": "1.0.45",
-  "build": 53,
+  "version": "1.0.46",
+  "build": 54,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "生产上线收尾包：1) 订单/分类引入 cloud_dirty 标记，pull 不再覆盖本地未推送的修改（防履约/明细丢失）；2) 退单字段 isReturn / returnForDate 接入云端同步，跨设备语义不再丢失；3) 订单列表分页拉取，突破服务端 500 条上限，大单量团队全量可达；4) 个人客户历史价（user_product_prices）跨设备双向同步，按 user_id 强隔离；5) 清理遗留未启用的 CreateOrderScreen 代码",
-  "windowsVersion": "1.0.45",
-  "windowsBuild": 53,
+  "notes": "团队协同增强包：1) 新增「账户密码修改」入口（我的→账号安全→修改密码），双重校验旧密码后云端落库；2) 库存流水（stock_movements）接入云端：新增 team_stock_movements 表，按 cloud_uid 幂等推送、按 owner_user_id 团队共享，登录/手动同步会自动补齐多设备缺失流水；3) 客户历史价继续按 user_id 强隔离跨设备同步，并对账云端 dirty 标记；4) 保存/另存与打印保持同一校验：未选客户或商品列表为空时禁止落库，避免脏单进库",
+  "windowsVersion": "1.0.46",
+  "windowsBuild": 54,
   "windowsDownloadUrl": "https://api.imageok.cn/downloads/tukorder-setup.exe",
-  "windowsReleaseNotes": "生产上线收尾包：1) 订单/分类引入 cloud_dirty 标记，pull 不再覆盖本地未推送的修改；2) 退单字段 isReturn / returnForDate 接入云端同步；3) 订单列表分页拉取突破 500 条上限；4) 个人客户历史价跨设备双向同步；5) 清理遗留代码"
+  "windowsReleaseNotes": "团队协同增强包：1) 我的页新增「修改密码」入口；2) 库存流水上云（团队共享、cloud_uid 幂等同步）；3) 客户历史价继续按 user_id 跨设备同步；4) 保存/另存沿用打印的「需选客户+需有商品」校验"
 }

@@ -10,6 +10,7 @@ import '../providers/sales_sheet_provider.dart';
 import '../services/app_update_service.dart';
 import '../services/app_version_service.dart';
 import '../services/auth_service.dart';
+import '../widgets/change_password_dialog.dart';
 import '../widgets/cloud_sync_action.dart';
 import '../widgets/update_diagnose_dialog.dart';
 import '../services/local_data_reset_service.dart';
@@ -292,6 +293,13 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 iconColor: const Color(0xFF03A9F4),
                 title: '回收站',
                 onTap: () => _open(const RecycleBinScreen()),
+              ),
+              _MenuTile(
+                icon: Icons.lock_outline,
+                iconBg: const Color(0xFFFCE4EC),
+                iconColor: const Color(0xFFE91E63),
+                title: '修改密码',
+                onTap: () => ChangePasswordDialog.show(context),
               ),
               if (AppUpdateService.instance.isSupported)
                 _MenuTile(

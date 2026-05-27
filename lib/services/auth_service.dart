@@ -295,6 +295,54 @@ class AuthService {
     TeamService.instance.applyProfileFromLogin(teamJson);
   }
 
+  /// 修改密码（需已登录）。校验旧密码后写入新密码。
+  ///
+  /// 服务端约定：`POST /api/v1/auth/change-password`，body:
+  /// `{ clientId, oldPassword, newPassword }`。
+  /// 服务端通过 clientId 反查当前用户，无需传 phone。
+  Future<({bool ok, String? error})> changePassword({
+    required String oldPassword,
+    required String newPassword,
+  }) async {
+    final oldPwd = oldPassword.trim();
+    final newPwd = newPassword.trim();
+    if (oldPwd.isEmpty || newPwd.isEmpty) {
+      return (ok: false, error: '请输入原密码和新密码');
+    }
+    if (newPwd.length < 6) {
+      return (ok: false, error: '新密码至少 6 位');
+    }
+    if (newPwd == oldPwd) {
+      return (ok: false, error: '新密码不能与原密码相同');
+    }
+    if (!await isLoggedIn) {
+      return (ok: false, error: '请先登录');
+    }
+    final base = await _baseUrl();
+    final clientId = await ClientIdService.instance.getOrCreate();
+    try {
+      final resp = await _postAuth(
+        '/api/v1/auth/change-password',
+        _authBody({
+          'clientId': clientId,
+          'oldPassword': oldPwd,
+          'newPassword': newPwd,
+        }),
+      );
+      final gate = _parseAuthResponse(resp, baseUrl: base);
+      if (!gate.ok) {
+        return (ok: false, error: gate.error);
+      }
+      final parsed = PlatformApi.parse(resp.data);
+      if (!parsed.ok) {
+        return (ok: false, error: parsed.message);
+      }
+      return (ok: true, error: null);
+    } catch (e) {
+      return (ok: false, error: PlatformApi.errorMessage(e, baseUrl: base));
+    }
+  }
+
   /// 登录
   Future<({bool ok, String? error})> login({
     required String phone,
