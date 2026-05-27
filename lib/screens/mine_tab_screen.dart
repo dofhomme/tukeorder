@@ -10,6 +10,8 @@ import '../providers/sales_sheet_provider.dart';
 import '../services/app_update_service.dart';
 import '../services/app_version_service.dart';
 import '../services/auth_service.dart';
+import '../services/data_cleanup_service.dart';
+import '../services/permission_service.dart';
 import '../widgets/change_password_dialog.dart';
 import '../widgets/cloud_sync_action.dart';
 import '../widgets/update_diagnose_dialog.dart';
@@ -301,6 +303,14 @@ class _MineTabScreenState extends State<MineTabScreen> {
                 title: '修改密码',
                 onTap: () => ChangePasswordDialog.show(context),
               ),
+              if (PermissionService.isBossOrStandalone)
+                _MenuTile(
+                  icon: Icons.cleaning_services_outlined,
+                  iconBg: const Color(0xFFFFF3E0),
+                  iconColor: const Color(0xFFFB8C00),
+                  title: '清理空客户脏单',
+                  onTap: () => _confirmPurgeEmptyCustomerOrders(context),
+                ),
               if (AppUpdateService.instance.isSupported)
                 _MenuTile(
                   icon: Icons.system_update_outlined,
@@ -492,6 +502,40 @@ class _MineTabScreenState extends State<MineTabScreen> {
 
   void _toast(String msg) {
     AppToast.info(context, msg);
+  }
+
+  Future<void> _confirmPurgeEmptyCustomerOrders(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('清理空客户脏单'),
+        content: const Text(
+          '将删除「客户名为空」的所有订单（含明细），本地与云端会同时清除，'
+          '操作不可恢复。\n\n建议在确认这些订单都是早期测试 / 误操作的脏单后再执行。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.red.shade600,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('确认清理'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final r = await DataCleanupService.instance.purgeOrdersWithoutCustomer();
+    if (!mounted) return;
+    final parts = <String>['本地 ${r.localPurged}', '云端 ${r.cloudPurged}'];
+    if (r.cloudError != null && r.cloudError!.isNotEmpty) {
+      parts.add('云端提示：${r.cloudError}');
+    }
+    _toast('已清理：${parts.join(' / ')}');
   }
 }
 

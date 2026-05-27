@@ -1660,6 +1660,73 @@ class DatabaseService {
     }
   }
 
+  /// 列出回收站里的订单（用于批量清空时逐条通知云端硬删）。
+  Future<List<({int id, String orderNo, int? createdByUserId})>>
+      listTrashedOrdersMeta({int? creatorUserId}) async {
+    final db = await database;
+    final rows = await db.query(
+      'orders',
+      columns: ['id', 'order_no', 'created_by_user_id'],
+      where: creatorUserId != null
+          ? 'deleted_at IS NOT NULL AND created_by_user_id = ?'
+          : 'deleted_at IS NOT NULL',
+      whereArgs: creatorUserId != null ? [creatorUserId] : null,
+    );
+    return rows
+        .map((r) => (
+              id: r['id'] as int,
+              orderNo: (r['order_no'] as String?) ?? '',
+              createdByUserId: r['created_by_user_id'] as int?,
+            ))
+        .toList();
+  }
+
+  /// 列出所有客户名为空的订单（含回收站），用于一键清理脏单。
+  ///
+  /// 判定：`customer_name IS NULL OR TRIM(customer_name) = ''`。
+  /// 同时把订单号返回，便于把云端对应记录一并清除。
+  Future<List<({int id, String orderNo})>> listOrdersWithoutCustomer() async {
+    final db = await database;
+    final rows = await db.query(
+      'orders',
+      columns: ['id', 'order_no'],
+      where: "customer_name IS NULL OR TRIM(customer_name) = ''",
+    );
+    return rows
+        .map((r) => (
+              id: r['id'] as int,
+              orderNo: (r['order_no'] as String?) ?? '',
+            ))
+        .toList();
+  }
+
+  /// 一键清除本地所有客户名为空的订单（含明细 + 回收站行）。
+  /// `order_items` 表通过 `order_id` 外键 ON DELETE CASCADE 自动级联。
+  Future<int> purgeOrdersWithoutCustomer() async {
+    final db = await database;
+    return db.transaction<int>((txn) async {
+      // 先收集 ids；order_items 用 FK CASCADE 自动跟随，但有些早期数据
+      // 可能没建外键 → 这里手动清一次更保险。
+      final rows = await txn.query(
+        'orders',
+        columns: ['id'],
+        where: "customer_name IS NULL OR TRIM(customer_name) = ''",
+      );
+      if (rows.isEmpty) return 0;
+      final ids = rows.map((r) => r['id'] as int).toList();
+      final placeholders = List.filled(ids.length, '?').join(',');
+      await txn.rawDelete(
+        'DELETE FROM order_items WHERE order_id IN ($placeholders)',
+        ids,
+      );
+      final n = await txn.rawDelete(
+        'DELETE FROM orders WHERE id IN ($placeholders)',
+        ids,
+      );
+      return n;
+    });
+  }
+
   Future<void> purgeAllTrashedProducts() async {
     final db = await database;
     await db.delete('products', where: 'deleted_at IS NOT NULL');

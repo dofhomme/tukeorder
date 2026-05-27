@@ -8,6 +8,7 @@ import '../models/return_package.dart';
 import 'cloud_settings_sync_service.dart';
 import 'customer_service.dart';
 import 'data_change_notifier.dart';
+import 'data_cleanup_service.dart';
 import 'database_service.dart';
 import 'permission_service.dart';
 import 'return_package_service.dart';
@@ -186,14 +187,33 @@ class RecycleBinService {
     final userId = PermissionService.isTeamMember
         ? PermissionService.profile.userId
         : null;
+    // 先收集回收站订单号 → 物理删本地 → 异步通知云端硬删。
+    // 否则云端会一直保留这些 soft-deleted 行，"清空回收站"不彻底。
+    final trashed = await DatabaseService.instance
+        .listTrashedOrdersMeta(creatorUserId: userId);
     await DatabaseService.instance.purgeAllTrashedOrders(creatorUserId: userId);
+    if (trashed.isNotEmpty) {
+      // fire-and-forget：本地已删，云端失败由下次同步兜底（云端仍保留
+      // soft-deleted 不会影响本地，最差只是云端冗余）。
+      unawaited(
+        DataCleanupService.instance
+            .deleteOrdersFromCloud(trashed.map((t) => t.orderNo)),
+      );
+      DataChangeNotifier.instance.orders.bump();
+    }
     if (PermissionService.canManageProducts) {
       await DatabaseService.instance.purgeAllTrashedCategories();
       await DatabaseService.instance.purgeAllTrashedProducts();
+      // 商品/分类是全量覆盖式同步：本地清空后下次 pushCatalog 即可
+      // 让云端对应行消失；这里立即触发一次后台 push 加速生效。
+      CloudSettingsSyncService.instance.pushCatalogInBackground();
+      DataChangeNotifier.instance.products.bump();
     }
     if (PermissionService.canManageCustomers) {
       await CustomerService.instance.purgeAllTrash();
+      DataChangeNotifier.instance.customers.bump();
     }
     await ReturnPackageService.instance.purgeAllTrash();
+    DataChangeNotifier.instance.returnPackages.bump();
   }
 }

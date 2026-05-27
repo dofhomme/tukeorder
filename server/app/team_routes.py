@@ -909,6 +909,45 @@ def register_team_routes(app, ok, fail):
             conn.close()
         return ok({'orderNo': order_no}, '已删除')
 
+    @app.route('/api/v1/team/maintenance/purge-empty-customer-orders',
+               methods=['POST'])
+    @_require_client_user
+    def team_maintenance_purge_empty_customer_orders(user, ctx, client_id):
+        """老板一键清理「客户名为空」的所有订单（含明细）。
+
+        判定 customer_name IS NULL 或 TRIM=''；不区分软删/正常。
+        仅 owner 可调用，避免员工误触清掉全店历史。
+        """
+        err = _owner_only(ctx, fail)
+        if err:
+            return err
+        owner_id = ctx['ownerUserId']
+        conn = get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    '''SELECT id FROM team_orders
+                       WHERE owner_user_id=%s
+                         AND (customer_name IS NULL OR TRIM(customer_name)='')
+                    ''',
+                    (owner_id,),
+                )
+                ids = [r['id'] for r in cur.fetchall()]
+                if not ids:
+                    return ok({'purged': 0}, '没有需要清理的脏单')
+                placeholders = ','.join(['%s'] * len(ids))
+                # team_orders 的明细以 items_json 字段方式内联存储，所以
+                # 一次 DELETE 即可同时清掉。如果未来拆出明细表，记得在
+                # 这里追加级联清理。
+                cur.execute(
+                    f'DELETE FROM team_orders WHERE id IN ({placeholders})',
+                    ids,
+                )
+                purged = cur.rowcount
+        finally:
+            conn.close()
+        return ok({'purged': purged}, f'已清理 {purged} 条脏单')
+
     @app.route('/api/v1/team/orders/<int:order_id>', methods=['DELETE'])
     @_require_client_user
     def team_order_delete(user, ctx, client_id, order_id):
