@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
@@ -147,6 +148,23 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
     });
   }
 
+  /// 让进度条有机会刷新到屏幕，避免长时间 await 时一直停在上一帧（如 5%）。
+  Future<void> _yieldToUi() async {
+    await Future<void>.delayed(Duration.zero);
+    if (!mounted) return;
+    await SchedulerBinding.instance.endOfFrame;
+  }
+
+  Future<void> _runStep(
+    double progress,
+    String message,
+    Future<void> Function() action,
+  ) async {
+    _reportProgress(progress, message);
+    await _yieldToUi();
+    await action();
+  }
+
   Future<void> _preloadLoggedInSettings() async {
     await Future.wait([
       ShopSettingsService.instance.load(),
@@ -160,36 +178,68 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
   Future<void> _init() async {
     final auth = context.read<AuthProvider>();
 
-    if (PlatformHelper.isDesktop) {
-      _reportProgress(0.05, '正在初始化…');
-      await DatabaseService.ensureInitialized();
+    try {
+      if (PlatformHelper.isDesktop) {
+        await _runStep(
+          0.05,
+          '正在初始化数据库…',
+          DatabaseService.ensureInitialized,
+        );
 
-      _reportProgress(0.22, '正在验证登录…');
-      await auth.refresh();
+        // 冷启动不阻塞等待云端全量同步（后台拉取，避免卡在 5%/22%）
+        await _runStep(
+          0.28,
+          '正在验证登录…',
+          () => auth.refresh(),
+        );
 
-      _reportProgress(0.48, '正在打开数据库…');
-      await DatabaseService.warmUp();
+        await _runStep(
+          0.52,
+          '正在打开本地数据库…',
+          DatabaseService.warmUp,
+        );
 
-      if (auth.isLoggedIn) {
-        _reportProgress(0.72, '正在加载店铺与打印设置…');
-        await _preloadLoggedInSettings();
-      }
+        if (auth.isLoggedIn) {
+          await _runStep(
+            0.78,
+            '正在加载店铺与打印设置…',
+            _preloadLoggedInSettings,
+          );
+        }
 
-      _reportProgress(1.0, '加载完成');
-      await Future<void>.delayed(const Duration(milliseconds: 280));
+        _reportProgress(1.0, '加载完成');
+        await Future<void>.delayed(const Duration(milliseconds: 280));
 
-      Future<void>.delayed(const Duration(seconds: 4), () {
+        Future<void>.delayed(const Duration(seconds: 4), () {
+          unawaited(Printer.instance.tryAutoReconnect());
+        });
+      } else {
+        await _runStep(
+          0.12,
+          '正在验证登录…',
+          () async {
+            await Future.wait([
+              auth.refresh(),
+              DatabaseService.warmUp(),
+            ]);
+          },
+        );
+        _reportProgress(1.0, '加载完成');
+        await Future<void>.delayed(const Duration(milliseconds: 150));
         unawaited(Printer.instance.tryAutoReconnect());
-      });
-    } else {
-      _reportProgress(0.12, '正在验证登录…');
-      await Future.wait([
-        auth.refresh(),
-        DatabaseService.warmUp(),
-      ]);
-      _reportProgress(1.0, '加载完成');
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      unawaited(Printer.instance.tryAutoReconnect());
+      }
+    } catch (e, st) {
+      debugPrint('Bootstrap init failed: $e\n$st');
+      _reportProgress(
+        _progress > 0 ? _progress : 0.05,
+        '启动异常：$e',
+      );
+      // 仍进入应用，便于登录或重试；云端同步可在「我的」手动触发
+      try {
+        if (!auth.checked) {
+          await auth.refresh();
+        }
+      } catch (_) {}
     }
 
     if (!mounted) return;

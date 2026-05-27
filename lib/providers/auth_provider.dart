@@ -29,13 +29,19 @@ class AuthProvider extends ChangeNotifier {
     _salesSheet?.clearAll(keepUndo: false);
   }
 
-  Future<void> refresh() async {
+  /// [awaitCloudSync] 为 true 时等待全量云端拉取（登录/注册）；
+  /// 冷启动默认 false，先进入界面再在后台同步，避免启动卡在进度条。
+  Future<void> refresh({bool awaitCloudSync = false}) async {
     await AuthSessionStore.instance.restoreToPreferencesIfNeeded();
     _loggedIn = await AuthService.instance.isLoggedIn;
     if (_loggedIn) {
       await AuthService.instance.ensureSessionBackedUp();
       await TeamService.instance.restoreCachedProfile();
-      await CloudSyncCoordinator.runAndWait();
+      if (awaitCloudSync) {
+        await CloudSyncCoordinator.runAndWait();
+      } else {
+        CloudSyncCoordinator.runInBackground();
+      }
       unawaited(TeamService.instance.refreshProfile());
     } else {
       PermissionService.clear();

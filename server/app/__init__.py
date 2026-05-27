@@ -1,7 +1,10 @@
 import json
 import os
+import uuid
 from datetime import datetime
 from functools import wraps
+
+import pymysql
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, send_file
@@ -82,6 +85,32 @@ def device_type_label(device):
     if device == 'desktop':
         return '电脑端'
     return '其他设备'
+
+
+def _release_client_id_from_others(cur, client_id, keep_user_id):
+    """同一手机换账号登录：先释放其它用户占用的本机 client_id，避免 uk_client_id 冲突。"""
+    if not client_id:
+        return
+    cur.execute(
+        'SELECT id FROM users WHERE client_id=%s AND id<>%s',
+        (client_id, keep_user_id),
+    )
+    for row in cur.fetchall():
+        cur.execute(
+            'UPDATE users SET client_id=%s WHERE id=%s',
+            (str(uuid.uuid4()), row['id']),
+        )
+
+
+def _bind_client_id_to_user(cur, client_id, user_id, device):
+    """将本机 client_id 绑定到当前登录用户（自动处理换号登录）。"""
+    if not client_id:
+        return
+    _release_client_id_from_others(cur, client_id, user_id)
+    cur.execute(
+        '''UPDATE users SET client_id=%s, last_login_device=%s WHERE id=%s''',
+        (client_id, device, user_id),
+    )
 
 
 def require_admin(f):
@@ -405,10 +434,8 @@ def login():
                     body.get('deviceType') or body.get('device'),
                 )
                 if client_id:
-                    cur.execute(
-                        '''UPDATE users SET client_id=%s, last_login_device=%s
-                           WHERE id=%s''',
-                        (client_id, device, user['id']),
+                    _bind_client_id_to_user(
+                        cur, client_id, user['id'], device,
                     )
                     user['client_id'] = client_id
                     user['last_login_device'] = device
@@ -422,9 +449,17 @@ def login():
             'isAdmin': is_admin_phone(user['phone']),
             'team': team,
         }, '登录成功')
+    except pymysql.err.IntegrityError as exc:
+        app.logger.exception('login integrity error')
+        if exc.args and exc.args[0] == 1062:
+            return fail(
+                '本机已绑定其它账号，请退出后重试或联系管理员',
+                http_status=400,
+            )
+        return fail('登录服务异常，请稍后重试', http_status=500)
     except Exception as exc:
         app.logger.exception('login failed')
-        return fail(f'登录服务异常，请稍后重试（{exc}）', http_status=500)
+        return fail('登录服务异常，请稍后重试', http_status=500)
 
 
 @app.route('/api/v1/auth/session-status', methods=['GET'])

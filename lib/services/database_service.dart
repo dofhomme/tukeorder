@@ -105,9 +105,18 @@ class DatabaseService {
   /// - Web：sqflite_common_ffi_web（IndexedDB 后端）
   ///
   /// 该方法可以被多次调用，幂等。桌面/Web 才切换 FFI，Android 不打进 FFI 插件。
+  static const _ffiInitTimeout = Duration(seconds: 30);
+
   static Future<void> ensureInitialized() async {
     if (_ffiInited) return;
-    await db_init.ensureDatabaseFactory();
+    await db_init
+        .ensureDatabaseFactory()
+        .timeout(
+          _ffiInitTimeout,
+          onTimeout: () => throw TimeoutException(
+            '数据库组件初始化超时（${_ffiInitTimeout.inSeconds} 秒）',
+          ),
+        );
     _ffiInited = true;
   }
 
