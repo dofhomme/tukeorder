@@ -25,6 +25,7 @@ import 'app_prefs_sync_service.dart';
 import '../utils/json_coercion.dart';
 import '../utils/tracking_nos_codec.dart';
 import 'cloud_sync_queue_service.dart';
+import 'data_change_notifier.dart';
 import 'delivery_photo_storage.dart';
 import 'return_package_sync_service.dart';
 
@@ -557,6 +558,10 @@ class TeamService {
           lastItemError = PlatformApi.errorMessage(e);
         }
       }
+      // 拉云端订单成功后通知所有订单列表订阅者刷新
+      if (count > 0) {
+        DataChangeNotifier.instance.orders.bump();
+      }
       return (ok: true, error: lastItemError, count: count);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e), count: 0);
@@ -746,6 +751,12 @@ class TeamService {
   }
 
   /// 从云端拉取数据覆盖本地（以服务器为准，不上传本地数据）。
+  ///
+  /// 关键时序：**先 flush 离线队列再 pull**。
+  /// - 若先 pull 后 flush，云端会用旧数据覆盖本地刚改但还没推上去的订单
+  ///   （例如：员工保存订单 → 立刻断网 → 进入回收站 → 重连网 → pull
+  ///   → 本地订单的履约/明细被回滚），属于生产事故级 bug。
+  /// - flush 失败的订单仍保留在队列里，finally 块会再尝试一次。
   Future<({bool ok, String? error, String? message})> pullCloudData() async {
     if (!await AuthService.instance.isLoggedIn) {
       return (ok: false, error: '未登录', message: null);
@@ -760,6 +771,9 @@ class TeamService {
           message: null,
         );
       }
+
+      // 先把所有未推送的本地订单变更同步到云端，避免下一步 pull 覆盖。
+      await CloudSyncQueueService.instance.flushPendingOrders();
 
       final pull = await pullAllFromCloud();
       if (!pull.ok) {

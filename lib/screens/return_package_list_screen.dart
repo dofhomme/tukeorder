@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/return_package.dart';
+import '../services/data_change_notifier.dart';
 import '../services/return_package_service.dart';
 import '../utils/app_toast.dart';
 import '../utils/formatters.dart';
@@ -27,17 +30,29 @@ class _ReturnPackageListScreenState extends State<ReturnPackageListScreen> {
   ReturnPackageFilter _filter = ReturnPackageFilter.all;
   bool _loading = true;
   List<ReturnPackage> _list = const [];
+  Timer? _reloadDebounce;
 
   @override
   void initState() {
     super.initState();
     _load();
+    DataChangeNotifier.instance.returnPackages.addListener(_onChanged);
   }
 
   @override
   void dispose() {
+    DataChangeNotifier.instance.returnPackages.removeListener(_onChanged);
+    _reloadDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _onChanged() {
+    if (!mounted) return;
+    _reloadDebounce?.cancel();
+    _reloadDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) _load();
+    });
   }
 
   Future<void> _load() async {

@@ -1,6 +1,7 @@
 import 'package:uuid/uuid.dart';
 
 import '../models/return_package.dart';
+import 'data_change_notifier.dart';
 import 'database_service.dart';
 import 'permission_service.dart';
 import 'return_package_sync_service.dart';
@@ -67,6 +68,7 @@ class ReturnPackageService {
     final id = await _db.insertReturnPackage(pkg);
     if (id > 0) {
       _sync.pushAsync(id);
+      DataChangeNotifier.instance.returnPackages.bump();
     }
     return id;
   }
@@ -88,6 +90,7 @@ class ReturnPackageService {
     final rows = await _db.updateReturnPackage(next);
     if (rows > 0) {
       _sync.pushAsync(pkg.id!);
+      DataChangeNotifier.instance.returnPackages.bump();
     }
     return rows > 0;
   }
@@ -98,6 +101,7 @@ class ReturnPackageService {
     if (rows > 0) {
       await _ensureCloudUid(id);
       _sync.pushAsync(id);
+      DataChangeNotifier.instance.returnPackages.bump();
     }
     return rows > 0;
   }
@@ -108,6 +112,7 @@ class ReturnPackageService {
     if (rows > 0) {
       await _ensureCloudUid(id);
       _sync.pushAsync(id);
+      DataChangeNotifier.instance.returnPackages.bump();
     }
     return rows > 0;
   }
@@ -121,6 +126,7 @@ class ReturnPackageService {
     await _db.restoreReturnPackage(id);
     await _ensureCloudUid(id);
     _sync.pushAsync(id);
+    DataChangeNotifier.instance.returnPackages.bump();
     return true;
   }
 

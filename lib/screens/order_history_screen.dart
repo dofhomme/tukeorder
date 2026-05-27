@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -5,6 +7,7 @@ import '../config/app_colors.dart';
 import '../models/order.dart';
 import '../providers/main_shell_provider.dart';
 import '../providers/sales_sheet_provider.dart';
+import '../services/data_change_notifier.dart';
 import '../services/database_service.dart';
 import '../services/printer/printer.dart';
 import '../services/shop_settings_service.dart';
@@ -60,6 +63,8 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
   _ShipFilter _shipFilter = _ShipFilter.all;
   _DatePreset _datePreset = _DatePreset.all;
 
+  Timer? _reloadDebounce;
+
   @override
   void initState() {
     super.initState();
@@ -67,12 +72,27 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
     _rangeTo = DateTime(now.year, now.month, now.day);
     _rangeFrom = _rangeTo.subtract(const Duration(days: 182));
     _load();
+    // 任意路径写订单（保存、编辑、履约、回收站操作、云端 pull 完成等）
+    // 都会触发 DataChangeNotifier.orders.bump()，此处订阅后自动刷新列表。
+    DataChangeNotifier.instance.orders.addListener(_onOrdersChanged);
   }
 
   @override
   void dispose() {
+    DataChangeNotifier.instance.orders.removeListener(_onOrdersChanged);
+    _reloadDebounce?.cancel();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  /// 监听器：连发的写操作做 300ms 节流，避免短时间内多次重查 DB。
+  void _onOrdersChanged() {
+    if (!mounted) return;
+    _reloadDebounce?.cancel();
+    _reloadDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      _load();
+    });
   }
 
   DateTime _endOfDay(DateTime d) =>
@@ -670,7 +690,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                                 }
                                 if (!mounted) return;
                                 Navigator.pop(context);
-                                _load();
+                                DataChangeNotifier.instance.orders.bump();
                               }
                             : null,
                       ),

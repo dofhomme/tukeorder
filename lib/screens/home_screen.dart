@@ -11,6 +11,7 @@ import '../models/product.dart';
 import '../providers/sales_sheet_provider.dart';
 import '../services/auth_service.dart';
 import '../services/cloud_settings_sync_service.dart';
+import '../services/data_change_notifier.dart';
 import '../services/database_service.dart';
 import '../services/print_options_service.dart';
 import '../services/printer/printer.dart';
@@ -174,6 +175,8 @@ class HomeScreen extends StatelessWidget {
         sheet.activeCreatedByPhone = order.createdByPhone;
         sheet.activeCreatedByName = order.createdByName;
       }
+      // 通知「查看订单」等所有订阅订单列表的页面立即刷新。
+      DataChangeNotifier.instance.orders.bump();
       return order.copyWith(id: orderId);
     }
 

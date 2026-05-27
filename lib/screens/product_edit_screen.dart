@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../models/product.dart';
 import '../services/auth_service.dart';
 import '../services/category_service.dart';
+import '../services/cloud_settings_sync_service.dart';
+import '../services/data_change_notifier.dart';
 import '../services/database_service.dart';
 import '../services/permission_service.dart';
 import '../services/product_password_service.dart';
@@ -195,6 +197,11 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
     setState(() => _saving = true);
     try {
       await DatabaseService.instance.softDeleteProduct(p!.id!);
+      // 关键修复：软删后必须立刻把目录重推云端，否则下次 pull 时
+      // 已删商品会被云端的旧数据「复活」回本地（云端没有软删，
+      // 上传是全表 DELETE+INSERT 活跃商品）。
+      CloudSettingsSyncService.instance.pushCatalogInBackground();
+      DataChangeNotifier.instance.products.bump();
       if (!mounted) return;
       _showSnack('已移入回收站');
       Navigator.pop(context, true);

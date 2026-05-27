@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../models/order.dart';
+import '../services/data_change_notifier.dart';
 import '../services/database_service.dart';
 import '../services/permission_service.dart';
 import '../services/team_service.dart';
@@ -62,6 +63,7 @@ class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
     if (updated != null) {
       unawaited(TeamService.instance.uploadOrder(updated));
     }
+    DataChangeNotifier.instance.orders.bump();
     if (mounted) {
       setState(() => _saving = false);
       widget.onUpdated();

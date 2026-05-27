@@ -5,6 +5,9 @@ import 'package:provider/provider.dart';
 
 import '../providers/main_shell_provider.dart';
 import '../services/app_update_service.dart';
+import '../services/auth_service.dart';
+import '../services/cloud_sync_coordinator.dart';
+import '../services/cloud_sync_queue_service.dart';
 import '../services/printer/printer.dart';
 import '../utils/app_update_trigger.dart';
 import '../utils/platform_helper.dart';
@@ -26,6 +29,7 @@ class _MainShellScreenState extends State<MainShellScreen>
     with WidgetsBindingObserver {
   StreamSubscription<PrintPreview>? _printSub;
   DateTime? _lastAutoUpdateCheck;
+  DateTime? _lastResumeSyncAt;
 
   @override
   void initState() {
@@ -51,7 +55,32 @@ class _MainShellScreenState extends State<MainShellScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _checkUpdateOnLaunch(fromResume: true);
+      _syncOnResume();
     }
+  }
+
+  /// App 从后台回前台时尝试一次后台同步。
+  ///
+  /// - 节流 60 秒避免频繁切前后台触发抖动；
+  /// - 仅在已登录时执行；
+  /// - 始终 fire-and-forget，不阻塞 UI；
+  /// - 先 flush 离线订单队列（断网期保存的订单），再走完整 pull。
+  void _syncOnResume() {
+    final now = DateTime.now();
+    if (_lastResumeSyncAt != null &&
+        now.difference(_lastResumeSyncAt!) < const Duration(seconds: 60)) {
+      return;
+    }
+    _lastResumeSyncAt = now;
+    unawaited(() async {
+      try {
+        if (!await AuthService.instance.isLoggedIn) return;
+        await CloudSyncQueueService.instance.flushPendingOrders();
+        CloudSyncCoordinator.runInBackground();
+      } catch (_) {
+        // 后台同步失败仅记忆下次重试，不打扰用户
+      }
+    }());
   }
 
   /// 从后台回到前台时检查更新（冷启动已在启动页完成自检）。

@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import '../models/customer.dart';
 import '../models/order.dart';
 import '../models/product.dart';
 import '../models/product_category.dart';
 import '../models/return_package.dart';
+import 'cloud_settings_sync_service.dart';
 import 'customer_service.dart';
+import 'data_change_notifier.dart';
 import 'database_service.dart';
 import 'permission_service.dart';
 import 'return_package_service.dart';
@@ -82,6 +86,19 @@ class RecycleBinService {
       return false;
     }
     await DatabaseService.instance.restoreOrder(order.id!);
+    // 关键修复：回收站「永久删除」时已经调过 deleteOrderFromCloud
+    // 把云端硬删，恢复后必须重新把订单 upsert 回云端，否则该订单
+    // 在其它设备上永远不可见、本设备下次 pull 时也会被覆盖。
+    unawaited(() async {
+      try {
+        final full =
+            await DatabaseService.instance.getOrderWithItems(order.id!);
+        if (full != null) {
+          await TeamService.instance.uploadOrder(full);
+        }
+      } catch (_) {}
+    }());
+    DataChangeNotifier.instance.orders.bump();
     return true;
   }
 
@@ -90,6 +107,9 @@ class RecycleBinService {
       return false;
     }
     await DatabaseService.instance.restoreProduct(product.id!);
+    // 恢复后立刻把目录重推云端（否则其它设备拉不到这条商品）
+    CloudSettingsSyncService.instance.pushCatalogInBackground();
+    DataChangeNotifier.instance.products.bump();
     return true;
   }
 
@@ -98,18 +118,22 @@ class RecycleBinService {
       return false;
     }
     await DatabaseService.instance.restoreCategory(category.id!);
+    DataChangeNotifier.instance.products.bump();
     return true;
   }
 
   Future<bool> restoreCustomer(Customer customer) async {
     if (!PermissionService.canManageCustomers) return false;
     await CustomerService.instance.restore(customer.id);
+    DataChangeNotifier.instance.customers.bump();
     return true;
   }
 
   Future<bool> restoreReturnPackage(ReturnPackage pkg) async {
     if (pkg.id == null) return false;
-    return ReturnPackageService.instance.restore(pkg.id!);
+    final ok = await ReturnPackageService.instance.restore(pkg.id!);
+    if (ok) DataChangeNotifier.instance.returnPackages.bump();
+    return ok;
   }
 
   Future<({bool ok, String? cloudError})> purgeOrder(Order order) async {
@@ -122,6 +146,7 @@ class RecycleBinService {
     final orderNo = TrashKeyHelper.display(order.orderNo);
     await DatabaseService.instance.purgeOrder(order.id!);
     final cloud = await TeamService.instance.deleteOrderFromCloud(orderNo);
+    DataChangeNotifier.instance.orders.bump();
     return (ok: true, cloudError: cloud.ok ? null : cloud.error);
   }
 
@@ -130,6 +155,7 @@ class RecycleBinService {
       return false;
     }
     await DatabaseService.instance.purgeProduct(product.id!);
+    DataChangeNotifier.instance.products.bump();
     return true;
   }
 
@@ -138,18 +164,22 @@ class RecycleBinService {
       return false;
     }
     await DatabaseService.instance.purgeCategory(category.id!);
+    DataChangeNotifier.instance.products.bump();
     return true;
   }
 
   Future<bool> purgeCustomer(Customer customer) async {
     if (!PermissionService.canManageCustomers) return false;
     await CustomerService.instance.purge(customer.id);
+    DataChangeNotifier.instance.customers.bump();
     return true;
   }
 
   Future<bool> purgeReturnPackage(ReturnPackage pkg) async {
     if (pkg.id == null) return false;
-    return ReturnPackageService.instance.purge(pkg.id!);
+    final ok = await ReturnPackageService.instance.purge(pkg.id!);
+    if (ok) DataChangeNotifier.instance.returnPackages.bump();
+    return ok;
   }
 
   Future<void> emptyAll() async {
