@@ -10,7 +10,7 @@ import '../providers/sales_sheet_provider.dart';
 import '../services/app_update_service.dart';
 import '../services/app_version_service.dart';
 import '../services/auth_service.dart';
-import '../utils/app_update_trigger.dart';
+import '../widgets/app_update_dialog.dart';
 import '../widgets/cloud_sync_action.dart';
 import '../services/local_data_reset_service.dart';
 import '../services/shop_settings_service.dart';
@@ -306,9 +306,9 @@ class _MineTabScreenState extends State<MineTabScreen> {
                       fontSize: 13,
                     ),
                   ),
-                  onTap: () => AppUpdateTrigger.schedule(
+                  onTap: () => AppUpdateDialog.showIfNeeded(
+                        context,
                         manual: true,
-                        context: context,
                       ),
                 ),
               _MenuTile(

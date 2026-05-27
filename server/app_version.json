@@ -1,11 +1,11 @@
 {
-  "version": "1.0.38",
-  "build": 46,
+  "version": "1.0.39",
+  "build": 47,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "启动不再阻塞等待版本更新检查，避免冷启动卡 10+ 秒；接口超时收紧",
-  "windowsVersion": "1.0.38",
-  "windowsBuild": 46,
+  "notes": "彻底重写更新弹窗入口：始终用 rootNavigator，loading 安全 pop，手动/自检都能稳定弹窗",
+  "windowsVersion": "1.0.39",
+  "windowsBuild": 47,
   "windowsDownloadUrl": "https://api.imageok.cn/downloads/tukorder-setup.exe",
-  "windowsReleaseNotes": "启动不再阻塞等待版本更新检查，避免冷启动卡 10+ 秒；接口超时收紧"
+  "windowsReleaseNotes": "彻底重写更新弹窗入口：始终用 rootNavigator，loading 安全 pop，手动/自检都能稳定弹窗"
 }

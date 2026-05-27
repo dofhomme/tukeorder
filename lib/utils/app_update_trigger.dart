@@ -23,20 +23,15 @@ class AppUpdateTrigger {
   }) {
     if (!AppUpdateService.instance.isSupported) return;
 
-    if (onStartup && AppUpdateService.coldStartUpdateChecked) {
-      return;
-    }
-
+    // 注意：不再根据 [coldStartUpdateChecked] 短路 — 由 _scheduleStartupTasks
+    // 自己保证冷启动只触发一次；resume 回前台也必须能再次触发检查。
     final now = DateTime.now();
     if (!manual &&
-        !onStartup &&
         _lastRun != null &&
         now.difference(_lastRun!) < const Duration(seconds: 3)) {
       return;
     }
-    if (!onStartup) {
-      _lastRun = now;
-    }
+    _lastRun = now;
 
     unawaited(Future<void>.delayed(
       manual ? Duration.zero : delay,

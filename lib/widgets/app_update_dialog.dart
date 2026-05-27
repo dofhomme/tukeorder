@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io' show exit;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemNavigator;
 
@@ -17,25 +17,49 @@ import '../utils/app_toast.dart' show AppToast, rootNavigatorKey;
 class AppUpdateDialog {
   AppUpdateDialog._();
 
+  /// 同一时刻只允许一个更新弹窗在屏上（避免冷启动+resume 重叠触发）。
+  static bool _dialogOpen = false;
+
   /// 返回 `true` 表示检查流程已结束（无需重试）；`false` 表示应稍后重试（如 Navigator 未就绪）。
+  ///
+  /// **传入的 [context] 仅作为兜底**：实际显示一律使用 [rootNavigatorKey]，
+  /// 避免触发页（如「我的」Tab）被切走或重建后弹窗丢失。
   static Future<bool> showIfNeeded(
     BuildContext context, {
     bool manual = false,
     bool onStartup = false,
   }) async {
     final service = AppUpdateService.instance;
+    debugPrint(
+      '[AppUpdateDialog] showIfNeeded begin '
+      '(manual=$manual, onStartup=$onStartup, supported=${service.isSupported})',
+    );
+
     if (!service.isSupported) {
-      if (manual && context.mounted) {
-        _toast(context, '当前平台无需检查 APK 更新');
+      if (manual) {
+        AppToast.showGlobal('当前平台无需检查 APK 更新');
       }
+      return true;
+    }
+
+    if (_dialogOpen) {
+      debugPrint('[AppUpdateDialog] 已有弹窗在屏，跳过');
       return true;
     }
 
     await AppVersionService.refresh();
 
-    if (manual && context.mounted) {
+    // ----- Loading（仅手动）-----
+    NavigatorState? rootNav() => rootNavigatorKey.currentState;
+    var loadingShown = false;
+    void showLoading() {
+      final nav = rootNav();
+      if (nav == null) return;
+      final ctx = nav.context;
+      loadingShown = true;
       showDialog<void>(
-        context: context,
+        context: ctx,
+        useRootNavigator: true,
         barrierDismissible: false,
         builder: (_) => const PopScope(
           canPop: false,
@@ -52,61 +76,95 @@ class AppUpdateDialog {
       );
     }
 
-    final info = await service.checkForUpdate(
-      manual: manual,
-      onStartup: onStartup,
+    void hideLoading() {
+      if (!loadingShown) return;
+      loadingShown = false;
+      final nav = rootNav();
+      if (nav == null) return;
+      try {
+        if (nav.canPop()) nav.pop();
+      } catch (e) {
+        debugPrint('[AppUpdateDialog] hideLoading failed: $e');
+      }
+    }
+
+    if (manual) showLoading();
+
+    // ----- 拉取远端版本 -----
+    AppUpdateInfo? info;
+    try {
+      info = await service.checkForUpdate(manual: manual, onStartup: onStartup);
+    } catch (e) {
+      debugPrint('[AppUpdateDialog] checkForUpdate threw: $e');
+      service.lastCheckError = '$e';
+      info = null;
+    }
+    hideLoading();
+    // pop 动画走完再 push 升级弹窗，避免叠帧导致新 dialog 不显示
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+
+    final installed = AppVersionService.versionFullDisplay;
+    debugPrint(
+      '[AppUpdateDialog] installed=$installed, remote='
+      '${info == null ? "(null)" : "V${info.version} (build ${info.build})"}, '
+      'err=${service.lastCheckError}',
     );
 
-    if (manual && context.mounted) {
-      Navigator.of(context, rootNavigator: true).pop();
-    }
-
+    // ----- 情况 1：拉不到远端 -----
     if (info == null) {
-      if (manual && context.mounted) {
-        final err = service.lastCheckError;
-        _toast(
-          context,
-          err != null && err.isNotEmpty ? err : '检查失败，请稍后重试',
-        );
+      final err = service.lastCheckError;
+      final msg = err != null && err.isNotEmpty
+          ? '检查失败：$err\n当前版本 $installed'
+          : '检查失败，请稍后重试。\n当前版本 $installed';
+      if (manual) {
+        AppToast.showGlobal(msg, duration: const Duration(seconds: 5));
+      } else {
+        debugPrint('[AppUpdateDialog] 自检失败：$err');
       }
-      // 启动自检：网络失败时稍后重试
-      return manual;
+      return manual; // 自检失败仍返回 manual 让上层重试节流
     }
 
+    // ----- 情况 2：本机已是最新或更高 -----
     if (!info.isNewerThanInstalled()) {
-      if (manual && context.mounted) {
-        final remote = '${info.versionDisplay} (build ${info.build})';
-        _toast(
-          context,
-          '已是最新版本 ${AppVersionService.versionFullDisplay}\n'
-          '服务器：$remote\n'
-          '若 GitHub 已发新版但此处仍是旧号，请确认 CI 已部署到 api.imageok.cn',
+      if (manual) {
+        AppToast.showGlobal(
+          '已是最新版本\n'
+          '本机：$installed\n'
+          '服务器：${info.versionFullDisplay}',
+          duration: const Duration(seconds: 5),
         );
       }
       return true;
     }
 
+    // ----- 情况 3：有新版本，决定是否弹窗 -----
     if (!manual &&
         !info.isMandatoryUpdate &&
         !await service.shouldShowPrompt(info, onStartup: onStartup)) {
+      debugPrint('[AppUpdateDialog] shouldShowPrompt=false，跳过自检弹窗');
       return true;
     }
 
-    final dialogContext = rootNavigatorKey.currentContext ?? context;
-    if (!dialogContext.mounted) return false;
+    final nav = rootNav();
+    if (nav == null) {
+      debugPrint('[AppUpdateDialog] root navigator 未就绪，稍后重试');
+      if (manual) AppToast.showGlobal('界面尚未就绪，请稍后再试');
+      return false;
+    }
 
-    await showDialog<void>(
-      context: dialogContext,
-      useRootNavigator: true,
-      // 始终允许点击遮罩关闭；强更场景的「关闭」按钮另有二次确认，避免下载失败时把用户挡死。
-      barrierDismissible: true,
-      builder: (ctx) => _UpdateDialog(info: info),
-    );
+    _dialogOpen = true;
+    try {
+      await showDialog<void>(
+        context: nav.context,
+        useRootNavigator: true,
+        // 始终允许点击遮罩关闭；强更场景的「关闭」按钮另有二次确认，避免下载失败时把用户挡死。
+        barrierDismissible: true,
+        builder: (ctx) => _UpdateDialog(info: info!),
+      );
+    } finally {
+      _dialogOpen = false;
+    }
     return true;
-  }
-
-  static void _toast(BuildContext context, String msg) {
-    AppToast.info(context, msg);
   }
 }
 
