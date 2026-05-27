@@ -51,7 +51,7 @@ class ReceiptBluetoothBuilder {
             b, order, template, displayShop, displayFooter, printTime);
         break;
     }
-    b.feedAndFinish();
+    b.linefeed(2);
     return b.build();
   }
 

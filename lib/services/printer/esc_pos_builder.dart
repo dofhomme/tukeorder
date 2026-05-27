@@ -41,9 +41,13 @@ class EscPosBuilder {
     }
   }
 
-  /// 完整结束：进纸 n 行（便于撕纸），不发送切刀指令。
-  void feedAndFinish({int feedLines = 4}) {
-    EscPosCompat.writeFinish(_buf, feedLines: feedLines);
+  /// 完整结束：打印缓冲 + 走纸 + 可选部分切纸（见 [EscPosCompat.writeFinish]）。
+  void feedAndFinish({int feedLines = 4, bool partialCut = true}) {
+    EscPosCompat.writeFinish(
+      _buf,
+      feedLines: feedLines,
+      partialCut: partialCut,
+    );
   }
 
   // ===== 样式 =====

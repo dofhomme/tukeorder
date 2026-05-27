@@ -693,8 +693,10 @@ class WindowsBluetoothPrinterService implements PrinterService {
         b.text('中文测试：欢迎使用图可开单！', align: EscAlign.center);
         b.text('英数测试：ABCDEFG 1234567890', align: EscAlign.center);
         b.text('符号测试：¥ ★ ✓ ※', align: EscAlign.center);
-        b.feedAndFinish(feedLines: 2);
-        ok = await _sendBytesResilient(b.build());
+        b.feedAndFinish(feedLines: 4);
+        ok = await _sendBytesResilient(
+          EscPosCompat.ensureTrailingFinish(b.build()),
+        );
         if (!ok) {
           throw StateError(
             '中文测试页发送失败。\n'
@@ -712,6 +714,16 @@ class WindowsBluetoothPrinterService implements PrinterService {
         } catch (_) {
           return false;
         }
+
+        final hexPayload = EscPosCompat.tryParseHexEscPos(text);
+        if (hexPayload != null) {
+          final ok = await _sendBytesResilient(
+            EscPosCompat.ensureTrailingFinish(hexPayload),
+          );
+          if (!ok) return false;
+          return true;
+        }
+
         final template =
             await PrintTemplateService.instance.loadWithDefaults();
         final mm = await paperWidth();
@@ -732,9 +744,11 @@ class WindowsBluetoothPrinterService implements PrinterService {
           b.linefeed();
           b.text(template.footerText, align: EscAlign.center);
         }
-        b.feedAndFinish(feedLines: 2);
+        b.feedAndFinish(feedLines: 4);
 
-        final ok = await _sendBytesResilient(b.build());
+        final ok = await _sendBytesResilient(
+          EscPosCompat.ensureTrailingFinish(b.build()),
+        );
         if (!ok) return false;
         _lastPreview = PrintPreview(
           order: Order(orderNo: 'CUSTOM', totalAmount: 0, totalQuantity: 0),
@@ -796,16 +810,14 @@ class WindowsBluetoothPrinterService implements PrinterService {
           phone: phone,
         );
 
-        final ok = await _sendBytesResilient(receiptBytes);
-        if (!ok) return false;
-
+        final segments = <Uint8List>[receiptBytes];
         if (template.printPaymentQr) {
           final qrBytes = await _buildPaymentQrBytes(template, mm);
-          if (qrBytes.isNotEmpty) {
-            await Future<void>.delayed(const Duration(milliseconds: 200));
-            await _sendBytesResilient(qrBytes);
-          }
+          if (qrBytes.isNotEmpty) segments.add(qrBytes);
         }
+        final payload = EscPosCompat.mergePrintJob(segments);
+        final ok = await _sendBytesResilient(payload);
+        if (!ok) return false;
 
         final text = ReceiptTextRenderer.render(
           order,
@@ -871,7 +883,7 @@ class WindowsBluetoothPrinterService implements PrinterService {
     addOne(template.wechatQrPath, '微信收款');
     addOne(template.alipayQrPath, '支付宝收款');
     if (added) {
-      b.feedAndFinish(feedLines: 2);
+      b.linefeed(2);
       return b.build();
     }
     return Uint8List(0);

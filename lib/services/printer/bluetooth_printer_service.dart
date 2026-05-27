@@ -420,8 +420,10 @@ class BluetoothPrinterService implements PrinterService {
         b.divider();
         b.text('中文测试：欢迎使用图可开单！', align: EscAlign.center);
         b.text('英数测试：ABCDEFG 1234567890', align: EscAlign.center);
-        b.feedAndFinish(feedLines: 2);
-        final fullOk = await _writeBytes(b.build());
+        b.feedAndFinish(feedLines: 4);
+        final fullOk = await _writeBytes(
+          EscPosCompat.ensureTrailingFinish(b.build()),
+        );
         if (!fullOk) {
           throw StateError('中文测试页发送失败，若已打出 Hello 说明连接正常，可能是编码/机型兼容问题');
         }
@@ -431,6 +433,12 @@ class BluetoothPrinterService implements PrinterService {
   Future<bool> printRawText(String text) => _runExclusive(() async {
         if (text.trim().isEmpty) return false;
         await _ensureReady();
+
+        final hexPayload = EscPosCompat.tryParseHexEscPos(text);
+        if (hexPayload != null) {
+          return _writeBytes(EscPosCompat.ensureTrailingFinish(hexPayload));
+        }
+
         final template =
             await PrintTemplateService.instance.loadWithDefaults();
         final mm = await paperWidth();
@@ -452,10 +460,12 @@ class BluetoothPrinterService implements PrinterService {
           b.linefeed();
           b.text(template.footerText, align: EscAlign.center);
         }
-        b.feedAndFinish(feedLines: 2);
+        b.feedAndFinish(feedLines: 4);
 
         try {
-          return await _writeBytes(b.build());
+          return await _writeBytes(
+            EscPosCompat.ensureTrailingFinish(b.build()),
+          );
         } catch (e) {
           if (kDebugMode) {
             debugPrint('[Printer] printRawText error: $e');
@@ -510,17 +520,14 @@ class BluetoothPrinterService implements PrinterService {
         );
 
         try {
-          final ok = await _writeBytes(receiptBytes);
-          if (!ok) return false;
-
+          final segments = <Uint8List>[receiptBytes];
           if (template.printPaymentQr) {
             final qrBytes = await _buildPaymentQrBytes(template, mm);
-            if (qrBytes.isNotEmpty) {
-              await Future<void>.delayed(const Duration(milliseconds: 200));
-              final qrOk = await _writeBytes(qrBytes);
-              if (!qrOk) return false;
-            }
+            if (qrBytes.isNotEmpty) segments.add(qrBytes);
           }
+          final payload = EscPosCompat.mergePrintJob(segments);
+          final ok = await _writeBytes(payload);
+          if (!ok) return false;
 
           final text = ReceiptTextRenderer.render(
             order,
@@ -590,7 +597,7 @@ class BluetoothPrinterService implements PrinterService {
     addOne(template.wechatQrPath, '微信收款');
     addOne(template.alipayQrPath, '支付宝收款');
     if (added) {
-      b.feedAndFinish(feedLines: 2);
+      b.linefeed(2);
       return b.build();
     }
     return Uint8List(0);
