@@ -21,6 +21,7 @@ import '../services/sales_sheet_column_service.dart';
 import '../services/stock_service.dart';
 import '../services/team_service.dart';
 import '../widgets/stock_adjust_dialog.dart';
+import 'return_package_list_screen.dart';
 import '../utils/chinese_date_picker.dart';
 import '../utils/formatters.dart';
 import '../widgets/customer_picker_dialog.dart';
@@ -33,6 +34,13 @@ import '../utils/printer_connect_helper.dart';
 /// 首页：销售开单本子（参考截图布局）
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
+
+  Future<void> _openReturnPackageList(BuildContext context) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const ReturnPackageListScreen()),
+    );
+  }
 
   Future<void> _pickCustomer(BuildContext context, SalesSheetProvider sheet) async {
     final c = await CustomerPickerDialog.show(
@@ -357,6 +365,7 @@ class HomeScreen extends StatelessWidget {
               onEditDate: () => _pickDate(context, sheet),
               onPrint: () => _startNormalPrint(context, sheet),
               onReturnPrint: () => _startReturnPrint(context, sheet),
+              onReturnPackage: () => _openReturnPackageList(context),
               onExitReturn: () {
                 sheet.exitReturnMode();
                 _toast(context, '已退出退单模式');
@@ -522,6 +531,7 @@ class _ToolbarPanel extends StatelessWidget {
     required this.onEditDate,
     required this.onPrint,
     required this.onReturnPrint,
+    required this.onReturnPackage,
     this.onExitReturn,
     required this.onSaveAs,
     required this.onSave,
@@ -541,6 +551,8 @@ class _ToolbarPanel extends StatelessWidget {
   final VoidCallback onEditDate;
   final VoidCallback onPrint;
   final VoidCallback onReturnPrint;
+  /// 「退包登记」：代理代发退回本档口的包裹登记
+  final VoidCallback onReturnPackage;
   final VoidCallback? onExitReturn;
   final VoidCallback onSaveAs;
   final VoidCallback onSave;
@@ -682,6 +694,12 @@ class _ToolbarPanel extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 8),
+            // 退包登记：代理代发退回本档口的包裹登记入口（与「退单打印」相关，独立路由）
+            SizedBox(
+              width: double.infinity,
+              child: _ToolbarReturnPackageBtn(onTap: onReturnPackage),
             ),
             const SizedBox(height: 10),
             Container(
@@ -831,6 +849,53 @@ class _ToolbarPrimaryBtn extends StatelessWidget {
                   color: highlight ? Colors.white : AppColors.toolbarBlue,
                   fontSize: 15,
                   fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 退包登记按钮：与「打印 / 退单打印」同色系但偏绿，提示是退回包裹的登记入口。
+class _ToolbarReturnPackageBtn extends StatelessWidget {
+  const _ToolbarReturnPackageBtn({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFF2E7D32),
+      borderRadius: BorderRadius.circular(10),
+      elevation: 1,
+      shadowColor: Colors.black26,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.inventory_outlined, size: 18, color: Colors.white),
+              SizedBox(width: 6),
+              Text(
+                '退包登记',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              SizedBox(width: 6),
+              Text(
+                '（代理代发退回包裹）',
+                style: TextStyle(
+                  color: Colors.white70,
+                  fontSize: 11,
                 ),
               ),
             ],

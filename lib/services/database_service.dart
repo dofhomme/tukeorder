@@ -10,6 +10,7 @@ import '../models/order.dart';
 import '../models/order_item.dart';
 import '../models/product.dart';
 import '../models/product_category.dart';
+import '../models/return_package.dart';
 import '../models/stock_movement.dart';
 import '../utils/trash_key_helper.dart';
 
@@ -43,7 +44,7 @@ class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
-  static const _dbVersion = 11;
+  static const _dbVersion = 12;
 
   static const _activeOnly = 'deleted_at IS NULL';
 
@@ -236,6 +237,32 @@ class DatabaseService {
         'CREATE INDEX idx_product_categories_sort ON product_categories(sort_order, name)');
     await _createStockMovementsTable(db);
     await _createUserProductPricesTable(db);
+    await _createReturnPackagesTable(db);
+  }
+
+  Future<void> _createReturnPackagesTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS return_packages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tracking_no TEXT NOT NULL,
+        carrier TEXT,
+        package_count INTEGER NOT NULL DEFAULT 1,
+        items_json TEXT,
+        remark TEXT,
+        is_handled INTEGER NOT NULL DEFAULT 0,
+        handled_at INTEGER,
+        created_by_user_id INTEGER,
+        created_by_phone TEXT,
+        created_by_name TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
+      )
+    ''');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_return_packages_created ON return_packages(created_at DESC)');
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_return_packages_tracking ON return_packages(tracking_no)');
   }
 
   Future<void> _createUserProductPricesTable(Database db) async {
@@ -345,6 +372,9 @@ class DatabaseService {
           whereArgs: [row['id']],
         );
       }
+    }
+    if (oldV < 12) {
+      await _createReturnPackagesTable(db);
     }
   }
 
@@ -611,6 +641,9 @@ class DatabaseService {
       await txn.delete('product_categories');
       await txn.delete('stock_movements');
       await txn.delete('user_product_prices');
+      // 退包登记同属业务数据；切账户/重置时一并清空
+      await txn.execute(
+          'DELETE FROM return_packages WHERE 1=1');
     });
   }
 
@@ -1573,6 +1606,181 @@ class DatabaseService {
     }
     return out;
   }
+
+  // ============== 退包登记（return_packages） ==============
+
+  /// 仅返回未软删的活跃记录
+  static const _returnPackageActive = 'deleted_at IS NULL';
+
+  /// 新建退包登记
+  Future<int> insertReturnPackage(ReturnPackage pkg) async {
+    final db = await database;
+    final map = pkg.toMap()..remove('id');
+    return db.insert('return_packages', map);
+  }
+
+  /// 全量更新（用于编辑保存）
+  Future<int> updateReturnPackage(ReturnPackage pkg) async {
+    if (pkg.id == null) return 0;
+    final db = await database;
+    final map = pkg.toMap()..remove('id');
+    return db.update(
+      'return_packages',
+      map,
+      where: 'id = ?',
+      whereArgs: [pkg.id],
+    );
+  }
+
+  /// 列表查询：按 [creatorUserId] 过滤创建人；[filter] 控制状态；[keyword] 搜单号/货号。
+  Future<List<ReturnPackage>> listReturnPackages({
+    int? creatorUserId,
+    ReturnPackageFilter filter = ReturnPackageFilter.all,
+    String? keyword,
+    int limit = 500,
+  }) async {
+    final db = await database;
+    final where = <String>[_returnPackageActive];
+    final args = <Object?>[];
+
+    if (creatorUserId != null) {
+      where.add('created_by_user_id = ?');
+      args.add(creatorUserId);
+    }
+    switch (filter) {
+      case ReturnPackageFilter.pending:
+        where.add('is_handled = 0');
+        break;
+      case ReturnPackageFilter.handled:
+        where.add('is_handled = 1');
+        break;
+      case ReturnPackageFilter.all:
+        break;
+    }
+    final kw = keyword?.trim();
+    if (kw != null && kw.isNotEmpty) {
+      final like = '%$kw%';
+      where.add('(tracking_no LIKE ? OR carrier LIKE ? OR items_json LIKE ?)');
+      args.addAll([like, like, like]);
+    }
+
+    final rows = await db.query(
+      'return_packages',
+      where: where.join(' AND '),
+      whereArgs: args,
+      orderBy: 'is_handled ASC, created_at DESC',
+      limit: limit,
+    );
+    return rows.map(ReturnPackage.fromMap).toList();
+  }
+
+  Future<ReturnPackage?> getReturnPackage(int id) async {
+    final db = await database;
+    final rows = await db.query(
+      'return_packages',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return ReturnPackage.fromMap(rows.first);
+  }
+
+  /// 标记已处理（写 is_handled=1 与 handled_at；幂等：再次调用无副作用）。
+  Future<int> markReturnPackageHandled(int id) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'return_packages',
+      {
+        'is_handled': 1,
+        'handled_at': now,
+        'updated_at': now,
+      },
+      where: 'id = ? AND is_handled = 0',
+      whereArgs: [id],
+    );
+  }
+
+  /// 软删除（移入回收站）
+  Future<int> softDeleteReturnPackage(int id) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return db.update(
+      'return_packages',
+      {
+        'deleted_at': now,
+        'updated_at': now,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> countTrashedReturnPackages({int? creatorUserId}) async {
+    final db = await database;
+    if (creatorUserId != null) {
+      final r = await db.rawQuery(
+        'SELECT COUNT(*) AS c FROM return_packages WHERE deleted_at IS NOT NULL AND created_by_user_id = ?',
+        [creatorUserId],
+      );
+      return Sqflite.firstIntValue(r) ?? 0;
+    }
+    final r = await db.rawQuery(
+      'SELECT COUNT(*) AS c FROM return_packages WHERE deleted_at IS NOT NULL',
+    );
+    return Sqflite.firstIntValue(r) ?? 0;
+  }
+
+  Future<List<ReturnPackage>> listTrashedReturnPackages({int? creatorUserId}) async {
+    final db = await database;
+    if (creatorUserId != null) {
+      final rows = await db.query(
+        'return_packages',
+        where: 'deleted_at IS NOT NULL AND created_by_user_id = ?',
+        whereArgs: [creatorUserId],
+        orderBy: 'deleted_at DESC',
+      );
+      return rows.map(ReturnPackage.fromMap).toList();
+    }
+    final rows = await db.query(
+      'return_packages',
+      where: 'deleted_at IS NOT NULL',
+      orderBy: 'deleted_at DESC',
+    );
+    return rows.map(ReturnPackage.fromMap).toList();
+  }
+
+  Future<void> restoreReturnPackage(int id) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.update(
+      'return_packages',
+      {'deleted_at': null, 'updated_at': now},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<int> purgeReturnPackage(int id) async {
+    final db = await database;
+    return db.delete('return_packages', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> purgeAllTrashedReturnPackages({int? creatorUserId}) async {
+    final db = await database;
+    if (creatorUserId != null) {
+      await db.delete(
+        'return_packages',
+        where: 'deleted_at IS NOT NULL AND created_by_user_id = ?',
+        whereArgs: [creatorUserId],
+      );
+    } else {
+      await db.delete('return_packages', where: 'deleted_at IS NOT NULL');
+    }
+  }
+
+  // ============== 客户对账（保持原位置） ==============
 
   Future<List<Order>> ordersForCustomerStatement({
     required String customerName,

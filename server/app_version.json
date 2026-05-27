@@ -1,11 +1,11 @@
 {
-  "version": "1.0.39",
-  "build": 47,
+  "version": "1.0.40",
+  "build": 48,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "彻底重写更新弹窗入口：始终用 rootNavigator，loading 安全 pop，手动/自检都能稳定弹窗",
-  "windowsVersion": "1.0.39",
-  "windowsBuild": 47,
+  "notes": "新增「退包登记」：在首页打印工具栏可登记代理代发退回的包裹（快递单号、类型、货号件数、备注），支持「已处理」绿色勾选锁定与回收站二次处理",
+  "windowsVersion": "1.0.40",
+  "windowsBuild": 48,
   "windowsDownloadUrl": "https://api.imageok.cn/downloads/tukorder-setup.exe",
-  "windowsReleaseNotes": "彻底重写更新弹窗入口：始终用 rootNavigator，loading 安全 pop，手动/自检都能稳定弹窗"
+  "windowsReleaseNotes": "新增「退包登记」：在首页打印工具栏可登记代理代发退回的包裹（快递单号、类型、货号件数、备注），支持「已处理」绿色勾选锁定与回收站二次处理"
 }

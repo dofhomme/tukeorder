@@ -5,6 +5,7 @@ import '../models/customer.dart';
 import '../models/order.dart';
 import '../models/product.dart';
 import '../models/product_category.dart';
+import '../models/return_package.dart';
 import '../services/permission_service.dart';
 import '../services/recycle_bin_service.dart';
 import '../utils/db_load_helper.dart';
@@ -29,6 +30,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
   List<Product> _products = [];
   List<ProductCategory> _categories = [];
   List<Customer> _customers = [];
+  List<ReturnPackage> _returnPackages = [];
 
   @override
   void initState() {
@@ -54,12 +56,14 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
         customers: PermissionService.canManageCustomers
             ? await svc.listCustomers()
             : <Customer>[],
+        returnPackages: await svc.listReturnPackages(),
       );
     }, fallback: (
       orders: <Order>[],
       products: <Product>[],
       categories: <ProductCategory>[],
       customers: <Customer>[],
+      returnPackages: <ReturnPackage>[],
     ));
 
     if (!mounted) return;
@@ -68,6 +72,7 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
       _products = result.data.products;
       _categories = result.data.categories;
       _customers = result.data.customers;
+      _returnPackages = result.data.returnPackages;
       _loadError = result.error;
       _loading = false;
     });
@@ -83,6 +88,8 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
         return _categories.length;
       case RecycleEntityType.customer:
         return _customers.length;
+      case RecycleEntityType.returnPackage:
+        return _returnPackages.length;
     }
   }
 
@@ -95,6 +102,9 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
         return PermissionService.canManageProducts;
       case RecycleEntityType.customer:
         return PermissionService.canManageCustomers;
+      case RecycleEntityType.returnPackage:
+        // 所有用户都可见自己的退包登记回收站
+        return true;
     }
   }
 
@@ -168,7 +178,8 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
     final total = _orders.length +
         _products.length +
         _categories.length +
-        _customers.length;
+        _customers.length +
+        _returnPackages.length;
     if (total == 0) {
       _toast('回收站为空');
       return;
@@ -253,6 +264,8 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
         return '分类';
       case RecycleEntityType.customer:
         return '客户';
+      case RecycleEntityType.returnPackage:
+        return '退包登记';
     }
   }
 
@@ -282,6 +295,8 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
         return _categoryList();
       case RecycleEntityType.customer:
         return _customerList();
+      case RecycleEntityType.returnPackage:
+        return _returnPackageList();
     }
   }
 
@@ -414,6 +429,43 @@ class _RecycleBinScreenState extends State<RecycleBinScreen> {
               message: '确定永久删除客户「${c.name}」？',
               onConfirm: () async {
                 final ok = await RecycleBinService.instance.purgeCustomer(c);
+                return (ok: ok, cloudError: null);
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _returnPackageList() {
+    if (_returnPackages.isEmpty) return _emptyHint('暂无已删除的退包登记');
+    return ListView.separated(
+      itemCount: _returnPackages.length,
+      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemBuilder: (_, i) {
+        final p = _returnPackages[i];
+        final title = p.carrier?.isNotEmpty == true
+            ? '${p.carrier}  ${p.trackingNo}'
+            : p.trackingNo;
+        final subtitle =
+            '${p.totalQuantity} 件 / ${p.packageCount} 包 · ${Formatters.dateTime(p.createdAt)}'
+            '${p.isHandled ? ' · 已处理' : ''}';
+        return ListTile(
+          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+          trailing: _actionButtons(
+            onRestore: () => _confirmRestore(
+              title: '恢复退包登记',
+              message: '确定恢复单号「${p.trackingNo}」的退包登记？',
+              onConfirm: () =>
+                  RecycleBinService.instance.restoreReturnPackage(p),
+            ),
+            onPurge: () => _confirmPurge(
+              title: '永久删除退包登记',
+              message: '确定永久删除单号「${p.trackingNo}」的退包登记？删除后无法恢复。',
+              onConfirm: () async {
+                final ok = await RecycleBinService.instance.purgeReturnPackage(p);
                 return (ok: ok, cloudError: null);
               },
             ),
