@@ -56,8 +56,8 @@ class _AdvancedSettingsScreenState extends State<AdvancedSettingsScreen> {
                 ),
                 const Divider(height: 1),
                 SettingsRadioToggle(
-                  title: '订单保存之后自动出库：',
-                  subtitle: '开启之后保存订单同时自动出库',
+                  title: '首次打印后自动调整库存：',
+                  subtitle: '开启后首次打印扣库存、退单首次打印加库存；再次打印不处理',
                   value: _s.autoStockOutOnSave,
                   onChanged: (v) => _update(_s.copyWith(autoStockOutOnSave: v)),
                 ),

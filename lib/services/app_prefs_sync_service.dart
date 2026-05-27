@@ -106,7 +106,7 @@ class AppPrefsSyncService {
 
     if (prefs.containsKey('customers')) {
       final customersRaw = prefs['customers'];
-      if (customersRaw is List) {
+      if (customersRaw is List && customersRaw.isNotEmpty) {
         await CustomerService.instance.replaceFromCloud(customersRaw);
       }
     }
@@ -190,6 +190,31 @@ class AppPrefsSyncService {
     }
   }
 
+  /// 拉取云端 prefs 中的 customers 数组（不写入本地）。
+  Future<List<dynamic>> _fetchCloudCustomersRaw() async {
+    if (!await AuthService.instance.isLoggedIn) return const [];
+    final base = await _baseUrl();
+    if (base == null) return const [];
+    final clientId = await ClientIdService.instance.getOrCreate();
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>(
+        '$base/api/v1/team/prefs',
+        queryParameters: {'clientId': clientId},
+      );
+      final parsed = PlatformApi.parse(resp.data);
+      if (!parsed.ok) return const [];
+      final body = PlatformApi.asMap(parsed.data) ?? {};
+      if (body['hasPrefs'] != true) return const [];
+      final prefsRaw = body['prefs'];
+      if (prefsRaw is! Map) return const [];
+      final customersRaw = prefsRaw['customers'];
+      if (customersRaw is List && customersRaw.isNotEmpty) {
+        return customersRaw;
+      }
+    } catch (_) {}
+    return const [];
+  }
+
   Future<({bool ok, String? error})> pushToCloud() async {
     if (!await AuthService.instance.isLoggedIn) {
       return (ok: false, error: '未登录');
@@ -198,6 +223,15 @@ class AppPrefsSyncService {
     final clientId = await ClientIdService.instance.getOrCreate();
     try {
       final prefs = await collectLocalPrefs();
+      final localCustomers = prefs['customers'];
+      final localCount =
+          localCustomers is List ? localCustomers.length : 0;
+      if (localCount == 0) {
+        final cloudCustomers = await _fetchCloudCustomersRaw();
+        if (cloudCustomers.isNotEmpty) {
+          prefs['customers'] = cloudCustomers;
+        }
+      }
       final resp = await _dio.post<Map<String, dynamic>>(
         '$base/api/v1/team/prefs',
         data: {'clientId': clientId, 'prefs': prefs},
@@ -211,12 +245,17 @@ class AppPrefsSyncService {
 
   /// 仅拉取并应用云端客户列表（登录后 / 客户管理页进入时调用）。
   Future<({bool ok, String? error, int count})> syncCustomersFromCloud() async {
+    final before = (await CustomerService.instance.loadAll()).length;
+    final cloudOnly = await _fetchCloudCustomersRaw();
+    if (cloudOnly.isNotEmpty) {
+      await CustomerService.instance.replaceFromCloud(cloudOnly);
+      final count = (await CustomerService.instance.loadAll()).length;
+      return (ok: true, error: null, count: count);
+    }
+
     final r = await pullFromCloud();
     if (!r.ok) {
-      return (ok: false, error: r.error, count: 0);
-    }
-    if (!r.applied) {
-      return (ok: true, error: null, count: 0);
+      return (ok: false, error: r.error, count: before);
     }
     final count = (await CustomerService.instance.loadAll()).length;
     return (ok: true, error: null, count: count);

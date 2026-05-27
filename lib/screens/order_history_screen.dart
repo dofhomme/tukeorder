@@ -5,8 +5,9 @@ import '../config/app_colors.dart';
 import '../models/order.dart';
 import '../providers/main_shell_provider.dart';
 import '../providers/sales_sheet_provider.dart';
-import '../services/auth_service.dart';
 import '../services/database_service.dart';
+import '../services/printer/printer.dart';
+import '../services/shop_settings_service.dart';
 import '../services/permission_service.dart';
 import '../services/team_service.dart';
 import '../utils/chinese_date_picker.dart';
@@ -14,6 +15,7 @@ import '../utils/db_load_helper.dart';
 import '../utils/formatters.dart';
 import '../widgets/order_fulfillment_editor.dart';
 import '../utils/app_toast.dart';
+import '../utils/printer_connect_helper.dart';
 
 /// 按日汇总
 class _DayGroup {
@@ -101,9 +103,6 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
       _loadError = null;
     });
 
-    final userId = PermissionService.isTeamMember
-        ? await AuthService.instance.userId
-        : null;
     final range = _effectiveRange();
     final keyword = _searchCtrl.text.trim();
 
@@ -111,7 +110,6 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
       () => DatabaseService.instance.queryOrders(
         from: range.$1,
         to: range.$2,
-        creatorUserId: userId,
         isPaid: switch (_paidFilter) {
           _PaidFilter.all => null,
           _PaidFilter.paid => true,
@@ -471,7 +469,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                 style: const TextStyle(fontSize: 14),
               ),
               subtitle: Text(
-                '${Formatters.dateTime(o.createdAt)}  ·  ${o.shipStatusLabel}',
+                _orderSubtitle(o),
                 style: const TextStyle(fontSize: 12),
               ),
               trailing: Text(
@@ -488,14 +486,48 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
     );
   }
 
+  String _orderSubtitle(Order o) {
+    final parts = <String>[
+      Formatters.dateTime(o.createdAt),
+      o.shipStatusLabel,
+    ];
+    if (PermissionService.isTeamMember) {
+      final who = (o.createdByName?.trim().isNotEmpty == true)
+          ? o.createdByName!.trim()
+          : (o.createdByPhone?.trim().isNotEmpty == true
+              ? o.createdByPhone!.trim()
+              : null);
+      if (who != null) parts.add('开单：$who');
+    }
+    return parts.join('  ·  ');
+  }
+
   String _formatAmount(double amount) {
     final prefix = amount < 0 ? '¥ -' : '¥ ';
     return '$prefix${Formatters.money(amount.abs())}';
   }
 
+  Future<void> _printOrder(Order full) async {
+    if (!mounted) return;
+    if (!await ensurePrinterConnectedBeforePrint(context)) return;
+    final shop = await ShopSettingsService.instance.load();
+    if (!mounted) return;
+    final ok = await Printer.instance.printOrder(
+      full,
+      logoPath: shop.logoPath,
+      address: shop.address,
+      phone: shop.phone,
+    );
+    if (!mounted) return;
+    AppToast.info(context, ok ? '打印完成（不扣库存）' : '打印失败');
+  }
+
   Future<void> _showDetail(Order o) async {
     final full = await DatabaseService.instance.getOrderWithItems(o.id!);
     if (full == null || !mounted) return;
+    final canEdit = PermissionService.canEditOrder(
+      createdByUserId: full.createdByUserId,
+    );
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -577,15 +609,25 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: Row(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        icon: const Icon(Icons.print),
+                        label: const Text('打印'),
+                        onPressed: () => _printOrder(full),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
                     Expanded(
                       child: OutlinedButton.icon(
                         icon: const Icon(Icons.delete_outline),
                         label: const Text('删除'),
-                        onPressed: PermissionService.canDeleteOrder(
-                          createdByUserId: full.createdByUserId,
-                        )
+                        onPressed: canEdit
                             ? () async {
                                 final ok = await showDialog<bool>(
                                   context: context,
@@ -638,9 +680,7 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                       child: ElevatedButton.icon(
                         icon: const Icon(Icons.edit_outlined),
                         label: const Text('修改'),
-                        onPressed: PermissionService.canDeleteOrder(
-                          createdByUserId: full.createdByUserId,
-                        )
+                        onPressed: canEdit
                             ? () async {
                                 final salesSheet =
                                     context.read<SalesSheetProvider>();
@@ -656,6 +696,8 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen> {
                               }
                             : null,
                       ),
+                    ),
+                      ],
                     ),
                   ],
                 ),

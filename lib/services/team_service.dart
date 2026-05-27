@@ -633,12 +633,31 @@ class TeamService {
     final appPrefs = await AppPrefsSyncService.instance.pullFromCloud();
     if (appPrefs.ok && appPrefs.applied) {
       parts.add('打印模版与选项');
-      final customerCount = (await CustomerService.instance.loadAll()).length;
-      if (customerCount > 0) {
-        parts.add('客户 $customerCount 位');
-      }
     } else if (!appPrefs.ok && appPrefs.error != null) {
       warnings.add('打印设置与客户恢复失败：${appPrefs.error}');
+    }
+
+    final customerSync =
+        await AppPrefsSyncService.instance.syncCustomersFromCloud();
+    if (!customerSync.ok && customerSync.error != null) {
+      warnings.add('客户同步失败：${customerSync.error}');
+    }
+    var customerCount = customerSync.count;
+    if (customerCount == 0) {
+      customerCount = (await CustomerService.instance.loadAll()).length;
+    }
+    if (customerCount == 0) {
+      final imported =
+          await CustomerService.instance.importUniqueFromOrders();
+      if (imported > 0) {
+        customerCount = imported;
+        parts.add('从订单恢复客户 $imported 位');
+        if (PermissionService.profile.isOwner) {
+          unawaited(AppPrefsSyncService.instance.pushToCloud());
+        }
+      }
+    } else if (customerSync.count > 0) {
+      parts.add('客户 $customerCount 位');
     }
 
     if (parts.isEmpty && warnings.isNotEmpty) {

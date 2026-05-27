@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/order.dart';
 import '../services/database_service.dart';
+import '../services/permission_service.dart';
 import '../services/team_service.dart';
 import '../utils/tracking_nos_codec.dart';
 import 'order_ship_fulfillment_fields.dart';
@@ -73,14 +74,30 @@ class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
     await _save();
   }
 
+  bool get _readOnly => !PermissionService.canEditOrder(
+        createdByUserId: widget.order.createdByUserId,
+      );
+
   @override
   Widget build(BuildContext context) {
+    final readOnly = _readOnly;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('履约状态', style: TextStyle(fontWeight: FontWeight.bold)),
+          Row(
+            children: [
+              const Text('履约状态', style: TextStyle(fontWeight: FontWeight.bold)),
+              if (readOnly) ...[
+                const SizedBox(width: 8),
+                Text(
+                  '（只读）',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                ),
+              ],
+            ],
+          ),
           const SizedBox(height: 8),
           OrderShipFulfillmentFields(
             isPaid: _paid,
@@ -88,7 +105,7 @@ class _OrderFulfillmentEditorState extends State<OrderFulfillmentEditor> {
             isDelivered: _delivered,
             trackingNos: _trackingNos,
             deliveryPhotoPath: _deliveryPath,
-            enabled: !_saving,
+            enabled: !readOnly && !_saving,
             onPaidChanged: (v) => _patch(() async {
               setState(() => _paid = v);
             }),

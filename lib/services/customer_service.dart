@@ -64,7 +64,10 @@ class CustomerService {
   }
 
   /// 登录/打开客户管理时：以云端客户列表为准全量替换本地。
+  ///
+  /// 云端为空数组时不覆盖本地，避免误把全员客户库清空。
   Future<int> replaceFromCloud(List<dynamic> customersRaw) async {
+    if (customersRaw.isEmpty) return (await loadAll()).length;
     final list = <Customer>[];
     for (final raw in customersRaw) {
       if (raw is! Map) continue;
@@ -96,6 +99,33 @@ class CustomerService {
         jsonEncode(customers.map((c) => c.toJson()).toList());
     await prefs.setString(_key, encoded);
     if (syncCloud) _syncCloudInBackground();
+  }
+
+  /// 从历史订单提取客户姓名/电话写入客户库（去重，不覆盖已有记录）。
+  ///
+  /// [allOrders] 为 true 时扫描全部订单（客户库为团队共享数据）。
+  Future<int> importUniqueFromOrders({bool allOrders = true}) async {
+    final infos = await recentFromOrders(limit: 2000, allCreators: allOrders);
+    if (infos.isEmpty) return 0;
+    final all = await _loadRaw();
+    final byKey = <String, Customer>{
+      for (final c in all) _customerKey(c.name, c.phone): c,
+    };
+    var added = 0;
+    for (final info in infos) {
+      final key = _customerKey(info.name, info.phone);
+      if (byKey.containsKey(key)) continue;
+      final c = Customer(
+        id: const Uuid().v4(),
+        name: info.name,
+        phone: info.phone,
+      );
+      byKey[key] = c;
+      added++;
+    }
+    if (added == 0) return 0;
+    await saveAll(byKey.values.toList());
+    return added;
   }
 
   /// 换账号时彻底清空本地客户库 + 最近选用记录
@@ -235,12 +265,19 @@ class CustomerService {
   }
 
   /// 最近开单的客户（去重，按最后一单时间倒序，最多 [limit] 个）
-  Future<List<RecentOrderCustomerInfo>> recentFromOrders({int limit = 10}) async {
-    final userId = PermissionService.isTeamMember
-        ? await AuthService.instance.userId
-        : null;
+  ///
+  /// [allCreators] 为 true 时不过滤开单人（恢复团队客户库、老板看全员订单客户）。
+  Future<List<RecentOrderCustomerInfo>> recentFromOrders({
+    int limit = 10,
+    bool allCreators = false,
+  }) async {
+    final userId = allCreators
+        ? null
+        : (PermissionService.isTeamMember
+            ? await AuthService.instance.userId
+            : null);
     final orders = await DatabaseService.instance.recentOrders(
-      limit: 500,
+      limit: limit < 500 ? 500 : limit,
       creatorUserId: userId,
     );
     final seen = <String>{};

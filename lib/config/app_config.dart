@@ -7,10 +7,13 @@ class AppConfig {
   static const String appName = '图可开单打印';
 
   /// 当前版本号（语义化版本：主.次.补丁）
-  static const String appVersion = '1.0.33';
+  static const String appVersion = '1.0.34';
 
   /// 兜底构建号（运行时以 [AppVersionService] 读到的安装包为准）
-  static const int buildNumber = 41;
+  static const int buildNumber = 42;
+
+  /// GitHub 仓库（用于 Releases 兜底检查更新，仓库需为 public 或开放 API）
+  static const String githubRepo = 'dofhomme/tukeorder';
 
   /// 完整版本展示，如 "V1.0.0"
   static String get versionDisplay => 'V$appVersion';

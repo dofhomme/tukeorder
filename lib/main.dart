@@ -30,7 +30,6 @@ import 'services/printer/printer.dart';
 import 'services/shop_settings_service.dart';
 import 'utils/app_messenger.dart';
 import 'utils/app_toast.dart';
-import 'utils/app_update_trigger.dart';
 import 'utils/platform_helper.dart';
 import 'utils/window_title.dart';
 
@@ -246,16 +245,6 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
     setState(() => _ready = true);
   }
 
-  bool _updateCheckScheduled = false;
-
-  void _scheduleStartupUpdateCheck() {
-    if (_updateCheckScheduled || !AppUpdateService.instance.isSupported) {
-      return;
-    }
-    _updateCheckScheduled = true;
-    AppUpdateTrigger.schedule(onStartup: true);
-  }
-
   void _scheduleStartupTasks() {
     if (_startupTasksScheduled) return;
     _startupTasksScheduled = true;
@@ -282,7 +271,6 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
     }
 
     _scheduleStartupTasks();
-    _scheduleStartupUpdateCheck();
 
     return Consumer<AuthProvider>(
       builder: (_, auth, __) {

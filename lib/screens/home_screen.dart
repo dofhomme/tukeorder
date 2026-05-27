@@ -67,7 +67,17 @@ class HomeScreen extends StatelessWidget {
     if (picked != null) sheet.setSheetDate(picked);
   }
 
-  Future<Order> _attachCreator(Order order) async {
+  Future<Order> _attachCreator(Order order, SalesSheetProvider sheet) async {
+    if (sheet.activeOrderId != null &&
+        (sheet.activeCreatedByUserId != null ||
+            (sheet.activeCreatedByName?.isNotEmpty ?? false) ||
+            (sheet.activeCreatedByPhone?.isNotEmpty ?? false))) {
+      return order.copyWith(
+        createdByUserId: sheet.activeCreatedByUserId,
+        createdByPhone: sheet.activeCreatedByPhone,
+        createdByName: sheet.activeCreatedByName,
+      );
+    }
     final userId = await AuthService.instance.userId;
     final phone = await AuthService.instance.loggedInPhone;
     final name = PermissionService.profile.displayName;
@@ -78,6 +88,42 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
+  Future<bool> _confirmSaveAsNew(
+    BuildContext context,
+    Order order,
+  ) async {
+    final lines = await StockService.instance.previewAutoStockLines(order);
+    final body = StringBuffer('将另存为新订单（新单号）。\n\n');
+    if (lines.isEmpty) {
+      body.write('当前商品均未启用库存跟踪。');
+    } else {
+      body.writeln('首次打印后将自动调整库存：');
+      for (final l in lines) {
+        final action = l.isReturn ? '入库' : '出库';
+        body.writeln('· ${l.name}（${l.code}）$action ${l.quantity}');
+      }
+    }
+    if (!context.mounted) return false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('另存为新单'),
+        content: SingleChildScrollView(child: Text(body.toString())),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('确认另存'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<bool> _saveOrder(
     BuildContext context,
     SalesSheetProvider sheet, {
@@ -86,6 +132,16 @@ class HomeScreen extends StatelessWidget {
   }) async {
     final wasUpdate =
         !saveAsNew && sheet.activeOrderId != null && sheet.activeOrderNo != null;
+    if (wasUpdate &&
+        !PermissionService.canEditOrder(
+          createdByUserId: sheet.activeCreatedByUserId,
+        )) {
+      if (context.mounted) {
+        _toast(context, '您只能修改自己创建的订单');
+      }
+      return false;
+    }
+
     final raw = await sheet.buildOrder(forceNewOrder: saveAsNew);
     if (raw == null) {
       if (context.mounted) {
@@ -94,23 +150,27 @@ class HomeScreen extends StatelessWidget {
       return false;
     }
 
-    final order = await _attachCreator(raw);
+    if (saveAsNew) {
+      final draft = await _attachCreator(raw, sheet);
+      if (!context.mounted) return false;
+      if (!await _confirmSaveAsNew(context, draft)) return false;
+    }
+
+    final order = await _attachCreator(raw, sheet);
 
     Future<Order> persistToDb() async {
       final orderId = await DatabaseService.instance.saveOrder(order);
       sheet.bindActiveOrder(orderId, order.orderNo);
+      if (!wasUpdate) {
+        sheet.activeCreatedByUserId = order.createdByUserId;
+        sheet.activeCreatedByPhone = order.createdByPhone;
+        sheet.activeCreatedByName = order.createdByName;
+      }
       return order.copyWith(id: orderId);
     }
 
     if (!alsoPrint) {
       final saved = await persistToDb();
-      if (context.mounted) {
-        await _maybeAutoStockAdjust(
-          context,
-          saved,
-          replaceExisting: wasUpdate,
-        );
-      }
       final cloud = await TeamService.instance.uploadOrder(saved);
       if (context.mounted) {
         final action = wasUpdate ? '已更新' : (saveAsNew ? '已另存' : '已保存');
@@ -141,13 +201,6 @@ class HomeScreen extends StatelessWidget {
     var toPrint = order;
     if (opts.autoSaveOrderAfterPrint) {
       toPrint = await persistToDb();
-      if (context.mounted) {
-        await _maybeAutoStockAdjust(
-          context,
-          toPrint,
-          replaceExisting: wasUpdate,
-        );
-      }
       final cloud = await TeamService.instance.uploadOrder(toPrint);
       if (context.mounted && !cloud.ok) {
         final verb = wasUpdate ? '已更新到本机' : '已保存到本机';
@@ -162,6 +215,9 @@ class HomeScreen extends StatelessWidget {
       address: shop.address,
       phone: shop.phone,
     );
+    if (ok && context.mounted) {
+      await _maybeAutoStockOnFirstPrint(context, toPrint);
+    }
     if (context.mounted) {
       final suffix = opts.autoSaveOrderAfterPrint ? '' : '（未保存到订单）';
       _toast(
@@ -215,19 +271,19 @@ class HomeScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _maybeAutoStockAdjust(
+  /// 仅在该单号首次打印（或退单首次打印）时自动调整库存；再次/重新打印不处理。
+  Future<void> _maybeAutoStockOnFirstPrint(
     BuildContext context,
-    Order order, {
-    bool replaceExisting = false,
-  }) async {
+    Order order,
+  ) async {
     await AdvancedSettingsService.instance.load();
     if (!AdvancedSettingsService.instance.current.autoStockOutOnSave) {
       return;
     }
-    final res = await StockService.instance.applyStockForOrder(
-      order,
-      replaceExisting: replaceExisting,
-    );
+    if (await StockService.instance.hasAutoStockForOrderNo(order.orderNo)) {
+      return;
+    }
+    final res = await StockService.instance.applyStockForOrder(order);
     if (res.adjusted > 0) {
       CloudSettingsSyncService.instance.pushCatalogInBackground();
     }

@@ -364,7 +364,6 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
 
     await UserPriceMemoryService.instance.saveFromOrder(order);
     await DatabaseService.instance.saveOrder(order);
-    await _maybeAutoStockOut(order);
     final cloud = await TeamService.instance.uploadOrder(order);
     if (!mounted) return;
 
@@ -392,6 +391,10 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       phone: shop.phone,
     );
     if (!mounted) return;
+    if (ok) {
+      await _maybeAutoStockOnFirstPrint(order);
+    }
+    if (!mounted) return;
     _toast(ok ? '打印成功（单号 ${order.orderNo}）' : '打印失败，请检查打印机');
     if (ok) {
       cart.clear();
@@ -401,12 +404,15 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
     }
   }
 
-  Future<void> _maybeAutoStockOut(Order order) async {
+  Future<void> _maybeAutoStockOnFirstPrint(Order order) async {
     await AdvancedSettingsService.instance.load();
     if (!AdvancedSettingsService.instance.current.autoStockOutOnSave) {
       return;
     }
-    final res = await StockService.instance.stockOutForOrder(order);
+    if (await StockService.instance.hasAutoStockForOrderNo(order.orderNo)) {
+      return;
+    }
+    final res = await StockService.instance.applyStockForOrder(order);
     if (!mounted || !res.hasWarnings) return;
     final tip = res.warnings.length == 1
         ? res.warnings.first

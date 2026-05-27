@@ -241,7 +241,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                           ),
                           const Divider(height: 1),
                           SettingsRadioToggle(
-                            title: '订单保存之后自动出库：',
+                            title: '首次打印后自动调整库存：',
                             subtitle: '开启之后保存订单同时自动出库',
                             value: _adv.autoStockOutOnSave,
                             onChanged: (v) => _updateAdvanced(

@@ -227,7 +227,6 @@ jobs:
           retention-days: 30
 
       - name: 部署 API 与 APK 到服务器
-        continue-on-error: true
         if: |
           github.event_name == 'push' &&
           (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') &&

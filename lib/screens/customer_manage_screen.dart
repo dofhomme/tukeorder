@@ -59,10 +59,27 @@ class _CustomerManageScreenState extends State<CustomerManageScreen> {
         });
       }
     }
-    final result = await runDbLoad(
+    var result = await runDbLoad(
       CustomerService.instance.loadAll,
       fallback: <Customer>[],
     );
+    if (!mounted) return;
+
+    var recovered = 0;
+    if (result.data.isEmpty) {
+      recovered = await CustomerService.instance.importUniqueFromOrders();
+      if (recovered > 0) {
+        result = await runDbLoad(
+          CustomerService.instance.loadAll,
+          fallback: <Customer>[],
+        );
+        if (!mounted) return;
+        setState(() {
+          _syncHint = '已从历史订单恢复 $recovered 位客户';
+        });
+      }
+    }
+
     if (!mounted) return;
     setState(() {
       _all = result.data;

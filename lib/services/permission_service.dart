@@ -20,17 +20,24 @@ class PermissionService {
 
   static bool get canManageProducts => isBossOrStandalone || _profile.isAdmin;
   static bool get canManageCustomers => isBossOrStandalone || _profile.isAdmin;
-  static bool get canViewAllOrders => isBossOrStandalone;
+  /// 订单列表全员可见（员工仅可改删自己的单）
+  static bool get canViewAllOrders => true;
   static bool get canEditShopSettings => isBossOrStandalone;
   static bool get canManageTeam => _profile.isOwner;
   static bool get canUploadTeamData => _profile.isOwner;
 
-  static bool canDeleteOrder({int? createdByUserId}) {
+  static bool canEditOrder({int? createdByUserId}) {
     if (isBossOrStandalone) return true;
     if (createdByUserId == null || _profile.userId == null) return false;
     return createdByUserId == _profile.userId;
   }
 
-  static String get orderListTitle =>
-      isTeamMember ? '我的开单' : '全部订单';
+  static bool canDeleteOrder({int? createdByUserId}) => canEditOrder(
+        createdByUserId: createdByUserId,
+      );
+
+  /// 打印不受角色限制
+  static bool canPrintOrder({int? createdByUserId}) => true;
+
+  static String get orderListTitle => '全部订单';
 }

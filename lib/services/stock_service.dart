@@ -17,6 +17,21 @@ class StockAdjustResult {
   final String? message;
 }
 
+/// 开单/另存时展示的库存行
+class StockOutboundPreviewLine {
+  const StockOutboundPreviewLine({
+    required this.name,
+    required this.code,
+    required this.quantity,
+    required this.isReturn,
+  });
+
+  final String name;
+  final String code;
+  final int quantity;
+  final bool isReturn;
+}
+
 class StockOrderAdjustResult {
   const StockOrderAdjustResult({
     this.adjusted = 0,
@@ -94,7 +109,44 @@ class StockService {
     );
   }
 
-  /// 开单扣减库存、退单增加库存（高级设置开启时调用）。
+  /// 该单号是否已做过「订单自动出库/退单入库」
+  Future<bool> hasAutoStockForOrderNo(String orderNo) async {
+    final no = orderNo.trim();
+    if (no.isEmpty) return false;
+    final movements =
+        await DatabaseService.instance.listStockMovementsByOrderNo(no);
+    return movements.any(
+      (m) =>
+          m.type == StockMovementType.orderOut ||
+          m.type == StockMovementType.orderReturn,
+    );
+  }
+
+  /// 预览将参与自动库存的商品行（仅统计已启用库存的商品）
+  Future<List<StockOutboundPreviewLine>> previewAutoStockLines(
+    Order order,
+  ) async {
+    final lines = <StockOutboundPreviewLine>[];
+    for (final it in order.items) {
+      final qty = it.quantity.round();
+      if (qty == 0) continue;
+      var product = await DatabaseService.instance
+          .findProductByCode(it.productCode.trim());
+      product ??= await _findByName(it.productName.trim());
+      if (product == null || product.stock == null) continue;
+      lines.add(
+        StockOutboundPreviewLine(
+          name: product.name,
+          code: product.code,
+          quantity: qty.abs(),
+          isReturn: qty < 0,
+        ),
+      );
+    }
+    return lines;
+  }
+
+  /// 开单扣减库存、退单增加库存（高级设置开启时，首次打印后调用）。
   ///
   /// [replaceExisting]：覆盖保存同一单号时，先冲销该单号已有自动库存流水再重算。
   Future<StockOrderAdjustResult> applyStockForOrder(

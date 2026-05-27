@@ -21,19 +21,22 @@ class AppUpdateTrigger {
     if (!AppUpdateService.instance.isSupported) return;
 
     final now = DateTime.now();
+    // 仅对非启动、非手动的重复调度做防抖；启动检查与「检查更新」必须执行。
     if (!manual &&
+        !onStartup &&
         _lastRun != null &&
         now.difference(_lastRun!) < const Duration(seconds: 3)) {
       return;
     }
-    _lastRun = now;
+    if (!onStartup) {
+      _lastRun = now;
+    }
 
     unawaited(Future<void>.delayed(
       manual ? Duration.zero : delay,
       () => _run(
         onStartup: onStartup,
         manual: manual,
-        allowRetry: onStartup,
         context: context,
       ),
     ));
@@ -42,46 +45,34 @@ class AppUpdateTrigger {
   static Future<void> _run({
     required bool onStartup,
     required bool manual,
-    required bool allowRetry,
     BuildContext? context,
   }) async {
-    var ctx = _resolveContext(context);
-    if (ctx == null || !ctx.mounted) {
-      if (manual) {
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        ctx = _resolveContext(context);
+    final maxAttempts = onStartup ? 5 : (manual ? 2 : 1);
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(Duration(seconds: onStartup ? 2 : 1));
       }
-      if ((ctx == null || !ctx.mounted) && allowRetry) {
-        await Future<void>.delayed(const Duration(seconds: 2));
-        ctx = _resolveContext(context);
-      }
+
+      var ctx = _resolveContext(context);
       if (ctx == null || !ctx.mounted) {
-        if (manual) {
+        if (manual && attempt == maxAttempts - 1) {
           AppToast.showGlobal('无法打开更新界面，请稍后重试');
         }
-        return;
+        continue;
       }
+
+      await AppUpdateDialog.showIfNeeded(
+        ctx,
+        manual: manual,
+        onStartup: onStartup,
+      );
+
+      final service = AppUpdateService.instance;
+      final done = manual ||
+          service.lastCheckError == null ||
+          service.lastFetchedRemote != null;
+      if (done) return;
     }
-
-    await AppUpdateDialog.showIfNeeded(
-      ctx,
-      manual: manual,
-      onStartup: onStartup,
-    );
-
-    if (!allowRetry || manual) return;
-
-    final service = AppUpdateService.instance;
-    if (service.lastCheckError == null) return;
-
-    await Future<void>.delayed(const Duration(seconds: 2));
-    ctx = _resolveContext(context);
-    if (ctx == null || !ctx.mounted) return;
-    await AppUpdateDialog.showIfNeeded(
-      ctx,
-      manual: false,
-      onStartup: true,
-    );
   }
 
   static BuildContext? _resolveContext(BuildContext? preferred) {

@@ -122,6 +122,9 @@ class SalesSheetProvider extends ChangeNotifier {
   /// 当前本子已落库的订单（未点「另存」前再次保存/打印会覆盖同一条）。
   int? activeOrderId;
   String? activeOrderNo;
+  int? activeCreatedByUserId;
+  String? activeCreatedByPhone;
+  String? activeCreatedByName;
 
   List<SalesRowData>? _undoRows;
   Customer? _undoCustomer;
@@ -310,6 +313,9 @@ class SalesSheetProvider extends ChangeNotifier {
   void clearActiveOrder() {
     activeOrderId = null;
     activeOrderNo = null;
+    activeCreatedByUserId = null;
+    activeCreatedByPhone = null;
+    activeCreatedByName = null;
   }
 
   void bindActiveOrder(int id, String orderNo) {
@@ -360,6 +366,9 @@ class SalesSheetProvider extends ChangeNotifier {
 
     if (order.id != null) {
       bindActiveOrder(order.id!, order.orderNo);
+      activeCreatedByUserId = order.createdByUserId;
+      activeCreatedByPhone = order.createdByPhone;
+      activeCreatedByName = order.createdByName;
     } else {
       clearActiveOrder();
     }

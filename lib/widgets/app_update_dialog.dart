@@ -69,11 +69,12 @@ class AppUpdateDialog {
 
     if (!info.isNewerThanInstalled()) {
       if (manual && context.mounted) {
+        final remote = '${info.versionDisplay} (build ${info.build})';
         _toast(
           context,
           '已是最新版本 ${AppVersionService.versionFullDisplay}\n'
-          '（本机 build ${AppVersionService.installedBuildNumber}，'
-          '云端 build ${info.build}）',
+          '服务器：$remote\n'
+          '若 GitHub 已发新版但此处仍是旧号，请确认 CI 已部署到 api.imageok.cn',
         );
       }
       return;

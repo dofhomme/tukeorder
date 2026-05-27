@@ -30,6 +30,9 @@ class AppUpdateService {
   /// 最近一次检查失败原因（供「检查更新」展示）。
   String? lastCheckError;
 
+  /// 最近一次成功读到的远端版本（诊断用）。
+  AppUpdateInfo? lastFetchedRemote;
+
   /// 新一次冷启动时调用（在 [main] 里）。
   static void resetForNewLaunch() {
     _snoozedThisSession = false;
@@ -117,41 +120,117 @@ class AppUpdateService {
     return AppUpdateInfo.compareSemver(a.version, b.version) > 0;
   }
 
-  Future<AppUpdateInfo?> _fetchVersionFrom(String base) async {
-    final res = await _dio.get<dynamic>(
-      '$base/api/v1/app/version',
-      queryParameters: {
-        '_t': DateTime.now().millisecondsSinceEpoch,
-      },
-      options: Options(
+  Options _versionRequestOptions() => Options(
         responseType: ResponseType.json,
         receiveTimeout: const Duration(seconds: 20),
-        headers: const {
+        headers: {
           'Cache-Control': 'no-cache, no-store',
           'Pragma': 'no-cache',
           'Accept': 'application/json',
         },
-      ),
-    );
+      );
 
-    final parsed = PlatformApi.parseHttpBody(res.data);
+  int _cacheBust() => DateTime.now().millisecondsSinceEpoch;
+
+  AppUpdateInfo? _infoFromBody(dynamic body) {
+    final parsed = PlatformApi.parseHttpBody(body);
     if (!parsed.ok) {
       lastCheckError = parsed.message ?? '服务器返回错误';
       return null;
     }
-
     final map = PlatformApi.asMap(parsed.data);
     if (map == null) {
       lastCheckError = '版本信息格式无效';
       return null;
     }
-
     final info = AppUpdateInfo.fromJson(map, windows: _isWindows);
     if (info.build <= 0 || info.version.isEmpty) {
       lastCheckError = '云端未配置有效版本号';
       return null;
     }
     return info;
+  }
+
+  Future<AppUpdateInfo?> _fetchVersionFrom(String base) async {
+    final res = await _dio.get<dynamic>(
+      '$base/api/v1/app/version',
+      queryParameters: {'_t': _cacheBust()},
+      options: _versionRequestOptions(),
+    );
+    return _infoFromBody(res.data);
+  }
+
+  /// GitHub Releases 兜底（API 服务器未部署新版本时，仍能发现 GitHub 上的 APK）。
+  Future<AppUpdateInfo?> _fetchVersionFromGitHubRelease() async {
+    final repo = AppConfig.githubRepo.trim();
+    if (repo.isEmpty) return null;
+    try {
+      final res = await _dio.get<dynamic>(
+        'https://api.github.com/repos/$repo/releases/latest',
+        queryParameters: {'_t': _cacheBust()},
+        options: _versionRequestOptions().copyWith(
+          headers: {
+            ...?_versionRequestOptions().headers,
+            'User-Agent': 'TukeOrder/${AppConfig.appVersion}',
+            'Accept': 'application/vnd.github+json',
+          },
+        ),
+      );
+      final body = res.data;
+      if (body is! Map) return null;
+      final map = Map<String, dynamic>.from(body);
+
+      var tag = (map['tag_name'] as String?)?.trim() ?? '';
+      if (tag.startsWith('v') || tag.startsWith('V')) {
+        tag = tag.substring(1);
+      }
+      if (tag.isEmpty) return null;
+
+      var version = tag;
+      var build = 0;
+      if (tag.contains('+')) {
+        final parts = tag.split('+');
+        version = parts.first;
+        build = int.tryParse(parts.length > 1 ? parts[1] : '') ?? 0;
+      }
+      if (build <= 0) {
+        final installedBuild = AppVersionService.installedBuildNumber;
+        final installedVer = AppVersionService.versionName;
+        if (AppUpdateInfo.compareSemver(version, installedVer) <= 0) {
+          return null;
+        }
+        build = installedBuild > 0 ? installedBuild + 1 : AppConfig.buildNumber;
+      }
+
+      var downloadUrl = AppConfig.defaultApkDownloadUrl;
+      if (!_isWindows) {
+        final assets = map['assets'];
+        if (assets is List) {
+          for (final raw in assets) {
+            if (raw is! Map) continue;
+            final name = (raw['name'] as String?)?.toLowerCase() ?? '';
+            final url = raw['browser_download_url'] as String?;
+            if (url != null &&
+                url.isNotEmpty &&
+                name.endsWith('.apk')) {
+              downloadUrl = url;
+              break;
+            }
+          }
+        }
+      }
+
+      final notes = (map['body'] as String?)?.trim();
+      return AppUpdateInfo(
+        version: version,
+        build: build,
+        downloadUrl: downloadUrl,
+        notes: notes != null && notes.isNotEmpty ? notes : null,
+      );
+    } catch (e) {
+      // 私有仓库 / 无 Release 时忽略，不覆盖主站错误信息
+      return null;
+    }
   }
 
   Future<AppUpdateInfo?> checkForUpdate({
@@ -180,7 +259,17 @@ class AppUpdateService {
       }
     }
 
-    if (best != null) return best;
+    final gh = await _fetchVersionFromGitHubRelease();
+    if (gh != null) {
+      if (best == null || _isNewer(gh, best)) {
+        best = gh;
+      }
+    }
+
+    if (best != null) {
+      lastFetchedRemote = best;
+      return best;
+    }
 
     if (lastError != null &&
         (lastCheckError == null || lastCheckError!.isEmpty)) {
