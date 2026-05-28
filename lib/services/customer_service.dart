@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../models/customer.dart';
 import 'auth_service.dart';
 import 'client_id_service.dart';
+import 'cloud_cache_refresh.dart';
 import 'cloud_settings_sync_service.dart';
 import 'database_service.dart';
 import 'permission_service.dart';
@@ -110,13 +111,17 @@ class CustomerService {
           ?? PlatformApi.defaultBaseUrl;
       final clientId = await ClientIdService.instance.getOrCreate();
       try {
-        await _dio.post<Map<String, dynamic>>(
+        final resp = await _dio.post<Map<String, dynamic>>(
           '$base/api/v1/team/customers/upload',
           data: {
             'clientId': clientId,
             'customers': list.map((c) => c.toJson()).toList(),
           },
         );
+        final parsed = PlatformApi.parse(resp.data);
+        if (parsed.ok) {
+          CloudCacheRefresh.schedulePull();
+        }
       } catch (_) {
         // 单次失败不抛；下次保存或同步会重试
       }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'app_prefs_sync_service.dart';
 import 'auth_service.dart';
 import 'permission_service.dart';
+import 'cloud_cache_refresh.dart';
 import 'team_service.dart';
 
 /// 店铺资料、打印模版等设置的云端同步（保存后自动上传；登录时由 [TeamService.pullCloudData] 拉取）。
@@ -60,6 +61,22 @@ class CloudSettingsSyncService {
 
   void pushPrintPrefsInBackground() {
     unawaited(_pushPrintPrefsGuarded());
+  }
+
+  /// 商品目录上传到云端（保存/改价/删商品后应 await，确保其它端能拉到）。
+  Future<({bool ok, String? error})> pushCatalog() async {
+    if (!await _canPushCatalog) {
+      return (ok: false, error: '当前账号无权同步商品到云端');
+    }
+    try {
+      final r = await TeamService.instance.uploadCatalogFromLocal();
+      if (r.ok) {
+        CloudCacheRefresh.schedulePull();
+      }
+      return (ok: r.ok, error: r.error);
+    } catch (e) {
+      return (ok: false, error: e.toString());
+    }
   }
 
   /// 商品库存变更后后台上传目录到云端

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'data_change_notifier.dart';
 import 'platform_api.dart';
 import 'team_service.dart';
 
@@ -44,6 +45,9 @@ class CloudSyncCoordinator {
     _running = true;
     try {
       final r = await TeamService.instance.pullCloudData();
+      if (r.ok) {
+        _bumpAllCaches();
+      }
       onFinished?.call(r);
       return r;
     } catch (e) {
@@ -53,5 +57,13 @@ class CloudSyncCoordinator {
     } finally {
       _running = false;
     }
+  }
+
+  static void _bumpAllCaches() {
+    final n = DataChangeNotifier.instance;
+    n.orders.bump();
+    n.returnPackages.bump();
+    n.products.bump();
+    n.customers.bump();
   }
 }

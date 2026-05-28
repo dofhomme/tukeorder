@@ -44,7 +44,7 @@ class CategoryService {
     if (n.isEmpty) return (ok: false, error: '分类名不能为空', category: null);
     try {
       final cat = await DatabaseService.instance.insertCategory(n);
-      if (syncCloud && PermissionService.profile.isOwner) {
+      if (syncCloud && PermissionService.canManageProducts) {
         await uploadToCloud();
       }
       return (ok: true, error: null, category: cat);
@@ -67,7 +67,7 @@ class CategoryService {
     if (cat.id == null) return (ok: false, error: '无效分类');
     try {
       await DatabaseService.instance.renameCategory(cat.id!, cat.name, n);
-      if (syncCloud && PermissionService.profile.isOwner) {
+      if (syncCloud && PermissionService.canManageProducts) {
         await uploadToCloud();
       }
       return (ok: true, error: null);
@@ -88,7 +88,7 @@ class CategoryService {
     final count =
         await DatabaseService.instance.countProductsInCategory(cat.name);
     await DatabaseService.instance.deleteCategory(cat.id!, cat.name);
-    if (syncCloud && PermissionService.profile.isOwner) {
+    if (syncCloud && PermissionService.canManageProducts) {
       final upload = await uploadToCloud();
       if (!upload.ok) {
         return (ok: true, error: '已移入回收站；云端同步失败：${upload.error}', productCount: count);
@@ -103,8 +103,8 @@ class CategoryService {
     if (!await AuthService.instance.isLoggedIn) {
       return (ok: false, error: '请先登录', count: 0);
     }
-    if (!PermissionService.profile.isOwner) {
-      return (ok: false, error: '仅老板可上传分类', count: 0);
+    if (!PermissionService.canManageProducts) {
+      return (ok: false, error: '无商品管理权限，无法上传分类', count: 0);
     }
     final categories = await listLocal();
     final base = await _baseUrl();

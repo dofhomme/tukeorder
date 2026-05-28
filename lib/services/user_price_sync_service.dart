@@ -6,6 +6,8 @@ import '../utils/json_coercion.dart';
 import 'auth_service.dart';
 import 'client_id_service.dart';
 import 'database_service.dart';
+import 'cloud_cache_refresh.dart';
+import 'cloud_cache_sync.dart';
 import 'platform_api.dart';
 import 'platform_config_service.dart';
 
@@ -99,6 +101,7 @@ class UserPriceSyncService {
       final parsed = PlatformApi.parse(resp.data);
       if (!parsed.ok) return (ok: false, error: parsed.message, pulled: 0);
       var n = 0;
+      final cloudCodes = <String>{};
       for (final item in PlatformApi.asList(parsed.data)) {
         if (item is! Map) continue;
         final m = Map<String, dynamic>.from(item);
@@ -106,6 +109,7 @@ class UserPriceSyncService {
             .toString()
             .trim();
         if (code.isEmpty) continue;
+        cloudCodes.add(code);
         final price = JsonCoercion.toDouble(m['price']);
         final updRaw = (m['updatedAt'] ?? m['updated_at'] ?? '').toString();
         final dt = DateTime.tryParse(updRaw) ??
@@ -119,13 +123,15 @@ class UserPriceSyncService {
         );
         n++;
       }
-      return (ok: true, error: null, pulled: n);
+      final pruned = await DatabaseService.instance
+          .reconcileUserPricesMissingFromCloud(userKey, cloudCodes);
+      return (ok: true, error: null, pulled: n + pruned);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e), pulled: 0);
     }
   }
 
-  /// 一键全同步：先 push 再 pull。供登录后或手动同步使用。
+  /// 一键全同步：先 pull 对齐缓存，再 push 本地 dirty。
   Future<({bool ok, String? error, int pushed, int pulled})>
       runFullSync() async {
     if (_running) {
@@ -133,25 +139,21 @@ class UserPriceSyncService {
     }
     _running = true;
     try {
-      final push = await pushDirty();
-      final pull = await pullFromCloud();
-      final ok = push.ok && pull.ok;
-      return (
-        ok: ok,
-        error: push.error ?? pull.error,
-        pushed: push.pushed,
-        pulled: pull.pulled,
+      return await runPullThenPush(
+        pull: pullFromCloud,
+        pushDirty: pushDirty,
       );
     } finally {
       _running = false;
     }
   }
 
-  /// 写历史价后 fire-and-forget 推送（开单成交时调用）。
+  /// 写历史价后推送并异步拉齐云端缓存。
   void pushAsync() {
     unawaited(() async {
       try {
-        await pushDirty();
+        final r = await pushDirty();
+        if (r.ok) CloudCacheRefresh.schedulePull();
       } catch (_) {}
     }());
   }

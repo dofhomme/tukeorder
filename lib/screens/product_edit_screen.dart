@@ -9,7 +9,6 @@ import '../services/data_change_notifier.dart';
 import '../services/database_service.dart';
 import '../services/permission_service.dart';
 import '../services/product_password_service.dart';
-import '../services/team_service.dart';
 import 'category_manage_screen.dart';
 import '../utils/app_toast.dart';
 
@@ -141,9 +140,8 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       }
 
       String? cloudHint;
-      if (PermissionService.profile.isOwner &&
-          await AuthService.instance.isLoggedIn) {
-        final cloud = await TeamService.instance.uploadCatalogFromLocal();
+      if (await AuthService.instance.isLoggedIn) {
+        final cloud = await CloudSettingsSyncService.instance.pushCatalog();
         if (!cloud.ok) {
           cloudHint = cloud.error ?? '上传失败';
         }
@@ -200,10 +198,14 @@ class _ProductEditScreenState extends State<ProductEditScreen> {
       // 关键修复：软删后必须立刻把目录重推云端，否则下次 pull 时
       // 已删商品会被云端的旧数据「复活」回本地（云端没有软删，
       // 上传是全表 DELETE+INSERT 活跃商品）。
-      CloudSettingsSyncService.instance.pushCatalogInBackground();
+      final cloud = await CloudSettingsSyncService.instance.pushCatalog();
       DataChangeNotifier.instance.products.bump();
       if (!mounted) return;
-      _showSnack('已移入回收站');
+      if (!cloud.ok) {
+        _showSnack('已移入回收站；云端：${cloud.error ?? "同步失败"}');
+      } else {
+        _showSnack('已移入回收站');
+      }
       Navigator.pop(context, true);
     } catch (e) {
       if (!mounted) return;

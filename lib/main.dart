@@ -123,6 +123,14 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
       unawaited(_restoreSessionAfterResume());
     }
     SessionGuardService.onAppResumed();
+    _pullCloudOnResumeIfLoggedIn();
+  }
+
+  void _pullCloudOnResumeIfLoggedIn() {
+    if (!mounted) return;
+    final auth = context.read<AuthProvider>();
+    if (!auth.isLoggedIn) return;
+    CloudSyncCoordinator.runInBackground();
   }
 
   /// APK 安装完成回到前台时，若 prefs 被清空则从文件备份恢复登录态。
@@ -137,6 +145,9 @@ class _BootstrapState extends State<_Bootstrap> with WidgetsBindingObserver {
     if (!auth.isLoggedIn && sessionOk) {
       await auth.refresh();
       if (mounted) setState(() {});
+    }
+    if (mounted && context.read<AuthProvider>().isLoggedIn) {
+      CloudSyncCoordinator.runInBackground();
     }
   }
 

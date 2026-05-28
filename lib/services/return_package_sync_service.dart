@@ -5,6 +5,9 @@ import 'package:dio/dio.dart';
 
 import '../models/return_package.dart';
 import 'auth_service.dart';
+import 'cloud_cache_refresh.dart';
+import 'cloud_cache_sync.dart';
+import 'data_change_notifier.dart';
 import 'client_id_service.dart';
 import 'database_service.dart';
 import 'platform_api.dart';
@@ -180,15 +183,23 @@ class ReturnPackageSyncService {
         return (ok: false, error: parsed.message, count: 0);
       }
       var count = 0;
+      final cloudUids = <String>{};
       for (final raw in PlatformApi.asList(parsed.data)) {
         if (raw is! Map) continue;
         final pkg = _packageFromCloudJson(Map<String, dynamic>.from(raw));
         if (pkg == null) continue;
+        final uid = (pkg.cloudUid ?? '').trim();
+        if (uid.isNotEmpty) cloudUids.add(uid);
         final n =
             await DatabaseService.instance.upsertReturnPackageFromCloud(pkg);
         if (n > 0) count++;
       }
-      return (ok: true, error: null, count: count);
+      final pruned = await DatabaseService.instance
+          .reconcileReturnPackagesMissingFromCloud(cloudUids);
+      if (pruned > 0) {
+        DataChangeNotifier.instance.returnPackages.bump();
+      }
+      return (ok: true, error: null, count: count + pruned);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e), count: 0);
     }
@@ -307,14 +318,21 @@ class ReturnPackageSyncService {
     }
     _fullSyncRunning = true;
     try {
-      final pushed = await pushDirty();
-      final pulled = await pullFromCloud();
-      final err = pulled.error ?? pushed.error;
+      final r = await runPullThenPush(
+        pull: () async {
+          final p = await pullFromCloud();
+          return (ok: p.ok, error: p.error, pulled: p.count);
+        },
+        pushDirty: () async {
+          final p = await pushDirty();
+          return (ok: p.ok, error: p.error, pushed: p.count);
+        },
+      );
       return (
-        ok: pulled.ok,
-        error: err,
-        pushed: pushed.count,
-        pulled: pulled.count,
+        ok: r.ok,
+        error: r.error,
+        pushed: r.pushed,
+        pulled: r.pulled,
       );
     } finally {
       _fullSyncRunning = false;
@@ -336,16 +354,18 @@ class ReturnPackageSyncService {
           if (again != null && again.cloudDirty) {
             await pushOne(again);
           }
+          CloudCacheRefresh.schedulePull();
         }
       } catch (_) {}
     }());
   }
 
-  /// fire-and-forget：永久删除后从云端硬删。
+  /// 永久删除后通知云端（优先用 [ReturnPackageService.purge] 的 await 路径）。
   void deleteAsync(String cloudUid) {
     unawaited(() async {
       try {
-        await deleteOnCloud(cloudUid);
+        final r = await deleteOnCloud(cloudUid);
+        if (r.ok) CloudCacheRefresh.schedulePull();
       } catch (_) {}
     }());
   }

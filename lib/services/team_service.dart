@@ -270,7 +270,13 @@ class TeamService {
         } catch (_) {}
       }
       await DatabaseService.instance.mergeProductsFromCloud(list);
-      return (ok: true, error: null, count: list.length);
+      final cloudCodes = list.map((p) => p.code.trim()).where((c) => c.isNotEmpty).toSet();
+      final pruned = await DatabaseService.instance
+          .reconcileProductsMissingFromCloud(cloudCodes);
+      if (pruned > 0) {
+        DataChangeNotifier.instance.products.bump();
+      }
+      return (ok: true, error: null, count: list.length + pruned);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e), count: 0);
     }
@@ -694,7 +700,7 @@ class TeamService {
       warnings.add('打印设置与客户恢复失败：${appPrefs.error}');
     }
 
-    // 退包登记：先 push 本地 dirty，再 pull 云端最新
+    // 退包登记：pull → reconcile → push dirty（云端为准）
     final returnPkg = await ReturnPackageSyncService.instance.runFullSync();
     if (returnPkg.ok) {
       if (returnPkg.pushed > 0 || returnPkg.pulled > 0) {
@@ -722,7 +728,7 @@ class TeamService {
       warnings.add('客户历史价：${userPrice.error}');
     }
 
-    // 库存流水：团队共享、只追加；先推本地 dirty 再拉云端补缺失
+    // 库存流水：pull → reconcile → push dirty
     final stockMv = await StockMovementSyncService.instance.runFullSync();
     if (stockMv.ok) {
       if (stockMv.pushed > 0 || stockMv.pulled > 0) {

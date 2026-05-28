@@ -574,7 +574,7 @@ class DatabaseService {
     return res.length;
   }
 
-  /// 从云端合并商品：其它字段以云端为准；若本地 [updated_at] 更新则保留本地库存。
+  /// 从云端合并商品：业务字段以云端为准；仅保留本地 [stock]（设备侧库存）。
   Future<int> mergeProductsFromCloud(List<Product> incoming) async {
     if (incoming.isEmpty) return 0;
     final db = await database;
@@ -586,13 +586,11 @@ class DatabaseService {
         await db.delete('products', where: 'id = ?', whereArgs: [trashedId]);
       }
       final local = await findProductByCode(cloud.code);
-      Product toWrite = cloud;
+      var toWrite = cloud;
+      if (local != null && local.stock != null) {
+        toWrite = cloud.copyWith(stock: local.stock);
+      }
       if (local != null) {
-        final localMs = local.updatedAt.millisecondsSinceEpoch;
-        final cloudMs = cloud.updatedAt.millisecondsSinceEpoch;
-        if (localMs > cloudMs) {
-          toWrite = cloud.copyWith(stock: local.stock);
-        }
         await db.update(
           'products',
           toWrite.toMap()..remove('id'),
@@ -609,6 +607,29 @@ class DatabaseService {
       count++;
     }
     return count;
+  }
+
+  /// 拉云端目录后：云端已不存在的活跃商品 → 本地软删（与订单 reconcile 同理）。
+  Future<int> reconcileProductsMissingFromCloud(Set<String> cloudCodes) async {
+    final db = await database;
+    final rows = await db.query(
+      'products',
+      columns: ['id', 'code'],
+      where: _activeOnly,
+    );
+    var n = 0;
+    for (final row in rows) {
+      final stored = (row['code'] as String?) ?? '';
+      final display = TrashKeyHelper.decode(stored) ?? stored;
+      if (cloudCodes.contains(display) || cloudCodes.contains(stored)) {
+        continue;
+      }
+      final id = row['id'] as int?;
+      if (id == null) continue;
+      final r = await softDeleteProduct(id);
+      if (r > 0) n++;
+    }
+    return n;
   }
 
   Future<int> insertProduct(Product product) async {
@@ -979,10 +1000,8 @@ class DatabaseService {
       }
       final localDirty = _sqlInt(existing.first['cloud_dirty']);
       if (localDirty != 0) {
-        return 0; // 本地有未推送的改动，不能覆盖
+        return 0; // 待 push 的本地改动，由 runFullSync 在 push 后再 pull
       }
-      final localTs = _sqlInt(existing.first['updated_at']);
-      if (updatedAtMs <= localTs) return 0;
       return txn.update(
         'user_product_prices',
         {
@@ -994,6 +1013,56 @@ class DatabaseService {
         whereArgs: [userKey, code],
       );
     });
+  }
+
+  /// 拉云端历史价后：云端已不存在的「已同步」本地行 → 删除。
+  Future<int> reconcileUserPricesMissingFromCloud(
+    String userKey,
+    Set<String> cloudProductCodes,
+  ) async {
+    final db = await database;
+    final rows = await db.query(
+      'user_product_prices',
+      columns: ['product_code'],
+      where: 'user_key = ? AND cloud_dirty = 0',
+      whereArgs: [userKey],
+    );
+    var n = 0;
+    for (final row in rows) {
+      final code = (row['product_code'] as String?)?.trim() ?? '';
+      if (code.isEmpty || cloudProductCodes.contains(code)) continue;
+      final r = await db.delete(
+        'user_product_prices',
+        where: 'user_key = ? AND product_code = ?',
+        whereArgs: [userKey, code],
+      );
+      if (r > 0) n++;
+    }
+    return n;
+  }
+
+  /// 拉云端库存流水后：云端已不存在的「已同步」本地行 → 删除（与云端列表对齐）。
+  Future<int> reconcileStockMovementsMissingFromCloud(
+    Set<String> cloudUids,
+  ) async {
+    final db = await database;
+    final rows = await db.query(
+      'stock_movements',
+      columns: ['id', 'cloud_uid'],
+      where: 'cloud_dirty = 0',
+    );
+    var n = 0;
+    for (final row in rows) {
+      final uid = (row['cloud_uid'] as String?)?.trim() ?? '';
+      if (uid.isEmpty || cloudUids.contains(uid)) continue;
+      final r = await db.delete(
+        'stock_movements',
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+      if (r > 0) n++;
+    }
+    return n;
   }
 
   Future<int> insertStockMovement(StockMovement m) async {
@@ -2533,8 +2602,10 @@ class DatabaseService {
       return db.insert('return_packages', map);
     }
     final localDirty = (existing.first['cloud_dirty'] as int?) ?? 0;
-    if (localDirty == 1) {
-      return 0; // 本地有未推送修改，保留本地版本
+    // 云端已软删/硬删场景：团队其它端删除须覆盖本地（即使本地 dirty=1）
+    final cloudDeleted = cloudPkg.deletedAt != null;
+    if (localDirty == 1 && !cloudDeleted) {
+      return 0;
     }
     return db.update(
       'return_packages',
@@ -2542,6 +2613,30 @@ class DatabaseService {
       where: 'cloud_uid = ?',
       whereArgs: [uid],
     );
+  }
+
+  /// 拉云端后：云端已不存在的「已同步」本地退包 → 物理删除本地缓存行。
+  Future<int> reconcileReturnPackagesMissingFromCloud(
+    Set<String> cloudUids,
+  ) async {
+    final db = await database;
+    final rows = await db.query(
+      'return_packages',
+      columns: ['id', 'cloud_uid'],
+      where: 'cloud_dirty = 0',
+    );
+    var n = 0;
+    for (final row in rows) {
+      final uid = (row['cloud_uid'] as String?)?.trim() ?? '';
+      if (uid.isEmpty || cloudUids.contains(uid)) continue;
+      final r = await db.delete(
+        'return_packages',
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+      if (r > 0) n++;
+    }
+    return n;
   }
 
   /// 物理删除本地记录（云端 purge 后用，与回收站 purge 等价）。

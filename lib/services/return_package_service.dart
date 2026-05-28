@@ -67,7 +67,8 @@ class ReturnPackageService {
     );
     final id = await _db.insertReturnPackage(pkg);
     if (id > 0) {
-      _sync.pushAsync(id);
+      final pushed = await _db.getReturnPackage(id);
+      if (pushed != null) await _sync.pushOne(pushed);
       DataChangeNotifier.instance.returnPackages.bump();
     }
     return id;
@@ -89,7 +90,8 @@ class ReturnPackageService {
     );
     final rows = await _db.updateReturnPackage(next);
     if (rows > 0) {
-      _sync.pushAsync(pkg.id!);
+      final pushed = await _db.getReturnPackage(pkg.id!);
+      if (pushed != null) await _sync.pushOne(pushed);
       DataChangeNotifier.instance.returnPackages.bump();
     }
     return rows > 0;
@@ -115,7 +117,8 @@ class ReturnPackageService {
     final rows = await _db.softDeleteReturnPackage(id);
     if (rows > 0) {
       await _ensureCloudUid(id);
-      _sync.pushAsync(id);
+      final pushed = await _db.getReturnPackage(id);
+      if (pushed != null) await _sync.pushOne(pushed);
       DataChangeNotifier.instance.returnPackages.bump();
     }
     return rows > 0;
@@ -130,7 +133,8 @@ class ReturnPackageService {
     final rows = await _db.softDeleteReturnPackagesByIds(ids);
     if (rows > 0) {
       for (final id in ids) {
-        _sync.pushAsync(id);
+        final pushed = await _db.getReturnPackage(id);
+        if (pushed != null) await _sync.pushOne(pushed);
       }
       DataChangeNotifier.instance.returnPackages.bump();
     }
@@ -167,32 +171,41 @@ class ReturnPackageService {
   Future<bool> restore(int id) async {
     await _db.restoreReturnPackage(id);
     await _ensureCloudUid(id);
-    _sync.pushAsync(id);
+    final pushed = await _db.getReturnPackage(id);
+    if (pushed != null) await _sync.pushOne(pushed);
     DataChangeNotifier.instance.returnPackages.bump();
     return true;
   }
 
   /// 永久删除（回收站 → 不可恢复）。
-  /// 顺序：先记下 cloud_uid → 删本地行 → 异步通知云端硬删。
+  /// 顺序：先云端硬删成功，再删本地缓存（以云端为准）。
   Future<bool> purge(int id) async {
     final pkg = await _db.getReturnPackage(id);
+    final uid = (pkg?.cloudUid ?? '').trim();
+    if (uid.isNotEmpty) {
+      final cloud = await _sync.deleteOnCloud(uid);
+      if (!cloud.ok) return false;
+    }
     final rows = await _db.purgeReturnPackage(id);
-    if (rows > 0 && pkg?.cloudUid != null && pkg!.cloudUid!.isNotEmpty) {
-      _sync.deleteAsync(pkg.cloudUid!);
+    if (rows > 0) {
+      DataChangeNotifier.instance.returnPackages.bump();
     }
     return rows > 0;
   }
 
-  /// 永久清空回收站（同步把每条 cloud_uid 通知云端硬删）。
+  /// 永久清空回收站（先云端硬删，再清本地）。
   Future<void> purgeAllTrash() async {
     final trashed = await _db.listTrashedReturnPackages();
-    await _db.purgeAllTrashedReturnPackages();
     for (final p in trashed) {
-      final uid = p.cloudUid;
-      if (uid != null && uid.isNotEmpty) {
-        _sync.deleteAsync(uid);
+      final uid = (p.cloudUid ?? '').trim();
+      if (uid.isEmpty) continue;
+      final cloud = await _sync.deleteOnCloud(uid);
+      if (!cloud.ok) {
+        throw StateError(cloud.error ?? '云端删除失败');
       }
     }
+    await _db.purgeAllTrashedReturnPackages();
+    DataChangeNotifier.instance.returnPackages.bump();
   }
 
   /// 老库可能存在 cloud_uid 为空的记录（迁移漏掉极少数情况），

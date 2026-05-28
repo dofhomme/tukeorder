@@ -1,11 +1,11 @@
 {
-  "version": "1.0.51",
-  "build": 59,
+  "version": "1.0.53",
+  "build": 61,
   "forceUpdate": false,
   "downloadUrl": "https://api.imageok.cn/downloads/tukorder.apk",
-  "notes": "修复多端订单删除不同步：1) 拉云端订单后自动对齐——云端已删而本地仍显示的旧单会移入回收站；2) 修复软删订单被误 upload 复活到云端；3) flush 队列先推「删除」再推「保存」。手机删单后电脑登录/同步即可与云端一致",
-  "windowsVersion": "1.0.51",
-  "windowsBuild": 59,
+  "notes": "全系统云端为准：本地仅缓存。拉取后自动对齐增减（退包/商品/历史价/库存流水/客户等）；写操作推云成功后防抖刷新；切回前台自动同步",
+  "windowsVersion": "1.0.53",
+  "windowsBuild": 61,
   "windowsDownloadUrl": "https://api.imageok.cn/downloads/tukorder-setup.exe",
-  "windowsReleaseNotes": "修复手机删单后电脑仍显示旧数据：拉单后自动清理云端已不存在的本地订单"
+  "windowsReleaseNotes": "云端为准缓存同步：多端增删改后本地自动与云端一致"
 }

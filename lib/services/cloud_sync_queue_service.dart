@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/order.dart';
 import 'auth_service.dart';
 import 'database_service.dart';
+import 'cloud_cache_refresh.dart';
 import 'team_service.dart';
 
 /// 离线或未联网时暂存待同步的订单；有网络后异步上传。
@@ -118,6 +119,9 @@ class CloudSyncQueueService {
       }
     } finally {
       _flushing = false;
+    }
+    if (synced > 0) {
+      CloudCacheRefresh.schedulePull();
     }
     return (synced: synced, lastError: lastError);
   }

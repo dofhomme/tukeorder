@@ -7,6 +7,8 @@ import '../utils/json_coercion.dart';
 import 'auth_service.dart';
 import 'client_id_service.dart';
 import 'database_service.dart';
+import 'cloud_cache_refresh.dart';
+import 'cloud_cache_sync.dart';
 import 'platform_api.dart';
 import 'platform_config_service.dart';
 
@@ -117,11 +119,13 @@ class StockMovementSyncService {
       final parsed = PlatformApi.parse(resp.data);
       if (!parsed.ok) return (ok: false, error: parsed.message, pulled: 0);
       var n = 0;
+      final cloudUids = <String>{};
       for (final item in PlatformApi.asList(parsed.data)) {
         if (item is! Map) continue;
         final m = Map<String, dynamic>.from(item);
         final uid = (m['cloudUid'] ?? m['cloud_uid'] ?? '').toString().trim();
         if (uid.isEmpty) continue;
+        cloudUids.add(uid);
         final code = (m['productCode'] ?? m['product_code'] ?? '').toString();
         final name = (m['productName'] ?? m['product_name'] ?? '').toString();
         if (code.isEmpty && name.isEmpty) continue;
@@ -154,13 +158,15 @@ class StockMovementSyncService {
             await DatabaseService.instance.upsertStockMovementFromCloud(mv);
         if (rows > 0) n++;
       }
-      return (ok: true, error: null, pulled: n);
+      final pruned = await DatabaseService.instance
+          .reconcileStockMovementsMissingFromCloud(cloudUids);
+      return (ok: true, error: null, pulled: n + pruned);
     } catch (e) {
       return (ok: false, error: PlatformApi.errorMessage(e), pulled: 0);
     }
   }
 
-  /// 全同步：先 push 再 pull。
+  /// 全同步：先 pull 对齐，再 push dirty。
   Future<({bool ok, String? error, int pushed, int pulled})>
       runFullSync() async {
     if (_running) {
@@ -168,24 +174,21 @@ class StockMovementSyncService {
     }
     _running = true;
     try {
-      final push = await pushDirty();
-      final pull = await pullFromCloud();
-      return (
-        ok: push.ok && pull.ok,
-        error: push.error ?? pull.error,
-        pushed: push.pushed,
-        pulled: pull.pulled,
+      return await runPullThenPush(
+        pull: pullFromCloud,
+        pushDirty: pushDirty,
       );
     } finally {
       _running = false;
     }
   }
 
-  /// 写入流水后 fire-and-forget 推送（StockService.applyAdjustment 调用）。
+  /// 写入流水后推送并异步拉齐缓存。
   void pushAsync() {
     unawaited(() async {
       try {
-        await pushDirty();
+        final r = await pushDirty();
+        if (r.ok) CloudCacheRefresh.schedulePull();
       } catch (_) {}
     }());
   }
