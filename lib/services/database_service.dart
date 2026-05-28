@@ -1407,12 +1407,89 @@ class DatabaseService {
     );
   }
 
-  /// 列出所有本地 dirty=1 的订单（按 created_at 升序，先推早的）。
+  /// 按本地 id 清 dirty（软删后 order_no 已编码，用 id 更可靠）。
+  Future<int> markOrderSyncedById(int id) async {
+    final db = await database;
+    return db.update(
+      'orders',
+      {'cloud_dirty': 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// 已软删但仍 dirty 的订单：应走云端 delete，不能 upload（否则会复活）。
+  Future<List<({int id, String orderNoForCloud})>>
+      listDirtyDeletedOrdersForCloudSync() async {
+    final db = await database;
+    final rows = await db.query(
+      'orders',
+      columns: ['id', 'order_no'],
+      where: 'cloud_dirty = 1 AND deleted_at IS NOT NULL',
+      orderBy: 'deleted_at ASC',
+    );
+    return rows
+        .map((r) => (
+              id: r['id'] as int,
+              orderNoForCloud:
+                  TrashKeyHelper.display((r['order_no'] as String?) ?? ''),
+            ))
+        .where((e) => e.orderNoForCloud.isNotEmpty)
+        .toList();
+  }
+
+  /// 拉云端后对齐：云端已不存在的「已同步」本地活跃订单 → 本地软删。
+  ///
+  /// 典型场景：手机删单并调用了 `deleteOrderFromCloud`（云端硬删），
+  /// 电脑 pull 时云端列表不含该单，但本地仍有旧缓存。
+  ///
+  /// [creatorUserId]：员工账号只 reconcile 自己的单，避免误删同事订单。
+  Future<int> reconcileOrdersMissingFromCloud(
+    Set<String> cloudOrderNos, {
+    int? creatorUserId,
+  }) async {
+    if (cloudOrderNos.isEmpty) {
+      // 云端无任何订单时，仅对「已同步」的活跃单全部软删（员工仅限本人）
+      cloudOrderNos = {};
+    }
+    final db = await database;
+    final where = <String>['deleted_at IS NULL', 'cloud_dirty = 0'];
+    final args = <Object?>[];
+    if (creatorUserId != null) {
+      where.add('created_by_user_id = ?');
+      args.add(creatorUserId);
+    }
+    final rows = await db.query(
+      'orders',
+      columns: ['id', 'order_no'],
+      where: where.join(' AND '),
+      whereArgs: args.isEmpty ? null : args,
+    );
+    var n = 0;
+    for (final row in rows) {
+      final storedNo = (row['order_no'] as String?) ?? '';
+      final displayNo = TrashKeyHelper.display(storedNo);
+      if (cloudOrderNos.contains(displayNo) ||
+          cloudOrderNos.contains(storedNo)) {
+        continue;
+      }
+      final id = row['id'] as int;
+      final r = await deleteOrder(id);
+      if (r.rows > 0) {
+        n++;
+        // 云端已无此单，无需再 delete；清 dirty 避免重复处理
+        await markOrderSyncedById(id);
+      }
+    }
+    return n;
+  }
+
+  /// 列出所有本地 dirty=1 且未软删的订单（待上传正文，不含已删单）。
   Future<List<Order>> listDirtyOrders({int limit = 200}) async {
     final db = await database;
     final rows = await db.query(
       'orders',
-      where: 'cloud_dirty = 1',
+      where: 'cloud_dirty = 1 AND deleted_at IS NULL',
       orderBy: 'created_at ASC',
       limit: limit,
     );

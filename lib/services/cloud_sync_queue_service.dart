@@ -73,17 +73,35 @@ class CloudSyncQueueService {
       return (synced: 0, lastError: '未登录');
     }
     final pending = await _loadPending();
-    // 追加所有本地 dirty 订单单号（去重）
+    // 追加所有本地 dirty 且未软删的订单单号（去重）
     final dirty = await DatabaseService.instance.listDirtyOrders(limit: 500);
     for (final o in dirty) {
       pending.add(o.orderNo);
     }
-    if (pending.isEmpty) return (synced: 0, lastError: null);
 
     _flushing = true;
     var synced = 0;
     String? lastError;
     try {
+      // 先同步「已软删但未上云」的删除，避免 upload 把已删单复活到云端
+      final dirtyDeleted =
+          await DatabaseService.instance.listDirtyDeletedOrdersForCloudSync();
+      for (final meta in dirtyDeleted) {
+        final r = await TeamService.instance
+            .deleteOrderFromCloud(meta.orderNoForCloud);
+        if (r.ok) {
+          synced++;
+          await DatabaseService.instance.markOrderSyncedById(meta.id);
+          await markSynced(meta.orderNoForCloud);
+        } else {
+          lastError = r.error;
+        }
+      }
+
+      if (pending.isEmpty) {
+        return (synced: synced, lastError: lastError);
+      }
+
       for (final orderNo in pending.toList()) {
         final order = await _loadOrderByNo(orderNo);
         if (order == null) {

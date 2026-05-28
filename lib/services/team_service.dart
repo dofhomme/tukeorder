@@ -553,6 +553,7 @@ class TeamService {
     const maxPages = 50; // 总上限 25000 条已超出任何团队的实际订单量
     var count = 0;
     String? lastItemError;
+    final cloudOrderNos = <String>{};
     try {
       for (var page = 0; page < maxPages; page++) {
         final resp = await _dio.get<Map<String, dynamic>>(
@@ -590,6 +591,7 @@ class TeamService {
             final order =
                 _orderFromCloudJson(map, deliveryPhotoPath: photoPath);
             if (order == null) continue;
+            cloudOrderNos.add(order.orderNo);
             await DatabaseService.instance.upsertOrderFromCloud(order);
             count++;
           } catch (e) {
@@ -599,7 +601,16 @@ class TeamService {
         // 不满一页说明已到末页
         if (list.length < pageSize) break;
       }
-      if (count > 0) {
+      // 云端已硬删的订单不会出现在列表里：把本地仍显示的「已同步」旧单移入回收站
+      final creatorId = PermissionService.isTeamMember
+          ? PermissionService.profile.userId
+          : null;
+      final pruned =
+          await DatabaseService.instance.reconcileOrdersMissingFromCloud(
+        cloudOrderNos,
+        creatorUserId: creatorId,
+      );
+      if (count > 0 || pruned > 0) {
         DataChangeNotifier.instance.orders.bump();
       }
       return (ok: true, error: lastItemError, count: count);
