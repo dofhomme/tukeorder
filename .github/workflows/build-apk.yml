@@ -275,8 +275,17 @@ jobs:
           scp $SCP_OPTS server/migrations/*.sql "${SSH_USER}@${SSH_HOST}:${REMOTE}/migrations/"
           scp $SCP_OPTS tool/apply_app_prefs_migration.sh tool/deploy_team_on_server.sh "${SSH_USER}@${SSH_HOST}:${REMOTE}/tool/"
           ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "sed -i 's/\r$//' ${REMOTE}/tool/*.sh && bash ${REMOTE}/tool/apply_app_prefs_migration.sh || true"
-          ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "systemctl restart tukorder-api.service && sleep 2"
-          curl -sf "https://api.imageok.cn/api/v1/health/team" && echo ""
+          ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "systemctl restart tukorder-api.service"
+          wait_api() {
+            url="$1"
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+              if curl -sf "$url" >/dev/null; then return 0; fi
+              echo "等待 API: $url ($i/10)"
+              sleep 3
+            done
+            return 1
+          }
+          wait_api "https://api.imageok.cn/api/v1/health/team" && curl -sf "https://api.imageok.cn/api/v1/health/team" && echo ""
           echo "==> 部署 APK"
           test -f release/tukorder.apk || (echo "错误: release/tukorder.apk 不存在" && exit 1)
           test -f server/app_version.json || (echo "错误: server/app_version.json 不存在" && exit 1)
@@ -285,7 +294,7 @@ jobs:
           scp $SCP_OPTS release/tukorder.apk "${SSH_USER}@${SSH_HOST}:${REMOTE}/downloads/tukorder.apk"
           scp $SCP_OPTS server/app_version.json "${SSH_USER}@${SSH_HOST}:${REMOTE}/app_version.json"
           ssh $SSH_OPTS "${SSH_USER}@${SSH_HOST}" "chown www:www ${REMOTE}/downloads/tukorder.apk ${REMOTE}/app_version.json && ls -lh ${REMOTE}/downloads/tukorder.apk"
-          curl -sf "https://api.imageok.cn/api/v1/app/version"
+          wait_api "https://api.imageok.cn/api/v1/app/version" && curl -sf "https://api.imageok.cn/api/v1/app/version"
           echo ""
           curl -sfI "https://api.imageok.cn/downloads/tukorder.apk" | head -n 3
           echo "部署完成"

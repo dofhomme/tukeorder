@@ -1164,8 +1164,8 @@ def register_team_routes(app, ok, fail):
             package_count = 1
         package_count = max(1, min(package_count, 9999))
 
-        is_handled = 1 if body.get('isHandled') in (True, 1, '1', 'true')
-            or body.get('is_handled') in (True, 1, '1', 'true') else 0
+        _handled_raw = body.get('isHandled', body.get('is_handled'))
+        is_handled = 1 if _handled_raw in (True, 1, '1', 'true') else 0
         handled_at = _parse_client_dt(
             body.get('handledAt') or body.get('handled_at')
         )

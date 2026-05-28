@@ -380,7 +380,7 @@ class _MineTabScreenState extends State<MineTabScreen> {
               icon: Icons.people_outline,
               iconBg: const Color(0xFFE3F2FD),
               iconColor: AppColors.toolbarButtonBlue,
-              title: '用户管理',
+              title: '团队管理',
               onTap: () => _open(const AdminUsersScreen()),
             ),
           ],

@@ -12,9 +12,4 @@ if [ "$EXISTS" = "0" ]; then
 else
   echo "COLUMN_ALREADY_EXISTS"
 fi
-systemctl restart tukorder-api.service 2>/dev/null || true
-sleep 2
-curl -sf "https://api.imageok.cn/api/v1/health" && echo " HEALTH_OK" || echo " HEALTH_SKIP"
-# 验证 session-status 接口
-curl -sf "https://api.imageok.cn/api/v1/auth/session-status?phone=test&clientId=test" -o /dev/null -w "session-status HTTP %{http_code}\n" || true
 echo MIGRATION_016_DONE
